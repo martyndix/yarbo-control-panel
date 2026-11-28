@@ -479,6 +479,16 @@ assert_true(YarboHome::isRoomLight(['kind' => 'vacuum']) === false, 'vacuums are
 assert_true(YarboHome::isRoomLight(['kind' => 'sensor']) === false, 'sensors are not room lights');
 assert_true(YarboHome::isRoomLight(['kind' => 'plug']) === false, 'plugs are not room lights');
 assert_true(YarboHome::isRoomLight(['kind' => 'switch']) === false, 'switches are not room lights');
+assert_true(YarboHome::isRoomLight([
+    'kind' => 'switch',
+    'name' => 'Hue wall switch',
+    'has_on_off' => true,
+]) === true, 'wall-switch relays with On/Off are room lights');
+assert_true(YarboHome::isRoomLight([
+    'kind' => 'switch',
+    'name' => 'Hue dimmer switch 2',
+    'has_on_off' => true,
+]) === false, 'dimmer remotes are not room lights');
 assert_true(YarboHome::isRoomLight(['id' => 'unifi:camera:c1']) === false, 'cameras are not room lights');
 assert_true(YarboHome::isRoomLight(['id' => 'unifi:relay:usl1:1']) === false, 'relays are not room lights');
 assert_true(YarboHome::isRoomOutlet(['kind' => 'plug']) === true, 'plugs are room outlets');
@@ -876,12 +886,13 @@ assert_true(str_contains($js, "action: 'scan'"), 'Look for devices calls scan');
 assert_true(str_contains($js, "homeApi({ action: 'scan' }, 140000)"), 'Look for devices waits for the Hue Bridge interview');
 assert_true(str_contains($js, 'Reading…'), 'unready Hue lights say Reading instead of On');
 assert_true(str_contains($js, "kind !== 'switch'"), 'Hue switches are not On/Off lights');
-assert_true(str_contains($js, "kind === 'switch' && d.has_on_off"), 'wall-switch relays with On/Off get a toggle');
+assert_true(str_contains($js, 'function homeSwitchIsLoadRelay'), 'wall-switch load relays detected in JS');
+assert_true(str_contains($js, 'homeSwitchIsLoadRelay(d)'), 'wall-switch relays count as lights in JS');
 assert_true(YarboHome::deviceAcceptsCommand('9:1', 'on', 'switch'), 'switch kind accepts On');
 assert_true(YarboHome::deviceAcceptsCommand('9:1', 'off', 'switch'), 'switch kind accepts Off');
 assert_true(!YarboHome::deviceAcceptsCommand('9:1', 'brightness', 'switch'), 'switch kind rejects brightness');
 assert_true(YarboMatterFabric::classifyByName('light', 'Hue dimmer switch 2') === 'switch', 'dimmer switch name is a switch');
-assert_true(YarboMatterFabric::classifyByName('light', 'Hue wall switch (s') === 'switch', 'wall switch name is a switch');
+assert_true(YarboMatterFabric::classifyByName('light', 'Hue wall switch (s') === 'switch', 'wall switch name classifies as switch before promote');
 assert_true(YarboMatterFabric::classifyByName('light', 'Hue tap dial switch 3') === 'switch', 'tap dial name is a switch');
 assert_true(YarboMatterFabric::classifyByName('light', 'Hall') === 'light', 'Hall stays a light');
 $dimmer = YarboMatterFabric::reclassifyRow([
@@ -894,6 +905,24 @@ $dimmer = YarboMatterFabric::reclassifyRow([
 ]);
 assert_true(($dimmer['kind'] ?? '') === 'switch', 'cached dimmer rows reclassify to switch');
 assert_true(empty($dimmer['dimmable']) && empty($dimmer['colorable']), 'switches lose light controls');
+$wall = YarboMatterFabric::reclassifyRow([
+    'id' => '1:20',
+    'name' => 'Hue wall switch (stairs)',
+    'kind' => 'switch',
+    'has_on_off' => true,
+    'on' => true,
+]);
+assert_true(($wall['kind'] ?? '') === 'light', 'wall-switch relay reclassifies to light');
+assert_true(empty($wall['dimmable']), 'wall-switch light has no slider');
+$wallOff = YarboMatterFabric::reclassifyRow([
+    'id' => '1:20',
+    'name' => 'Hue wall switch (stairs)',
+    'kind' => 'switch',
+    'has_on_off' => true,
+    'on' => false,
+]);
+assert_true(($wallOff['kind'] ?? '') === 'light', 'wall-switch stays a light when off');
+assert_true(($wallOff['on'] ?? null) === false, 'wall-switch on state is preserved when off');
 $index = (string) file_get_contents(dirname(__DIR__) . '/public/index.php');
 assert_true(str_contains($index, 'check Hidden, then Look for devices'), 'Home hint says to check Hidden for missing Hue lights');
 assert_true(str_contains($index, 'Do not pair the same Hue Bridge twice'), 'Home still warns not to pair the Hue Bridge again');

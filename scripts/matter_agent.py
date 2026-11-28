@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 126
+AGENT_VERSION = 127
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -6301,6 +6301,9 @@ def _strip_light_controls(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _row_looks_switch(row: dict[str, Any]) -> bool:
+    # Wall-switch load relays with On/Off are plain lights, not remotes.
+    if switch_row_is_load_relay(row):
+        return False
     if str(row.get("kind") or "") == "switch":
         return True
     return name_looks_switch(
@@ -6319,6 +6322,7 @@ def _prefer_richer_row(current: dict[str, Any] | None, incoming: dict[str, Any])
     item = dict(incoming)
     if _row_looks_switch(item) or (current is not None and _row_looks_switch(current)):
         return _strip_light_controls(item if _row_looks_switch(item) else current)
+    item = promote_switch_load_to_light(item)
     if current is None:
         return item
     if _row_control_score(item) >= _row_control_score(current):
@@ -7512,7 +7516,8 @@ def name_looks_vacuum(text: str) -> bool:
     )
 
 
-def name_looks_switch(text: str) -> bool:
+def name_looks_switch_remote(text: str) -> bool:
+    """Dimmer / tap dial / button remotes — not a switched load."""
     t = (text or "").lower()
     if not t:
         return False
@@ -7521,9 +7526,31 @@ def name_looks_switch(text: str) -> bool:
         t,
     ):
         return True
-    if re.search(r"\b(button|remote)\b", t) and "hue" in t:
+    return bool(re.search(r"\b(button|remote)\b", t) and "hue" in t)
+
+
+def name_looks_switch(text: str) -> bool:
+    t = (text or "").lower()
+    if not t:
+        return False
+    if name_looks_switch_remote(t):
         return True
     return bool(re.search(r"\bswitch\b", t) and not re.search(r"\b(light|lamp|bulb|spot|downlight)\b", t))
+
+
+def switch_row_is_load_relay(row: dict[str, Any]) -> bool:
+    """Wall-switch modules with On/Off control a circuit and behave as plain lights."""
+    if not row.get("has_on_off"):
+        return False
+    text = " ".join(
+        (
+            str(row.get("name") or ""),
+            str(row.get("product") or ""),
+            str(row.get("source") or ""),
+            str(row.get("vendor") or ""),
+        )
+    )
+    return bool(text.strip()) and name_looks_switch(text) and not name_looks_switch_remote(text)
 
 
 def classify_by_name(kind: str, *labels: str) -> str:
@@ -7535,6 +7562,21 @@ def classify_by_name(kind: str, *labels: str) -> str:
     if name_looks_switch(text):
         return "switch"
     return kind or "light"
+
+
+def promote_switch_load_to_light(row: dict[str, Any]) -> dict[str, Any]:
+    item = dict(row)
+    if not switch_row_is_load_relay(item):
+        return item
+    item["kind"] = "light"
+    item["dimmable"] = False
+    item["colorable"] = False
+    item["color_hs"] = False
+    item["color_xy"] = False
+    item["color_ct"] = False
+    item["brightness"] = None
+    item["color_hex"] = ""
+    return item
 
 
 def device_kind(types: Any) -> str:
@@ -11318,6 +11360,17 @@ def flatten_nodes(raw: Any) -> list[dict[str, Any]]:
                 kind = "button"
             if not has_on_off and kind not in ("heater", "vacuum", "sensor", "button"):
                 continue
+            # Hue wall-switch relays with On/Off are plain lights (green On/Off tile).
+            if kind == "switch" and has_on_off and switch_row_is_load_relay(
+                {
+                    "name": label,
+                    "product": product,
+                    "source": source,
+                    "vendor": vendor,
+                    "has_on_off": True,
+                }
+            ):
+                kind = "light"
             is_light = kind == "light"
             thermo = thermostat_payload(attributes, endpoint) if kind == "heater" else {
                 "has_thermostat": False,
