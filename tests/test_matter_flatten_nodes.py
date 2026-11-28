@@ -18,6 +18,7 @@ DESCRIPTOR = 29
 BRIDGED_BASIC = 57
 BASIC_INFO = 40
 DEVTYPE_BRIDGED = 0x0013
+DEVTYPE_ONOFF_LIGHT_SWITCH = 0x0103
 DEVTYPE_AGGREGATOR = 0x000E
 
 
@@ -656,6 +657,28 @@ def main() -> int:
     wall_off = {d["id"]: d for d in agent.flatten_nodes([wall_off_node])}.get("1:21") or {}
     if wall_off.get("kind") != "light" or wall_off.get("on") is not False:
         raise SystemExit(f"Hue wall-switch off state must stay off {wall_off}")
+    workbench_node = {
+        "node_id": 1,
+        "available": True,
+        "is_bridge": True,
+        "attributes": {
+            "0/40/1": "Signify Netherlands B.V.",
+            "0/40/3": "Hue Bridge",
+            "30/29/0": [
+                {"deviceType": DEVTYPE_BRIDGED, "revision": 1},
+                {"deviceType": DEVTYPE_ONOFF_LIGHT_SWITCH, "revision": 1},
+            ],
+            "30/6/0": True,
+            "30/57/5": "Workbench",
+        },
+    }
+    workbench = {d["id"]: d for d in agent.flatten_nodes([workbench_node])}.get("1:30") or {}
+    if workbench.get("kind") != "light" or workbench.get("dimmable") or workbench.get("on") is not True:
+        raise SystemExit(f"Workbench wall-module relay must be an On/Off light {workbench}")
+    if not agent.switch_row_is_load_relay(
+        {"name": "Workbench", "kind": "switch", "has_on_off": True}
+    ):
+        raise SystemExit("custom-named switch with On/Off must be a load relay")
     on_only_light = {
         "node_id": 1,
         "available": True,
