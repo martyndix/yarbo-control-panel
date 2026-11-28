@@ -841,7 +841,8 @@ final class YarboMatterFabric
         return (bool) preg_match('/\b(vacuum|robot\s*vac|roborock|roomba|deebot|ecovacs|dreame|narwal|k11)\b/', $text);
     }
 
-    public static function nameLooksSwitch(string $text): bool
+    /** Dimmer / tap dial / button remotes — not a switched load. */
+    public static function nameLooksSwitchRemote(string $text): bool
     {
         $text = strtolower($text);
         if ($text === '') {
@@ -850,12 +851,42 @@ final class YarboMatterFabric
         if (preg_match('/\b(dimmer\s*switch|tap\s*dial|smart\s*button|wall\s*module|hue\s*button)\b/', $text) === 1) {
             return true;
         }
-        if (preg_match('/\b(button|remote)\b/', $text) === 1 && str_contains($text, 'hue')) {
+
+        return preg_match('/\b(button|remote)\b/', $text) === 1 && str_contains($text, 'hue');
+    }
+
+    public static function nameLooksSwitch(string $text): bool
+    {
+        $text = strtolower($text);
+        if ($text === '') {
+            return false;
+        }
+        if (self::nameLooksSwitchRemote($text)) {
             return true;
         }
 
         return preg_match('/\bswitch\b/', $text) === 1
             && preg_match('/\b(light|lamp|bulb|spot|downlight)\b/', $text) !== 1;
+    }
+
+    /**
+     * Wall-switch relays with On/Off are plain lights. Remotes stay switches.
+     *
+     * @param array<string, mixed> $row
+     */
+    public static function switchRowIsLoadRelay(array $row): bool
+    {
+        if (empty($row['has_on_off'])) {
+            return false;
+        }
+        $text = strtolower(trim(implode(' ', [
+            (string) ($row['name'] ?? ''),
+            (string) ($row['product'] ?? ''),
+            (string) ($row['vendor'] ?? ''),
+            (string) ($row['source'] ?? ''),
+        ])));
+
+        return $text !== '' && !self::nameLooksSwitchRemote($text) && self::nameLooksSwitch($text);
     }
 
     public static function classifyByName(string $kind, string ...$labels): string
@@ -921,8 +952,21 @@ final class YarboMatterFabric
             || isset($row['humidity'])) {
             $kind = 'sensor';
         }
+        // Hue wall-switch modules that expose On/Off control a load → plain light.
+        if ($kind === 'switch' && self::switchRowIsLoadRelay($row + ['kind' => $kind])) {
+            $kind = 'light';
+        }
         $row['kind'] = $kind;
         if ($kind === 'heater' || $kind === 'vacuum' || $kind === 'switch' || $kind === 'sensor') {
+            $row['colorable'] = false;
+            $row['dimmable'] = false;
+            $row['color_hs'] = false;
+            $row['color_xy'] = false;
+            $row['color_ct'] = false;
+            $row['brightness'] = null;
+            $row['color_hex'] = '';
+        } elseif ($kind === 'light' && self::nameLooksSwitch((string) ($row['name'] ?? '') . ' ' . (string) ($row['product'] ?? ''))) {
+            // Promoted wall-switch relays: On/Off only, never a slider.
             $row['colorable'] = false;
             $row['dimmable'] = false;
             $row['color_hs'] = false;

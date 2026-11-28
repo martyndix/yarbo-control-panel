@@ -625,6 +625,37 @@ def main() -> int:
         raise SystemExit(f"Hue tap dial must not be a light {tap3}")
     if agent.incomplete_hue_child_endpoints([dimmer_node]):
         raise SystemExit("Hue switches must not be queued for light colour reads")
+    wall_node = {
+        "node_id": 1,
+        "available": True,
+        "is_bridge": True,
+        "attributes": {
+            "0/40/1": "Signify Netherlands B.V.",
+            "0/40/3": "Hue Bridge",
+            "20/29/0": [{"deviceType": DEVTYPE_BRIDGED, "revision": 1}],
+            "20/6/0": True,
+            "20/57/5": "Hue wall switch (stairs)",
+        },
+    }
+    wall_rows = {d["id"]: d for d in agent.flatten_nodes([wall_node])}
+    wall = wall_rows.get("1:20") or {}
+    if wall.get("kind") != "light" or wall.get("dimmable") or wall.get("on") is not True:
+        raise SystemExit(f"Hue wall-switch relay must be an On/Off light {wall}")
+    wall_off_node = {
+        "node_id": 1,
+        "available": True,
+        "is_bridge": True,
+        "attributes": {
+            "0/40/1": "Signify Netherlands B.V.",
+            "0/40/3": "Hue Bridge",
+            "21/29/0": [{"deviceType": DEVTYPE_BRIDGED, "revision": 1}],
+            "21/6/0": False,
+            "21/57/5": "Hue wall switch (hall)",
+        },
+    }
+    wall_off = {d["id"]: d for d in agent.flatten_nodes([wall_off_node])}.get("1:21") or {}
+    if wall_off.get("kind") != "light" or wall_off.get("on") is not False:
+        raise SystemExit(f"Hue wall-switch off state must stay off {wall_off}")
     on_only_light = {
         "node_id": 1,
         "available": True,

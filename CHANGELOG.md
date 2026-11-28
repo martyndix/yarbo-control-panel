@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.130] - 2026-11-28
+
+### Fixed
+
+- Hue wall-switch relays with On/Off show as lights: the name tile goes green when on and clears when off (same as other lights). Dimmer / tap dial remotes stay switches. Matter agent v127.
+
 ## [5.0.129] - 2026-11-28
 
 ### Fixed

@@ -5612,9 +5612,21 @@ function homeDeviceCanToggle(d) {
     return kind !== 'camera' && kind !== 'sensor' && kind !== 'door' && kind !== 'hub' && kind !== 'vacuum' && kind !== 'switch' && kind !== 'button' && kind !== 'tv';
 }
 
+function homeSwitchIsLoadRelay(d) {
+    if (!d || !d.has_on_off) return false;
+    const kind = String(d.kind || '');
+    if (kind !== 'switch' && kind !== 'light') return false;
+    const text = `${d.name || ''} ${d.product || ''} ${d.source || ''} ${d.vendor || ''}`.toLowerCase();
+    if (/\b(dimmer\s*switch|tap\s*dial|smart\s*button|wall\s*module|hue\s*button)\b/.test(text)) return false;
+    if (/\b(button|remote)\b/.test(text) && text.includes('hue')) return false;
+    return /\bswitch\b/.test(text) && !/\b(light|lamp|bulb|spot|downlight)\b/.test(text);
+}
+
 function homeIsLight(d) {
     if (homeIsUnifi(d)) return d.kind === 'light';
-    return !d?.kind || d.kind === 'light';
+    if (!d?.kind || d.kind === 'light') return true;
+    // Hue wall-switch relays with On/Off paint like lights (green name when on).
+    return d.kind === 'switch' && homeSwitchIsLoadRelay(d);
 }
 
 function homeIsOutlet(d) {
@@ -5870,7 +5882,7 @@ function homeKindLabel(d) {
         case 'plug':
             return 'Plug';
         case 'switch':
-            return 'Switch';
+            return homeSwitchIsLoadRelay(d) ? 'Light' : 'Switch';
         case 'button':
             return 'Button';
         case 'tv':
@@ -7277,7 +7289,8 @@ function homeDeviceActionsHtml(d, bright, color) {
         return homeVacuumActionsHtml(d);
     }
     if (String(d.kind || '') === 'switch') {
-        if (d.has_on_off) {
+        // Load relays are treated as lights elsewhere; remotes stay a non-toggle Switch chip.
+        if (homeSwitchIsLoadRelay(d) || d.has_on_off) {
             const on = Boolean(d.on);
             return `<div class="home-device-actions">
                 <button type="button" class="btn btn-secondary btn-compact" data-home-toggle="${escapeHtml(d.id)}">${on ? 'Off' : 'On'}</button>
@@ -11387,7 +11400,7 @@ function homeAutoTypeLabel(d) {
     if (kind === 'heater') return 'Heater';
     if (kind === 'vacuum') return 'Vacuum';
     if (kind === 'plug') return 'Plug';
-    if (kind === 'switch') return 'Switch';
+    if (kind === 'switch') return homeSwitchIsLoadRelay(d) ? 'Light' : 'Switch';
     if (kind === 'button') return 'Button';
     if (kind === 'tv') return 'TV';
     return '';

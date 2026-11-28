@@ -3470,7 +3470,13 @@ final class YarboHome
             return $kind === self::KIND_LIGHT;
         }
 
-        return $kind === '' || $kind === self::KIND_LIGHT;
+        if ($kind === '' || $kind === self::KIND_LIGHT) {
+            return true;
+        }
+        // Controllable Hue wall-switch relays count as lights for the green name tile.
+        return $kind === self::KIND_SWITCH && !empty($device['has_on_off'])
+            && YarboMatterFabric::switchRowIsLoadRelay($device);
+
     }
 
     /**
