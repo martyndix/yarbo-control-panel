@@ -1908,15 +1908,20 @@ final class YarboUnifi
             if ($this->streamShouldStop()) {
                 return;
             }
-            // One still, then the worker is free. A loop here used to hold the
-            // panel for as long as the picture stayed open.
-            try {
-                $jpeg = $this->snapshotJpeg($cameraId, false);
-            } catch (\Throwable) {
-                $jpeg = '';
-            }
-            if ($jpeg !== '') {
-                $this->emitMjpegFrame($jpeg);
+            // RTSP unavailable or ended while the window is still open — keep
+            // emitting Protect snapshots until the browser closes the request.
+            // A single still used to leave a frozen Protect timestamp on screen.
+            $intervalUs = (int) max(250000, (int) round(1000000 / max(1, $fps)));
+            while (!$this->streamShouldStop()) {
+                try {
+                    $jpeg = $this->snapshotJpeg($cameraId, true);
+                } catch (\Throwable) {
+                    $jpeg = '';
+                }
+                if ($jpeg !== '') {
+                    $this->emitMjpegFrame($jpeg);
+                }
+                usleep($intervalUs);
             }
         } finally {
             $this->releaseStreamSlot();
@@ -2294,8 +2299,15 @@ final class YarboUnifi
         $buffer = '';
         $sent = false;
         $started = microtime(true);
+        // Stay up while the browser keeps the request open. A hard 45s cut used
+        // to freeze the live modal on the last Protect stamp.
         while (!feof($pipes[1])) {
-            if ($this->streamShouldStop() || (microtime(true) - $started) > 45.0) {
+            if ($this->streamShouldStop()) {
+                break;
+            }
+            // Safety: very long sessions still release the worker; the client
+            // can reopen or use snapshot refresh.
+            if ((microtime(true) - $started) > 900.0) {
                 break;
             }
             $chunk = fread($pipes[1], 8192);

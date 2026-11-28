@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.133] - 2026-11-28
+
+### Fixed
+
+- Home / UniFi camera live view no longer freezes on one Protect still (timestamp stuck on screen). Opening a camera refreshes snapshots while the modal is open; the MJPEG path keeps emitting frames while the browser stays connected instead of stopping after one still or 45 seconds of RTSP.
+
 ## [5.0.132] - 2026-11-28
 
 ### Fixed
