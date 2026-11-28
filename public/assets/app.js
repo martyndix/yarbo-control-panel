@@ -4152,7 +4152,9 @@ function unifiLiveOpenHtml(d, imgClass) {
     const name = d.name || 'Camera';
     const src = unifiSnapSrc(d, true);
     const srcAttr = src ? ` src="${escapeHtml(src)}"` : '';
+    // Empty <span> keeps the aspect-ratio box painted before the first JPEG arrives.
     return `<button type="button" class="unifi-live-open" data-unifi-live="${escapeHtml(id)}" data-unifi-name="${escapeHtml(name)}">
+            <span class="unifi-still-slot" aria-hidden="true"></span>
             <img class="${escapeHtml(imgClass)}"${srcAttr} alt="${escapeHtml(name)}" loading="lazy" decoding="async">
         </button>`;
 }
@@ -4166,10 +4168,44 @@ function unifiStillsVisible() {
         || (unifiShow && unifi.querySelector('.unifi-camera-still')));
 }
 
+function refreshUnifiStillImg(img, nextSrc) {
+    if (!img?.isConnected || !nextSrc) return;
+    const frame = img.closest('.unifi-live-open');
+    // Home cameras: paint the next still on a second layer, then drop the old one.
+    // Changing img.src in place still flashes empty on Safari iPhone even after decode.
+    if (frame && img.classList.contains('unifi-thumb')) {
+        if (frame.querySelector('.unifi-thumb.is-still-pending')) return;
+        const next = document.createElement('img');
+        next.className = `${img.className} is-still-pending`;
+        next.alt = img.alt || '';
+        next.decoding = 'async';
+        next.loading = 'eager';
+        next.onload = () => {
+            if (!next.isConnected) return;
+            frame.querySelectorAll('img.unifi-thumb').forEach((old) => {
+                if (old !== next) old.remove();
+            });
+            next.classList.remove('is-still-pending');
+        };
+        next.onerror = () => {
+            next.remove();
+        };
+        frame.appendChild(next);
+        next.src = nextSrc;
+        return;
+    }
+    const probe = new Image();
+    probe.onload = () => {
+        if (img.isConnected) img.src = nextSrc;
+    };
+    probe.onerror = () => { /* keep current still */ };
+    probe.src = nextSrc;
+}
+
 function refreshUnifiStills() {
     if (document.hidden || !unifiStillsVisible()) return;
     if (homeManageOpen || homePollBlocked()) return;
-    const imgs = document.querySelectorAll('.unifi-thumb, .unifi-camera-still');
+    const imgs = document.querySelectorAll('.unifi-thumb:not(.is-still-pending), .unifi-camera-still');
     if (!imgs.length) return;
     unifiSnapGen = Date.now();
     imgs.forEach((img) => {
@@ -4179,14 +4215,7 @@ function refreshUnifiStills() {
             if (!url.pathname.endsWith('/unifi.php')) return;
             url.searchParams.set('r', String(unifiSnapGen));
             url.searchParams.delete('fresh');
-            const next = url.toString();
-            // Decode off-DOM so the current bitmap (and its layout size) stays until ready.
-            const probe = new Image();
-            probe.onload = () => {
-                if (img.isConnected) img.src = next;
-            };
-            probe.onerror = () => { /* keep current still */ };
-            probe.src = next;
+            refreshUnifiStillImg(img, url.toString());
         } catch {
             /* keep current still */
         }
