@@ -199,6 +199,8 @@ if ($action === 'radio_stop') {
 }
 
 if ($action === 'radio_status') {
+    // May restart a silent HomePod (rate-limited) — allow connect + settle time.
+    set_time_limit(45);
     json_response(['ok' => true] + $radio()->dashboardSlice());
 }
 

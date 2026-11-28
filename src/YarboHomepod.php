@@ -184,6 +184,35 @@ final class YarboHomepod
     }
 
     /**
+     * Native ids currently streaming according to the agent.
+     * null = agent unreachable (do not prune); empty list = nothing playing.
+     *
+     * @return list<string>|null
+     */
+    public function playingNativeIds(): ?array
+    {
+        if (!self::isEnabled()) {
+            return [];
+        }
+        $agent = $this->request(['op' => 'status'], 2.0, false);
+        if (!($agent['ok'] ?? false) || !is_array($agent['playing'] ?? null)) {
+            return null;
+        }
+        $out = [];
+        foreach ($agent['playing'] as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $native = self::stripPrefix(trim((string) ($row['id'] ?? '')));
+            if ($native !== '') {
+                $out[] = $native;
+            }
+        }
+
+        return array_values(array_unique($out));
+    }
+
+    /**
      * Install pyatv into the project venv (no SSH) and restart the agent.
      *
      * @return array<string, mixed>

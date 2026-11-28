@@ -30,7 +30,7 @@ DATA_DIR = ROOT / "data" / "homepod"
 DEVICES_PATH = DATA_DIR / "devices.json"
 LOG_PATH = ROOT / "data" / "homepod-agent.log"
 CACHE_DIR = DATA_DIR / "cache"
-AGENT_VERSION = 6
+AGENT_VERSION = 7
 # Formats pyatv stream_file handles reliably as local files (announcements).
 _DIRECT_SUFFIXES = {".wav", ".mp3", ".aac", ".m4a", ".flac", ".aiff", ".aif", ".caf"}
 # Icecast / CDN streams often 401 without a browser-like UA.
@@ -320,12 +320,24 @@ class HomepodRuntime:
         fifo = self._is_fifo_path(source)
         pcm = self._parse_pcm_source(source)
         # Remote ice/CDN need a UA; local AirPlay bridge does not.
+        # Reconnect flags match Protect talkback so a brief Icecast drop does not
+        # end the RAOP session (HomePods going silent mid-station).
         if source.startswith(("http://", "https://")) and not local:
             cmd += [
                 "-user_agent",
                 _FFMPEG_UA,
                 "-headers",
                 "Icy-MetaData: 1\r\n",
+                "-reconnect",
+                "1",
+                "-reconnect_streamed",
+                "1",
+                "-reconnect_on_network_error",
+                "1",
+                "-reconnect_delay_max",
+                "5",
+                "-rw_timeout",
+                "15000000",
             ]
         if pcm is not None:
             fmt, rate, channels, url = pcm
@@ -886,7 +898,14 @@ class HomepodRuntime:
         # Catch immediate *failures* (bad format, auth, pipe) — not short clips.
         # Local PCM/UDP bridges stay alive waiting for AirPlay packets — shorter wait
         # so multi-HomePod starts can run concurrently without stalling the panel.
-        settle = 0.75 if (source.startswith("pcm:") or self._is_local_loopback(source)) else 1.6
+        # Remote ice needs a bit longer: connect + first ffmpeg packets before we
+        # claim Playing (otherwise radio thinks the pod is up when RAOP never started).
+        if source.startswith("pcm:") or self._is_local_loopback(source):
+            settle = 0.75
+        elif source.startswith(("http://", "https://")):
+            settle = 2.4
+        else:
+            settle = 1.6
         await asyncio.sleep(settle)
         if task.done():
             with self._lock:

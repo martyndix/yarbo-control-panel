@@ -6,6 +6,13 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.131] - 2026-11-28
+
+### Fixed
+
+- Radio Player speaker ticks no longer snap back to the previous selection. Status polls were re-arming a Safari “ignore form restore” window every 2s, so real taps never posted `radio_targets` and the next poll forced the old boxes. Opening Radio Player clears that ignore; polls sync checkboxes without arming it. HomePod agent **v7**.
+- HomePods that drop mid-station are pruned from Playing and restarted (about every 30s) while radio is still on. Icecast/HTTP ffmpeg pipes now reconnect like Protect talkback, Play retries a failed HomePod once, and the agent waits longer before claiming a remote stream started.
+
 ## [5.0.130] - 2026-11-28
 
 ### Fixed

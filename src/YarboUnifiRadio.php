@@ -18,6 +18,9 @@ final class YarboUnifiRadio
     /** @var resource|null */
     private $radioLockFh = null;
 
+    /** Rate-limit HomePod heal attempts across status polls. */
+    private static float $lastHomepodHealAt = 0.0;
+
     public function __construct(
         private readonly string $projectRoot,
         private readonly YarboUnifi $unifi,
@@ -252,6 +255,11 @@ final class YarboUnifiRadio
         // Do not reap orphans from status(). Page-load polls used to kill live radio
         // when a tracked pid looked dead. Stop() / Speakers-off / recover_speed reap.
 
+        // Drop HomePods the agent is no longer streaming, and restart missing ones
+        // (rate-limited) so a dropped RAOP session does not leave the UI "Playing"
+        // while the room is silent.
+        $state = $this->reconcileHomepodPlayback($state);
+
         $aliveIds = array_values(array_map(
             static fn (array $r): string => (string) ($r['camera_id'] ?? ''),
             $alive
@@ -295,6 +303,92 @@ final class YarboUnifiRadio
                 ? (int) $state['ends_at']
                 : null,
         ];
+    }
+
+    /**
+     * Align homepod_targets with the agent, and restart silent pods for live radio.
+     *
+     * @param array<string, mixed> $state
+     * @return array<string, mixed>
+     */
+    private function reconcileHomepodPlayback(array $state): array
+    {
+        if ($this->resumingRadio || !YarboHomepod::isEnabled()) {
+            return $state;
+        }
+        $stationId = trim((string) ($state['station_id'] ?? ''));
+        $wantedNative = YarboHomepod::filterHomepodIds(
+            is_array($state['targets'] ?? null) ? $state['targets'] : []
+        );
+        $tracked = [];
+        if (is_array($state['homepod_targets'] ?? null)) {
+            foreach ($state['homepod_targets'] as $id) {
+                $native = YarboHomepod::stripPrefix(trim((string) $id));
+                if ($native !== '') {
+                    $tracked[] = $native;
+                }
+            }
+        }
+        $tracked = array_values(array_unique($tracked));
+        if ($wantedNative === [] && $tracked === []) {
+            return $state;
+        }
+
+        $hp = YarboHomepod::fromEnv($this->projectRoot);
+        $live = $hp->playingNativeIds();
+        // Agent blip — leave tracked HomePods alone so a slow status does not
+        // wipe Playing mid-station.
+        if ($live === null) {
+            return $state;
+        }
+        $alivePrefixed = [];
+        foreach ($live as $native) {
+            if (in_array($native, $wantedNative, true) || in_array($native, $tracked, true)) {
+                $alivePrefixed[] = YarboHomepod::withPrefix($native);
+            }
+        }
+        $alivePrefixed = array_values(array_unique($alivePrefixed));
+
+        $contentUrl = trim((string) ($state['station_url'] ?? ''));
+        $canHeal = !empty($state['playing'])
+            && $stationId !== ''
+            && $stationId !== 'announce'
+            && $stationId !== 'airplay'
+            && preg_match('#^https?://#i', $contentUrl) === 1
+            && $wantedNative !== [];
+        $missing = $canHeal ? array_values(array_diff($wantedNative, $live)) : [];
+
+        $trackedPrefixed = array_values(array_map(
+            static fn (string $id): string => YarboHomepod::withPrefix($id),
+            $tracked
+        ));
+        sort($trackedPrefixed);
+        $sortedAlive = $alivePrefixed;
+        sort($sortedAlive);
+        $changed = $trackedPrefixed !== $sortedAlive;
+
+        if ($missing !== [] && (microtime(true) - self::$lastHomepodHealAt) >= 30.0) {
+            self::$lastHomepodHealAt = microtime(true);
+            $volume = max(0, min(100, (int) ($state['volume'] ?? 60)));
+            $result = $hp->streamToMany($missing, $contentUrl, $volume);
+            foreach ($result['started'] as $id) {
+                $alivePrefixed[] = YarboHomepod::withPrefix(YarboHomepod::stripPrefix((string) $id));
+            }
+            $alivePrefixed = array_values(array_unique($alivePrefixed));
+            if (($result['errors'] ?? []) !== []) {
+                $state['error'] = implode('; ', $result['errors']);
+            } elseif ($alivePrefixed !== []) {
+                $state['error'] = null;
+            }
+            $changed = true;
+        }
+
+        if ($changed) {
+            $state['homepod_targets'] = $alivePrefixed;
+            $this->writeState($state);
+        }
+
+        return $state;
     }
 
     /**
@@ -1196,10 +1290,57 @@ final class YarboUnifiRadio
         if ($homepodIds !== []) {
             $hp = YarboHomepod::fromEnv($this->projectRoot);
             $hpResult = $hp->streamToMany($homepodIds, $contentUrl, $volume);
+            $startedHp = [];
+            foreach ($hpResult['started'] as $id) {
+                $startedHp[] = YarboHomepod::withPrefix(YarboHomepod::stripPrefix((string) $id));
+            }
+            $failedHp = [];
+            foreach ($homepodIds as $native) {
+                $prefixed = YarboHomepod::withPrefix($native);
+                $hit = false;
+                foreach ($startedHp as $id) {
+                    if (YarboHomepod::stripPrefix($id) === $native) {
+                        $hit = true;
+                        break;
+                    }
+                }
+                if (!$hit) {
+                    $failedHp[] = $native;
+                }
+            }
+            // One retry for pods that failed the first connect (common after idle).
+            if ($failedHp !== [] && !$localFile) {
+                usleep(400000);
+                $retry = $hp->streamToMany($failedHp, $contentUrl, $volume);
+                foreach ($retry['started'] as $id) {
+                    $startedHp[] = YarboHomepod::withPrefix(YarboHomepod::stripPrefix((string) $id));
+                }
+                $hpResult['errors'] = array_values(array_unique(array_merge(
+                    $hpResult['errors'] ?? [],
+                    $retry['errors'] ?? []
+                )));
+                // Drop errors for pods that started on retry.
+                $startedNative = array_map(
+                    static fn (string $id): string => YarboHomepod::stripPrefix($id),
+                    $startedHp
+                );
+                $hpResult['errors'] = array_values(array_filter(
+                    $hpResult['errors'],
+                    static function (string $err) use ($startedNative): bool {
+                        foreach ($startedNative as $native) {
+                            if (str_contains($err, $native)) {
+                                return false;
+                            }
+                        }
+
+                        return true;
+                    }
+                ));
+            }
             foreach ($hpResult['errors'] as $err) {
                 $errors[] = $err;
             }
-            foreach ($hpResult['started'] as $id) {
+            foreach (array_values(array_unique($startedHp)) as $id) {
                 $homepodTargets[] = $id;
                 $started++;
             }

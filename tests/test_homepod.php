@@ -211,6 +211,9 @@ assert_true(str_contains($deps, 'yarbo_srptools_ok'), 'deps checks srptools comp
 assert_true(str_contains($agent, '_prepare_playable') || str_contains($agent, 'transcode'), 'agent prepares announce audio');
 assert_true(str_contains($agent, '_ffmpeg_pipe') || str_contains($agent, 'pipe:1'), 'agent pipes ffmpeg into stream_file');
 assert_true(str_contains($agent, 'user_agent') || str_contains($agent, 'User-Agent'), 'agent sets ffmpeg User-Agent for ice streams');
+assert_true(str_contains($agent, 'reconnect_streamed'), 'agent reconnects Icecast drops like talkback');
+assert_true(str_contains($agent, 'AGENT_VERSION = 7'), 'HomePod agent v7');
+assert_true(str_contains((string) file_get_contents($root . '/src/YarboHomepod.php'), 'playingNativeIds'), 'PHP reads live HomePod streams');
 assert_true(str_contains($change, '401') || str_contains($change, 'Classic FM'), 'changelog mentions ice 401 fix');
 assert_true(str_contains($change, 'pipe') || str_contains($change, 'stdout'), 'changelog mentions ffmpeg pipe');
 assert_true(str_contains($js, 'nqptp'), 'UI mentions nqptp when missing');
@@ -243,6 +246,8 @@ assert_true(str_contains($docs, 'pyatv'), 'docs mention pyatv');
 assert_true(str_contains($docs, 'does not speak') || str_contains($docs, 'No PIN'), 'docs explain silent pairing');
 
 $radioPhp = (string) file_get_contents($root . '/src/YarboUnifiRadio.php');
+assert_true(str_contains($radioPhp, 'One retry for pods'), 'Play retries failed HomePods');
+assert_true(str_contains($radioPhp, 'reconcileHomepodPlayback'), 'status reconciles silent HomePods');
 assert_true(str_contains($radioPhp, 'filterHomepodIds'), 'radio splits HomePod targets');
 assert_true(str_contains($radioPhp, 'homepodBridgeUrl'), 'AirPlay bridge HomePod URL helper');
 assert_true(str_contains($radioPhp, 'pcm:s16le:44100:2:'), 'AirPlay bridge uses stereo PCM descriptor');
