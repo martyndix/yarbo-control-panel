@@ -1126,8 +1126,21 @@ if (!str_contains($css, '.home-device-actions .home-device-meta')) {
     fwrite(STDERR, "actions-box meta CSS missing\n");
     exit(1);
 }
-if (!str_contains($js, 'data-unifi-live') || !str_contains($js, 'UNIFI_SNAP_INTERVAL_MS') || !str_contains($js, 'openUnifiLive') || !str_contains($js, 'action=stream')) {
+if (!str_contains($js, 'data-unifi-live') || !str_contains($js, 'UNIFI_SNAP_INTERVAL_MS') || !str_contains($js, 'openUnifiLive') || !str_contains($js, 'startUnifiLiveFallback')) {
     fwrite(STDERR, "UniFi live still refresh missing from app.js\n");
+    exit(1);
+}
+if (!str_contains($js, 'frozen Protect timestamp') || !str_contains($js, 'startUnifiLiveFallback()')) {
+    fwrite(STDERR, "UniFi live modal must refresh snapshots (not a one-shot stream)\n");
+    exit(1);
+}
+$unifiPhpLive = (string) file_get_contents(dirname(__DIR__) . '/src/YarboUnifi.php');
+if (!str_contains($unifiPhpLive, 'emitting Protect snapshots until the browser closes')) {
+    fwrite(STDERR, "streamMjpeg must keep emitting snapshots while connected\n");
+    exit(1);
+}
+if (str_contains($unifiPhpLive, ') > 45.0)')) {
+    fwrite(STDERR, "RTSP live stream must not hard-stop at 45s\n");
     exit(1);
 }
 if (!str_contains($css, '.unifi-live-panel') || !str_contains($css, 'unifi-live-open')) {

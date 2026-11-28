@@ -4270,7 +4270,10 @@ async function grabUnifiLiveSnapshot() {
         unifiLiveObjectUrl = url;
         showUnifiLiveError('');
     } catch (err) {
-        showUnifiLiveError(err.message || 'Could not load live view.');
+        // Keep the last good frame; only surface an error before the first picture.
+        if (!unifiLiveObjectUrl) {
+            showUnifiLiveError(err.message || 'Could not load live view.');
+        }
     } finally {
         unifiLiveFallbackBusy = false;
     }
@@ -4312,8 +4315,16 @@ function openUnifiLive(id, name) {
     document.body.classList.add('modal-open');
     const img = els.unifiLiveImg;
     img.onload = () => showUnifiLiveError('');
-    img.onerror = () => startUnifiLiveFallback();
-    img.src = `/api/unifi.php?action=stream&id=${encodeURIComponent(id)}&r=${Date.now()}`;
+    img.onerror = () => {
+        // Protect can be briefly busy — keep polling; do not leave a frozen stamp.
+        if (!unifiLiveObjectUrl) {
+            showUnifiLiveError('Refreshing camera…');
+        }
+    };
+    // Refresh Protect snapshots while the modal is open. The MJPEG stream path
+    // ends after ~45s of RTSP (or one still when RTSP is unavailable), which left
+    // a frozen Protect timestamp on screen looking like a recording — not live.
+    startUnifiLiveFallback();
 }
 
 function setupUnifiLive() {
