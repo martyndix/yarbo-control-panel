@@ -876,7 +876,12 @@ assert_true(str_contains($js, "action: 'scan'"), 'Look for devices calls scan');
 assert_true(str_contains($js, "homeApi({ action: 'scan' }, 140000)"), 'Look for devices waits for the Hue Bridge interview');
 assert_true(str_contains($js, 'Reading…'), 'unready Hue lights say Reading instead of On');
 assert_true(str_contains($js, "kind !== 'switch'"), 'Hue switches are not On/Off lights');
+assert_true(str_contains($js, "kind === 'switch' && d.has_on_off"), 'wall-switch relays with On/Off get a toggle');
+assert_true(YarboHome::deviceAcceptsCommand('9:1', 'on', 'switch'), 'switch kind accepts On');
+assert_true(YarboHome::deviceAcceptsCommand('9:1', 'off', 'switch'), 'switch kind accepts Off');
+assert_true(!YarboHome::deviceAcceptsCommand('9:1', 'brightness', 'switch'), 'switch kind rejects brightness');
 assert_true(YarboMatterFabric::classifyByName('light', 'Hue dimmer switch 2') === 'switch', 'dimmer switch name is a switch');
+assert_true(YarboMatterFabric::classifyByName('light', 'Hue wall switch (s') === 'switch', 'wall switch name is a switch');
 assert_true(YarboMatterFabric::classifyByName('light', 'Hue tap dial switch 3') === 'switch', 'tap dial name is a switch');
 assert_true(YarboMatterFabric::classifyByName('light', 'Hall') === 'light', 'Hall stays a light');
 $dimmer = YarboMatterFabric::reclassifyRow([

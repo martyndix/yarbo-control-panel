@@ -6,6 +6,16 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.128] - 2026-11-28
+
+### Fixed
+
+- Home-tab camera stills keep their frame size while refreshing (decode-then-swap + aspect-ratio placeholder), so the room list no longer jumps when a picture reloads.
+- Reloading the panel no longer calls `stop_pictures` on `pagehide` (that path could kill radio talkback). Form restores stay ignored for a minute after load.
+- IKEA plug motor-mode **Off queued** can complete: after the live meter stamp ages, a lower node-list watt reading replaces a stuck high value so queued Off sees the load drop (Matter agent v126).
+- Hue wall-switch relays with On/Off show a simple On/Off button and accept those commands (not a dead “Switch” label).
+- Automations that turn on a dimmable light (including IKEA) now send brightness **100%** instead of bare On, which used to restore a dim last level.
+
 ## [5.0.127] - 2026-11-28
 
 ### Fixed

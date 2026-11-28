@@ -1145,11 +1145,11 @@ function initAppearance() {
 
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
-            armRadioFormIgnore(5000);
+            armRadioFormIgnore(60000);
             refreshUpdateBadge();
         }
     });
-    window.addEventListener('pageshow', () => armRadioFormIgnore(5000));
+    window.addEventListener('pageshow', () => armRadioFormIgnore(60000));
 }
 
 function zoneStyle(feature) {
@@ -4179,7 +4179,14 @@ function refreshUnifiStills() {
             if (!url.pathname.endsWith('/unifi.php')) return;
             url.searchParams.set('r', String(unifiSnapGen));
             url.searchParams.delete('fresh');
-            img.src = url.toString();
+            const next = url.toString();
+            // Decode off-DOM so the current bitmap (and its layout size) stays until ready.
+            const probe = new Image();
+            probe.onload = () => {
+                if (img.isConnected) img.src = next;
+            };
+            probe.onerror = () => { /* keep current still */ };
+            probe.src = next;
         } catch {
             /* keep current still */
         }
@@ -4980,13 +4987,14 @@ let radioIgnoreSpeakerChangesUntil = 0;
 let radioIgnoreVolumeChangesUntil = 0;
 let radioIgnoreSpeakersEnabledUntil = 0;
 
-function armRadioFormIgnore(ms = 5000) {
+function armRadioFormIgnore(ms = 60000) {
+    // Stay armed until a real radio tap clears it — Safari can restore forms late.
     const until = Date.now() + Math.max(0, ms);
-    radioIgnoreSpeakerChangesUntil = until;
-    radioIgnoreVolumeChangesUntil = until;
-    radioIgnoreSpeakersEnabledUntil = until;
+    radioIgnoreSpeakerChangesUntil = Math.max(radioIgnoreSpeakerChangesUntil, until);
+    radioIgnoreVolumeChangesUntil = Math.max(radioIgnoreVolumeChangesUntil, until);
+    radioIgnoreSpeakersEnabledUntil = Math.max(radioIgnoreSpeakersEnabledUntil, until);
 }
-armRadioFormIgnore(5000);
+armRadioFormIgnore(60000);
 
 function radioIsAnnouncement(radio = {}) {
     const id = String(radio?.station_id || '');
@@ -5570,6 +5578,8 @@ function homeDeviceCanToggle(d) {
         return kind === 'light' || kind === 'relay';
     }
     const kind = String(d.kind || 'light');
+    // Controllable On/Off actuators named "switch" (Hue wall switch relay) get a toggle.
+    if (kind === 'switch' && d.has_on_off) return true;
     return kind !== 'camera' && kind !== 'sensor' && kind !== 'door' && kind !== 'hub' && kind !== 'vacuum' && kind !== 'switch' && kind !== 'button' && kind !== 'tv';
 }
 
@@ -7238,6 +7248,12 @@ function homeDeviceActionsHtml(d, bright, color) {
         return homeVacuumActionsHtml(d);
     }
     if (String(d.kind || '') === 'switch') {
+        if (d.has_on_off) {
+            const on = Boolean(d.on);
+            return `<div class="home-device-actions">
+                <button type="button" class="btn btn-secondary btn-compact" data-home-toggle="${escapeHtml(d.id)}">${on ? 'Off' : 'On'}</button>
+            </div>`;
+        }
         return `<div class="home-device-actions"><span class="home-device-meta">Switch</span></div>`;
     }
     if (String(d.kind || '') === 'tv') {
@@ -9439,9 +9455,10 @@ function homeAutoDefaultThen(d) {
     }
     if (!homeAutoThenOk(d)) return null;
     const action = { kind: 'device', id: d.id, command: 'on', device_kind: d.kind || 'light' };
+    // Automations should turn dimmable lights fully on unless the chip sets another %.
+    // Copying the live (often low) brightness left IKEA lights dim after Then → On.
     if (homeAutoThenCanBright(d)) {
-        const n = Number(d.brightness);
-        action.brightness = Number.isFinite(n) && n > 0 ? n : 100;
+        action.brightness = 100;
     }
     if (homeAutoThenCanColor(d)) action.hex = d.color_hex || '#ffd27a';
     if (homeAutoThenCanKelvin(d)) action.kelvin = Number(d.color_temp || 2700);
@@ -21140,7 +21157,16 @@ document.getElementById('home-paper-assign')?.addEventListener('change', async (
 });
 setupUnifiLive();
 bindCctvWall();
-window.addEventListener('pagehide', () => releaseLivePictures());
+// Do not call stop_pictures on pagehide — Safari reload used that path and could
+// kill radio talkback. Live-view / CCTV release still runs from update / close handlers.
+window.addEventListener('pagehide', () => {
+    try {
+        closeUnifiLive();
+    } catch { /* already gone */ }
+    if (cctvBigId) setCctvBig('');
+    stopCctvSnapshots();
+    releaseCctvBlobs();
+});
 refreshUpdateBadge();
 if (settingsHashPane()) {
     openSettingsModal();

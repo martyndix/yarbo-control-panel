@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 125
+AGENT_VERSION = 126
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -4920,9 +4920,35 @@ def remember_live_devices(devices: list[dict[str, Any]]) -> None:
                 item["_patched_at"] = patched_at
                 item["_sticky_keys"] = [str(key) for key in keys if not str(key).startswith("_")]
             if prev is not None and prev.get("_meter_at"):
-                for key in ("power_w", "voltage_v", "current_a", "meter_endpoint", "_meter_at"):
-                    if key in prev and prev.get(key) is not None:
-                        item[key] = prev[key]
+                # Keep a live attribute meter over a node-list snapshot. Once the
+                # stamp ages past MOTOR_MODE_STICKY_S, prefer a *lower* snapshot
+                # reading so queued Off can see the load drop (IKEA plugs often
+                # only refresh watts on the node list, not a push).
+                # Use the original row watts — _prefer_richer_row may have kept the
+                # sticky high reading (and its _meter_at) on a sparse snapshot.
+                age = now - float(prev.get("_meter_at") or 0)
+                prev_w = prev.get("power_w")
+                snap_w = row.get("power_w")
+                prefer_snapshot = (
+                    age >= MOTOR_MODE_STICKY_S
+                    and snap_w is not None
+                    and prev_w is not None
+                    and float(snap_w) < float(prev_w)
+                )
+                if prefer_snapshot:
+                    item["power_w"] = float(snap_w)
+                    if row.get("voltage_v") is not None:
+                        item["voltage_v"] = row.get("voltage_v")
+                    if row.get("current_a") is not None:
+                        item["current_a"] = row.get("current_a")
+                    if row.get("meter_endpoint") is not None:
+                        item["meter_endpoint"] = row.get("meter_endpoint")
+                    item["_meter_at"] = now
+                    maybe_motor_pending_off(device_id, snap_w)
+                else:
+                    for key in ("power_w", "voltage_v", "current_a", "meter_endpoint", "_meter_at"):
+                        if key in prev and prev.get(key) is not None:
+                            item[key] = prev[key]
             if prev is not None and prev.get("_no_humidity") and item.get("humidity") is None:
                 item["_no_humidity"] = True
             # A node list often still says On after Apple Home has turned the plug off.

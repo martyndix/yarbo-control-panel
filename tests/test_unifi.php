@@ -1134,6 +1134,14 @@ if (!str_contains($css, '.unifi-live-panel') || !str_contains($css, 'unifi-live-
     fwrite(STDERR, "UniFi live CSS missing\n");
     exit(1);
 }
+if (!str_contains($css, '.home-device--camera .unifi-live-open') || !str_contains($css, 'aspect-ratio: 16 / 10')) {
+    fwrite(STDERR, "Home camera still placeholder aspect-ratio missing\n");
+    exit(1);
+}
+if (!str_contains($js, 'Decode off-DOM so the current bitmap')) {
+    fwrite(STDERR, "Home still refresh must decode before swap\n");
+    exit(1);
+}
 $api = (string) file_get_contents(dirname(__DIR__) . '/public/api/unifi.php');
 $html = (string) file_get_contents(dirname(__DIR__) . '/public/index.php');
 $docs = (string) file_get_contents(dirname(__DIR__) . '/docs/unifi.md');
