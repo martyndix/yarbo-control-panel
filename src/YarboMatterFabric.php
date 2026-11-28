@@ -848,7 +848,8 @@ final class YarboMatterFabric
         if ($text === '') {
             return false;
         }
-        if (preg_match('/\b(dimmer\s*switch|tap\s*dial|smart\s*button|wall\s*module|hue\s*button)\b/', $text) === 1) {
+        // Hue wall modules / wall switches are load relays when they expose On/Off — not remotes.
+        if (preg_match('/\b(dimmer\s*switch|tap\s*dial|smart\s*button|hue\s*button)\b/', $text) === 1) {
             return true;
         }
 
@@ -864,13 +865,18 @@ final class YarboMatterFabric
         if (self::nameLooksSwitchRemote($text)) {
             return true;
         }
+        if (preg_match('/\bwall\s*(module|switch)\b/', $text) === 1) {
+            return true;
+        }
 
         return preg_match('/\bswitch\b/', $text) === 1
             && preg_match('/\b(light|lamp|bulb|spot|downlight)\b/', $text) !== 1;
     }
 
     /**
-     * Wall-switch relays with On/Off are plain lights. Remotes stay switches.
+     * On/Off switch actuators (Hue wall module / wall switch) are plain lights.
+     * Dimmer / tap dial / button remotes stay switches. Custom names like
+     * "Workbench" still qualify when kind is already switch and has_on_off.
      *
      * @param array<string, mixed> $row
      */
@@ -885,8 +891,15 @@ final class YarboMatterFabric
             (string) ($row['vendor'] ?? ''),
             (string) ($row['source'] ?? ''),
         ])));
+        if (self::nameLooksSwitchRemote($text)) {
+            return false;
+        }
+        $kind = strtolower(trim((string) ($row['kind'] ?? '')));
+        if ($kind === 'switch') {
+            return true;
+        }
 
-        return $text !== '' && !self::nameLooksSwitchRemote($text) && self::nameLooksSwitch($text);
+        return self::nameLooksSwitch($text);
     }
 
     public static function classifyByName(string $kind, string ...$labels): string
@@ -965,8 +978,11 @@ final class YarboMatterFabric
             $row['color_ct'] = false;
             $row['brightness'] = null;
             $row['color_hex'] = '';
-        } elseif ($kind === 'light' && self::nameLooksSwitch((string) ($row['name'] ?? '') . ' ' . (string) ($row['product'] ?? ''))) {
-            // Promoted wall-switch relays: On/Off only, never a slider.
+        } elseif ($kind === 'light' && (
+            self::switchRowIsLoadRelay($row + ['kind' => 'switch', 'has_on_off' => $row['has_on_off'] ?? true])
+            || self::nameLooksSwitch((string) ($row['name'] ?? '') . ' ' . (string) ($row['product'] ?? ''))
+        )) {
+            // Promoted wall-switch / wall-module relays: On/Off only, never a slider.
             $row['colorable'] = false;
             $row['dimmable'] = false;
             $row['color_hs'] = false;

@@ -486,6 +486,12 @@ assert_true(YarboHome::isRoomLight([
 ]) === true, 'wall-switch relays with On/Off are room lights');
 assert_true(YarboHome::isRoomLight([
     'kind' => 'switch',
+    'name' => 'Workbench',
+    'product' => 'Hue wall module',
+    'has_on_off' => true,
+]) === true, 'Workbench wall-module relay is a room light');
+assert_true(YarboHome::isRoomLight([
+    'kind' => 'switch',
     'name' => 'Hue dimmer switch 2',
     'has_on_off' => true,
 ]) === false, 'dimmer remotes are not room lights');
@@ -923,6 +929,25 @@ $wallOff = YarboMatterFabric::reclassifyRow([
 ]);
 assert_true(($wallOff['kind'] ?? '') === 'light', 'wall-switch stays a light when off');
 assert_true(($wallOff['on'] ?? null) === false, 'wall-switch on state is preserved when off');
+$workbench = YarboMatterFabric::reclassifyRow([
+    'id' => '1:30',
+    'name' => 'Workbench',
+    'product' => 'Hue wall module',
+    'kind' => 'switch',
+    'has_on_off' => true,
+    'on' => true,
+]);
+assert_true(($workbench['kind'] ?? '') === 'light', 'Workbench wall module reclassifies to light');
+assert_true(empty($workbench['dimmable']), 'Workbench light has no slider');
+assert_true(YarboMatterFabric::switchRowIsLoadRelay([
+    'name' => 'Workbench',
+    'kind' => 'switch',
+    'has_on_off' => true,
+]) === true, 'custom-named switch with On/Off is a load relay');
+assert_true(str_contains($js, 'kind === \'switch\') return true'), 'JS treats switch+On/Off as load relay');
+assert_true(str_contains($js, 'wall\\s*(module|switch)'), 'JS wall module is a load relay not a remote');
+assert_true(str_contains($agent = (string) file_get_contents(dirname(__DIR__) . '/scripts/matter_agent.py'), 'Read OnOff back'), 'On/Off commands read relay state back');
+assert_true(str_contains($agent, 'AGENT_VERSION = 128'), 'Matter agent v128');
 $index = (string) file_get_contents(dirname(__DIR__) . '/public/index.php');
 assert_true(str_contains($index, 'check Hidden, then Look for devices'), 'Home hint says to check Hidden for missing Hue lights');
 assert_true(str_contains($index, 'Do not pair the same Hue Bridge twice'), 'Home still warns not to pair the Hue Bridge again');

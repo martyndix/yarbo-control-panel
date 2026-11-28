@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 127
+AGENT_VERSION = 128
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -7521,8 +7521,9 @@ def name_looks_switch_remote(text: str) -> bool:
     t = (text or "").lower()
     if not t:
         return False
+    # Hue wall modules are load relays when they expose On/Off — not remotes.
     if re.search(
-        r"\b(dimmer\s*switch|tap\s*dial|smart\s*button|wall\s*module|hue\s*button)\b",
+        r"\b(dimmer\s*switch|tap\s*dial|smart\s*button|hue\s*button)\b",
         t,
     ):
         return True
@@ -7535,11 +7536,16 @@ def name_looks_switch(text: str) -> bool:
         return False
     if name_looks_switch_remote(t):
         return True
+    if re.search(r"\bwall\s*(module|switch)\b", t):
+        return True
     return bool(re.search(r"\bswitch\b", t) and not re.search(r"\b(light|lamp|bulb|spot|downlight)\b", t))
 
 
 def switch_row_is_load_relay(row: dict[str, Any]) -> bool:
-    """Wall-switch modules with On/Off control a circuit and behave as plain lights."""
+    """On/Off switch actuators (Hue wall module) behave as plain lights.
+
+    Custom names like Workbench still qualify when kind is already switch.
+    """
     if not row.get("has_on_off"):
         return False
     text = " ".join(
@@ -7550,7 +7556,11 @@ def switch_row_is_load_relay(row: dict[str, Any]) -> bool:
             str(row.get("vendor") or ""),
         )
     )
-    return bool(text.strip()) and name_looks_switch(text) and not name_looks_switch_remote(text)
+    if name_looks_switch_remote(text):
+        return False
+    if str(row.get("kind") or "").lower() == "switch":
+        return True
+    return name_looks_switch(text)
 
 
 def classify_by_name(kind: str, *labels: str) -> str:
@@ -7773,6 +7783,35 @@ def attr_bool(val: Any) -> bool:
     if isinstance(val, (list, tuple)) and val:
         return attr_bool(val[0])
     return False
+
+
+def on_off_from_read_result(values: Any, endpoint: int) -> bool | None:
+    """Parse OnOff from a read_attribute result. None when the attribute is absent."""
+    want = attr_key(endpoint, ON_OFF, ATTR_ON_OFF)
+    if isinstance(values, dict) and "result" in values and not any(
+        "/" in str(key) for key in values if key != "result"
+    ):
+        values = values.get("result")
+    if isinstance(values, dict):
+        for path, value in values.items():
+            parsed = parse_attr_path(str(path))
+            if parsed == (endpoint, ON_OFF, ATTR_ON_OFF) or str(path) == want:
+                return attr_bool(value)
+        if want in values:
+            return attr_bool(values[want])
+        return None
+    if isinstance(values, list):
+        for item in values:
+            if isinstance(item, dict):
+                path = str(item.get("attribute_path") or item.get("path") or "")
+                if path == want or parse_attr_path(path) == (endpoint, ON_OFF, ATTR_ON_OFF):
+                    if "value" in item:
+                        return attr_bool(item.get("value"))
+            elif isinstance(item, (list, tuple)) and len(item) >= 2:
+                path = str(item[0])
+                if path == want or parse_attr_path(path) == (endpoint, ON_OFF, ATTR_ON_OFF):
+                    return attr_bool(item[1])
+    return None
 
 
 def clamp_int(value: float, lo: int, hi: int) -> int:
@@ -11360,7 +11399,8 @@ def flatten_nodes(raw: Any) -> list[dict[str, Any]]:
                 kind = "button"
             if not has_on_off and kind not in ("heater", "vacuum", "sensor", "button"):
                 continue
-            # Hue wall-switch relays with On/Off are plain lights (green On/Off tile).
+            # Hue wall-switch / wall-module relays with On/Off are plain lights
+            # (green On/Off tile). Custom names like Workbench still qualify via kind.
             if kind == "switch" and has_on_off and switch_row_is_load_relay(
                 {
                     "name": label,
@@ -11368,6 +11408,7 @@ def flatten_nodes(raw: Any) -> list[dict[str, Any]]:
                     "source": source,
                     "vendor": vendor,
                     "has_on_off": True,
+                    "kind": "switch",
                 }
             ):
                 kind = "light"
@@ -11713,6 +11754,26 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                         pass
             if not rpc.get("ok"):
                 return rpc
+            # Hue wall-module relays often accept On/Off without echoing state.
+            # Read OnOff back so the Home tile follows the hardware, not the tap guess.
+            if not heater and on is not None:
+                time.sleep(0.2)
+                read = matter_rpc(
+                    "read_attribute",
+                    {
+                        "node_id": node_id,
+                        "attribute_path": [attr_key(endpoint, ON_OFF, ATTR_ON_OFF)],
+                    },
+                    timeout=4.0,
+                    channel=CMD_CHANNEL,
+                    listen=False,
+                    retries=1,
+                )
+                read_on = on_off_from_read_result(read.get("result"), endpoint) if read.get("ok") else None
+                if read_on is not None:
+                    apply_read_attributes(node_id, read.get("result"))
+                    on = bool(read_on)
+                    rpc = {**rpc, "on": on}
             if on is not None:
                 patch = {"on": bool(rpc.get("on", on))}
                 if not patch["on"]:
@@ -11759,13 +11820,18 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                     patch_live_device(device_id, patch, sticky=True)
                     rpc = {**rpc, "id": device_id, "on": bool(rpc.get("on", on))}
                 return rpc
-            level = int(round(pct * 254 / 100))
+            # Matter level 1–254. IKEA DUBBELKISEL / similar drivers often restore the
+            # last dim level on a bare On; MoveToLevelWithOnOff alone can also stick
+            # at that level — turn On first, then force the level.
+            level = max(0, min(254, int(round(pct * 254 / 100))))
+            if pct >= 100:
+                level = 254
             level_payload = {
                 "level": level,
-                "transitionTime": 0,
-                "optionsMask": 0,
-                "optionsOverride": 0,
+                **LEVEL_ONOFF_PAYLOAD,
             }
+            if on:
+                device_command(node_id, endpoint, ON_OFF, "On", {})
             rpc = device_command(
                 node_id,
                 endpoint,
@@ -11773,6 +11839,14 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                 "MoveToLevelWithOnOff",
                 level_payload,
             )
+            if not rpc.get("ok"):
+                rpc = device_command(
+                    node_id,
+                    endpoint,
+                    LEVEL_CONTROL,
+                    "MoveToLevel",
+                    level_payload,
+                )
             if rpc.get("ok"):
                 bright_patch: dict[str, Any] = {"on": on, "brightness": pct}
                 if not on or pct <= 0:

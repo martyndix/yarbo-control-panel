@@ -515,6 +515,7 @@ assert_true(str_contains($change, '## [5.0.125]'), 'changelog 5.0.125');
 assert_true(str_contains($change, '## [5.0.126]'), 'changelog 5.0.126');
 assert_true(str_contains($change, '## [5.0.130]'), 'changelog 5.0.130');
 assert_true(str_contains($change, '## [5.0.131]'), 'changelog 5.0.131');
+assert_true(str_contains($change, '## [5.0.132]'), 'changelog 5.0.132');
 assert_true(str_contains($js, 'Do not call stop_pictures on pagehide'), 'reload skips stop_pictures');
 assert_true(str_contains($js, 'armRadioFormIgnore(60000)'), 'long form-restore ignore after reload');
 assert_true(str_contains($js, 'speakers: !radioPlayerOpen'), 'visibility ignore skips speakers while Radio Player open');

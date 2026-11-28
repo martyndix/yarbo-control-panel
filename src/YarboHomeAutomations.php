@@ -4145,15 +4145,16 @@ final class YarboHomeAutomations
         }
         $acceptKind = $kind !== '' ? $kind : null;
         $sent = false;
-        if (isset($action['brightness']) && YarboHome::deviceAcceptsCommand($id, 'brightness', $acceptKind)) {
-            $last = $home->command([
-                'id' => $id,
-                'command' => 'brightness',
-                'brightness' => (int) $action['brightness'],
-            ]);
-            $sent = true;
-            if (!($last['ok'] ?? false)) {
-                $errors[] = (string) ($last['error'] ?? 'failed');
+        $cmd = strtolower(trim((string) ($action['command'] ?? 'on')));
+        // Then → On means full brightness unless the chip set another %. Colour / Time of day
+        // used to run after a bare On and left IKEA drivers on the last dim level.
+        $wantBright = null;
+        if (YarboHome::deviceAcceptsCommand($id, 'brightness', $acceptKind)
+            && in_array($cmd, ['on', 'brightness'], true)) {
+            if (array_key_exists('brightness', $action) && $action['brightness'] !== null && $action['brightness'] !== '') {
+                $wantBright = max(1, min(100, (int) $action['brightness']));
+            } elseif ($cmd === 'on' || $cmd === 'brightness') {
+                $wantBright = 100;
             }
         }
         $hex = trim((string) ($action['hex'] ?? $action['color_hex'] ?? ''));
@@ -4179,12 +4180,10 @@ final class YarboHomeAutomations
             $kelvin = 0;
         }
         if ($hex !== '' && YarboHome::deviceAcceptsCommand($id, 'color', $acceptKind)) {
-            if (!$sent) {
-                $last = $home->command(['id' => $id, 'command' => 'on']);
-                $sent = true;
-                if (!($last['ok'] ?? false)) {
-                    $errors[] = (string) ($last['error'] ?? 'failed');
-                }
+            $last = $home->command(['id' => $id, 'command' => 'on']);
+            $sent = true;
+            if (!($last['ok'] ?? false)) {
+                $errors[] = (string) ($last['error'] ?? 'failed');
             }
             $last = $home->command(['id' => $id, 'command' => 'color', 'hex' => $hex]);
             $sent = true;
@@ -4192,12 +4191,10 @@ final class YarboHomeAutomations
                 $errors[] = (string) ($last['error'] ?? 'failed');
             }
         } elseif ($kelvin > 0 && ($adaptive || $caps['color_ct'] || $caps['colorable'])) {
-            if (!$sent) {
-                $last = $home->command(['id' => $id, 'command' => 'on']);
-                $sent = true;
-                if (!($last['ok'] ?? false)) {
-                    $errors[] = (string) ($last['error'] ?? 'failed');
-                }
+            $last = $home->command(['id' => $id, 'command' => 'on']);
+            $sent = true;
+            if (!($last['ok'] ?? false)) {
+                $errors[] = (string) ($last['error'] ?? 'failed');
             }
             $last = $home->commandAdaptiveColor($id, $kelvin, $adaptive, $caps);
             $sent = true;
@@ -4207,19 +4204,19 @@ final class YarboHomeAutomations
                 $home->rememberAdaptiveApplied([$id => $kelvin]);
             }
         }
-        if (!$sent) {
-            // Bare On restores the last hardware level on many Matter/IKEA lights.
-            // Prefer full brightness when the device accepts it so automations match
-            // a manual 100% slider.
-            if (YarboHome::deviceAcceptsCommand($id, 'brightness', $acceptKind)) {
-                $last = $home->command([
-                    'id' => $id,
-                    'command' => 'brightness',
-                    'brightness' => 100,
-                ]);
-            } else {
-                $last = $home->command(['id' => $id, 'command' => 'on']);
+        // Apply level last so colour / Time of day cannot leave the bulb dim.
+        if ($wantBright !== null) {
+            $last = $home->command([
+                'id' => $id,
+                'command' => 'brightness',
+                'brightness' => $wantBright,
+            ]);
+            $sent = true;
+            if (!($last['ok'] ?? false)) {
+                $errors[] = (string) ($last['error'] ?? 'failed');
             }
+        } elseif (!$sent) {
+            $last = $home->command(['id' => $id, 'command' => 'on']);
             if (!($last['ok'] ?? false)) {
                 $errors[] = (string) ($last['error'] ?? 'failed');
             }

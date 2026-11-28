@@ -6,6 +6,13 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.132] - 2026-11-28
+
+### Fixed
+
+- Automations that turn on dimmable lights (IKEA and others) now apply brightness **last** at **100%** (or the Then chip %) after colour / Time of day, so bulbs no longer stay on the last dim level. Matter brightness sends On then MoveToLevelWithOnOff at level 254, with MoveToLevel fallback. Matter agent **v128**.
+- Hue wall-module load relays with a custom name (e.g. Workbench) promote to lights: green On/Off tile, room heading greens with them, badge says Light. Remotes stay switches. On/Off commands read the relay state back so the tile follows hardware instead of staying green from an optimistic tap.
+
 ## [5.0.131] - 2026-11-28
 
 ### Fixed

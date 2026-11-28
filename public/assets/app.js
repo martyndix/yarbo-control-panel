@@ -5633,8 +5633,12 @@ function homeSwitchIsLoadRelay(d) {
     const kind = String(d.kind || '');
     if (kind !== 'switch' && kind !== 'light') return false;
     const text = `${d.name || ''} ${d.product || ''} ${d.source || ''} ${d.vendor || ''}`.toLowerCase();
-    if (/\b(dimmer\s*switch|tap\s*dial|smart\s*button|wall\s*module|hue\s*button)\b/.test(text)) return false;
+    // Dimmer / tap dial / button remotes — not a load. Hue wall modules ARE relays.
+    if (/\b(dimmer\s*switch|tap\s*dial|smart\s*button|hue\s*button)\b/.test(text)) return false;
     if (/\b(button|remote)\b/.test(text) && text.includes('hue')) return false;
+    // Custom names like Workbench: kind already switch + On/Off → load relay.
+    if (kind === 'switch') return true;
+    if (/\bwall\s*(module|switch)\b/.test(text)) return true;
     return /\bswitch\b/.test(text) && !/\b(light|lamp|bulb|spot|downlight)\b/.test(text);
 }
 

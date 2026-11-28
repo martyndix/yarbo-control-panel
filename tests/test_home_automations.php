@@ -2118,7 +2118,7 @@ assert_true(str_contains($js, 'HOME_HEATER_TIMEOUT_MS'), 'heater command timeout
 assert_true(str_contains($js, "kind: device?.kind || ''"), 'heater On/Off sends kind');
 assert_true(str_contains($js, "kind: device?.kind || 'heater'"), 'heater setpoint sends kind');
 assert_true(str_contains($js, 'if (!heater) {'), 'heater On is not optimistic');
-assert_true(str_contains($matterPhp, 'MIN_VERSION = 127'), 'Matter agent min version 127');
+assert_true(str_contains($matterPhp, 'MIN_VERSION = 128'), 'Matter agent min version 128');
 assert_true(str_contains($js, 'action.brightness = 100'), 'Then default brightness is 100');
 assert_true(str_contains($js, "action: 'scan'"), 'Look for devices scans paired bridges');
 assert_true(str_contains($js, 'id="home-scene-filter"') || str_contains($js, "getElementById('home-scene-filter')"), 'scene editor search field');
@@ -2174,7 +2174,8 @@ assert_true(str_contains($js, 'homeAutoReadOffAtSun'), 'off-at-sun reader');
 assert_true(str_contains($js, 'off_at_sun: autoDraft.off_at_sun || null'), 'save sends off_at_sun');
 assert_true(str_contains($js, 'off_when_false: Boolean(autoDraft.off_when_false)'), 'save sends off_when_false');
 $autoPhp = (string) file_get_contents(dirname(__DIR__) . '/src/YarboHomeAutomations.php');
-assert_true(str_contains($autoPhp, 'Prefer full brightness when the device accepts it'), 'bare On sends brightness 100');
+assert_true(str_contains($autoPhp, 'Apply level last so colour'), 'brightness applied after colour / Time of day');
+assert_true(str_contains($autoPhp, '$wantBright = 100'), 'Then On defaults to brightness 100');
 assert_true(str_contains($autoPhp, 'function normalizeOffAtSun'), 'normalizeOffAtSun exists');
 assert_true(str_contains($autoPhp, 'function nextSunUnix'), 'nextSunUnix schedules off at sun');
 assert_true(str_contains($index, 'data-auto-if="powerwall"'), 'only-if Powerwall button');
