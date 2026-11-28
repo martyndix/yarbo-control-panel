@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.134] - 2026-11-28
+
+### Added
+
+- Home room door and window tiles show a muted **Last change …** caption under the name (same idea as Last motion, and the same stamp as the Doors tile). Matter contacts learn the time on Open↔Closed flips; Protect contacts use the controller stamp when present.
+
 ## [5.0.133] - 2026-11-28
 
 ### Fixed

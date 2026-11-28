@@ -765,6 +765,7 @@ final class YarboHome
                     'has_open',
                     'has_motion',
                     'motion_at',
+                    'open_changed_at',
                     'companion_of',
                     'auto_off_sec',
                     'auto_off_at',
@@ -820,8 +821,13 @@ final class YarboHome
         }
         $devices = self::dropUnavailableNameDuplicates($devices);
         $devices = $this->applyIdOrder($devices, $store['device_order'] ?? []);
+        // Last change for door/window contacts in rooms (same store as the Doors tile).
+        $store = $this->load();
+        $devices = $this->applyOpenChanged($devices, $store);
+        $store = $this->load();
+        $hiddenDevices = $this->applyOpenChanged($hiddenDevices, $store);
         // Last motion captions for PIR / occupancy / floodlight motion (and cameras with
-        // has_motion). Reloads store in case applyOpenChanged already ran via doors.
+        // has_motion). Reloads store in case applyOpenChanged already ran.
         $store = $this->load();
         $devices = $this->applyMotionChanged($devices, $store);
         $store = $this->load();
@@ -3220,7 +3226,7 @@ final class YarboHome
     }
 
     /**
-     * Last Open↔Closed time for the Doors tile.
+     * Last Open↔Closed time for door/window contacts (Doors tile and Home room tiles).
      * Prefer UniFi timestamps that track the contact/DPS (Protect openStatusChangedAt,
      * Access door-position stamps). Access unlock last_activity is ignored — remotes
      * and push buttons still move the door-position sensor. When Access has no DPS

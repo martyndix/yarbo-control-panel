@@ -4435,6 +4435,42 @@ function patchHomeMotionChanged(card, d) {
     }
 }
 
+function patchHomeOpenChanged(card, d) {
+    if (!card) return;
+    let titleWrap = card.querySelector('.home-device-title');
+    const name = card.querySelector('.home-device-name, .home-device-name-input');
+    if (!titleWrap && name?.parentElement) {
+        titleWrap = document.createElement('div');
+        titleWrap.className = 'home-device-title';
+        name.parentElement.insertBefore(titleWrap, name);
+        titleWrap.appendChild(name);
+    }
+    let changed = card.querySelector('[data-home-open-changed]');
+    const changedText = String(d?.open_changed_text || '').trim();
+    if (changedText) {
+        if (!changed && titleWrap) {
+            changed = document.createElement('p');
+            changed.className = 'home-device-changed';
+            changed.setAttribute('data-home-open-changed', '');
+            // Keep Last motion after Last change when both exist on one card.
+            const motion = titleWrap.querySelector('[data-home-motion-changed]');
+            if (motion) titleWrap.insertBefore(changed, motion);
+            else titleWrap.appendChild(changed);
+        }
+        if (changed) {
+            changed.textContent = changedText;
+            const at = Number(d?.open_changed_at || 0);
+            try {
+                changed.title = at > 0 ? new Date(at * 1000).toLocaleString() : changedText;
+            } catch {
+                changed.title = changedText;
+            }
+        }
+    } else if (changed) {
+        changed.remove();
+    }
+}
+
 /** Doors/Windows lists already show type via icon — prefer the assigned room name. */
 function homeDoorOverviewDisplayName(d) {
     const section = homeDoorSectionOf(d);
@@ -6362,6 +6398,10 @@ function patchOneHomeDeviceVisual(card, id, on, extras = {}) {
             if (extras.motion_changed_at != null && Number(extras.motion_changed_at) > 0) {
                 device.motion_changed_at = Number(extras.motion_changed_at);
             }
+            if (extras.open_changed_text) device.open_changed_text = extras.open_changed_text;
+            if (extras.open_changed_at != null && Number(extras.open_changed_at) > 0) {
+                device.open_changed_at = Number(extras.open_changed_at);
+            }
             if (extras.status) device.status = extras.status;
             if (extras.humidity != null && extras.humidity !== '') device.humidity = extras.humidity;
             if (extras.temperature != null && extras.temperature !== '') device.temperature = extras.temperature;
@@ -6387,6 +6427,19 @@ function patchOneHomeDeviceVisual(card, id, on, extras = {}) {
         }
         patchUnifiDoorLockButton(card, device || extras);
         syncHomeAlertsForDevice(id);
+    }
+    if (extras.open_changed_text != null
+        || extras.open_changed_at != null
+        || extras.open != null) {
+        const device = homeDeviceRecord(id);
+        if (device) {
+            if (extras.open_changed_text) device.open_changed_text = extras.open_changed_text;
+            if (extras.open_changed_at != null && Number(extras.open_changed_at) > 0) {
+                device.open_changed_at = Number(extras.open_changed_at);
+            }
+            if (extras.open != null) device.open = extras.open;
+        }
+        patchHomeOpenChanged(card, device || extras);
     }
     if (extras.motion_changed_text != null
         || extras.motion_changed_at != null
@@ -6488,6 +6541,8 @@ function patchHomeDashboard(data) {
             if (d.motion_at != null) rec.motion_at = d.motion_at;
             if (d.motion_changed_text) rec.motion_changed_text = d.motion_changed_text;
             if (d.motion_changed_at != null) rec.motion_changed_at = d.motion_changed_at;
+            if (d.open_changed_text) rec.open_changed_text = d.open_changed_text;
+            if (d.open_changed_at != null) rec.open_changed_at = d.open_changed_at;
             if (d.status) rec.status = d.status;
             if (d.vacuum_status) rec.vacuum_status = d.vacuum_status;
             if (d.vacuum_battery != null) rec.vacuum_battery = d.vacuum_battery;
@@ -7078,12 +7133,14 @@ function homeDeviceCardHtml(d, hidden, rooms) {
     const plugExtras = (!hidden && !unifi && String(d.kind || '') === 'plug')
         ? `${homePlugAutoOffHtml(d)}${homePlugMotorModeHtml(d)}`
         : '';
+    const openChanged = homeDoorOpenChangedHtml(d);
     const motionChanged = homeMotionChangedHtml(d);
     const label = homeManageOpen
         ? `<input type="text" class="home-device-name-input" data-home-name="${escapeHtml(d.id)}" value="${escapeHtml(d.name)}" placeholder="${escapeHtml(defaultName)}" maxlength="48" aria-label="Device name">`
         : `<p class="home-device-name">${escapeHtml(d.name)}</p>`;
-    const titleBlock = motionChanged
-        ? `<div class="home-device-title">${label}${motionChanged}</div>`
+    const titleChanged = `${openChanged}${motionChanged}`;
+    const titleBlock = titleChanged
+        ? `<div class="home-device-title">${label}${titleChanged}</div>`
         : label;
     const isTv = String(d.kind || '') === 'tv';
     const roomSelect = hidden || isTv ? '' : homeRoomSelectHtml(d, rooms || homeDash.rooms || []);
