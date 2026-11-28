@@ -1084,6 +1084,25 @@ def main() -> int:
     kept = agent.live_row("83:1") or {}
     if kept.get("power_w") != 840.0 or kept.get("voltage_v") != 229.0:
         raise SystemExit(f"a fresh node list must not freeze the meter {kept}")
+    # After the sticky meter ages, a lower snapshot must win so queued Off can fire.
+    aged = agent.live_row("83:1") or {}
+    aged["_meter_at"] = time.time() - (agent.MOTOR_MODE_STICKY_S + 1.0)
+    agent._live_devices = [dict(aged)]
+    agent.remember_live_devices([{
+        "id": "83:1",
+        "kind": "plug",
+        "on": True,
+        "power_w": 12.5,
+        "voltage_v": 231.0,
+        "current_a": 0.055,
+        "node_id": 83,
+        "endpoint": 1,
+        "meter_endpoint": 2,
+        "available": True,
+    }])
+    cooled = agent.live_row("83:1") or {}
+    if cooled.get("power_w") != 12.5:
+        raise SystemExit(f"aged sticky meter must accept a lower snapshot {cooled}")
     if "83:2" in sensor_rows:
         raise SystemExit(f"electrical sensor endpoint must not be its own Home row {sensor_rows.keys()}")
     occ = sensor_rows.get("84:1") or {}

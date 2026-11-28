@@ -1343,7 +1343,10 @@ final class YarboHome
                 return ['ok' => false, 'error' => 'That light is still being read from the Hue Bridge. Tap Look for devices.'];
             }
             if (is_array($cached) && (YarboMatterFabric::reclassifyRow($cached)['kind'] ?? '') === 'switch') {
-                return ['ok' => false, 'error' => 'That is a Hue switch, not a light.'];
+                // On/Off actuators named "switch" (wall switch relays) are controllable.
+                if (empty($cached['has_on_off'])) {
+                    return ['ok' => false, 'error' => 'That is a Hue switch, not a light.'];
+                }
             }
         }
         if (!YarboUnifi::isHomeId($id) && $action === 'adaptive') {
@@ -3568,8 +3571,12 @@ final class YarboHome
         if ($kind === '') {
             $kind = self::KIND_LIGHT;
         }
-        if (in_array($kind, ['camera', 'sensor', 'door', 'hub', 'switch', self::KIND_BUTTON], true)) {
+        if (in_array($kind, ['camera', 'sensor', 'door', 'hub', self::KIND_BUTTON], true)) {
             return false;
+        }
+        if ($kind === self::KIND_SWITCH) {
+            // Hue wall-switch relays are On/Off actuators named "switch".
+            return in_array($action, ['on', 'off', 'toggle'], true);
         }
         if ($kind === self::KIND_TV) {
             return in_array($action, ['on', 'off', 'toggle', 'input'], true);

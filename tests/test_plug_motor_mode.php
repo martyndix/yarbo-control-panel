@@ -139,6 +139,7 @@ assert_true(str_contains($js, "action: 'motor_mode'"), 'JS saves motor mode');
 assert_true(str_contains($agent, 'Apple Home Off stays off'), 'Apple Home Off is not turned back on');
 assert_true(str_contains($agent, 'attr_key(switch_ep, ON_OFF, ATTR_ON_OFF)'), 'agent rereads plug On/Off');
 assert_true(str_contains($agent, 'maybe_motor_pending_off'), 'agent completes queued Off');
+assert_true(str_contains($agent, 'prefer_snapshot'), 'aged sticky meter prefers lower watts');
 assert_true(str_contains($agent, 'motor_mode_w'), 'agent reads motor_mode_w');
 assert_true(str_contains($agent, 'ATTR_RMS_VOLTAGE'), 'agent reads RMS voltage');
 assert_true(str_contains($agent, 'node_electrical_metrics'), 'agent merges sibling electrical endpoint');

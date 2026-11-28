@@ -4208,7 +4208,18 @@ final class YarboHomeAutomations
             }
         }
         if (!$sent) {
-            $last = $home->command(['id' => $id, 'command' => 'on']);
+            // Bare On restores the last hardware level on many Matter/IKEA lights.
+            // Prefer full brightness when the device accepts it so automations match
+            // a manual 100% slider.
+            if (YarboHome::deviceAcceptsCommand($id, 'brightness', $acceptKind)) {
+                $last = $home->command([
+                    'id' => $id,
+                    'command' => 'brightness',
+                    'brightness' => 100,
+                ]);
+            } else {
+                $last = $home->command(['id' => $id, 'command' => 'on']);
+            }
             if (!($last['ok'] ?? false)) {
                 $errors[] = (string) ($last['error'] ?? 'failed');
             }
