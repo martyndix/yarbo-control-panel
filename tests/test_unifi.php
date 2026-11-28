@@ -1138,8 +1138,16 @@ if (!str_contains($css, '.home-device--camera .unifi-live-open') || !str_contain
     fwrite(STDERR, "Home camera still placeholder aspect-ratio missing\n");
     exit(1);
 }
-if (!str_contains($js, 'Decode off-DOM so the current bitmap')) {
-    fwrite(STDERR, "Home still refresh must decode before swap\n");
+if (!str_contains($css, 'min-height: 9rem') || !str_contains($css, 'position: absolute')) {
+    fwrite(STDERR, "Home camera still box must reserve height without the img\n");
+    exit(1);
+}
+if (!str_contains($js, 'function refreshUnifiStillImg') || !str_contains($js, 'is-still-pending')) {
+    fwrite(STDERR, "Home still refresh must dual-layer swap\n");
+    exit(1);
+}
+if (!str_contains($js, 'unifi-still-slot')) {
+    fwrite(STDERR, "Home camera button keeps a still slot placeholder\n");
     exit(1);
 }
 $api = (string) file_get_contents(dirname(__DIR__) . '/public/api/unifi.php');

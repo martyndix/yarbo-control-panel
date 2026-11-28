@@ -513,7 +513,7 @@ assert_true(str_contains($change, '## [5.0.123]'), 'changelog 5.0.123');
 assert_true(str_contains($change, '## [5.0.124]'), 'changelog 5.0.124');
 assert_true(str_contains($change, '## [5.0.125]'), 'changelog 5.0.125');
 assert_true(str_contains($change, '## [5.0.126]'), 'changelog 5.0.126');
-assert_true(str_contains($change, '## [5.0.128]'), 'changelog 5.0.128');
+assert_true(str_contains($change, '## [5.0.129]'), 'changelog 5.0.129');
 assert_true(str_contains($js, 'Do not call stop_pictures on pagehide'), 'reload skips stop_pictures');
 assert_true(str_contains($js, 'armRadioFormIgnore(60000)'), 'long form-restore ignore after reload');
 assert_true(str_contains($change, 'stopLivePictures'), 'changelog update badge stopLivePictures');

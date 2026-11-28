@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.129] - 2026-11-28
+
+### Fixed
+
+- Home camera stills no longer jump on Safari when the picture refreshes. The frame size comes from a fixed 16:10 box (not the `<img>`), and the next still paints on a second layer before the old one is removed.
+
 ## [5.0.128] - 2026-11-28
 
 ### Fixed
