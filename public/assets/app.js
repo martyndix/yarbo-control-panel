@@ -1145,11 +1145,16 @@ function initAppearance() {
 
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
-            armRadioFormIgnore(60000);
+            // Volume restore still needs ignore. Speaker ticks while Radio Player is
+            // open must stay clickable — re-arming speakers here made every toggle
+            // revert on the next status poll.
+            armRadioFormIgnore(60000, { speakers: !radioPlayerOpen });
             refreshUpdateBadge();
         }
     });
-    window.addEventListener('pageshow', () => armRadioFormIgnore(60000));
+    window.addEventListener('pageshow', () => {
+        armRadioFormIgnore(60000, { speakers: !radioPlayerOpen });
+    });
 }
 
 function zoneStyle(feature) {
@@ -5016,12 +5021,18 @@ let radioIgnoreSpeakerChangesUntil = 0;
 let radioIgnoreVolumeChangesUntil = 0;
 let radioIgnoreSpeakersEnabledUntil = 0;
 
-function armRadioFormIgnore(ms = 60000) {
+function armRadioFormIgnore(ms = 60000, { speakers = true, volume = true, enabled = true } = {}) {
     // Stay armed until a real radio tap clears it — Safari can restore forms late.
     const until = Date.now() + Math.max(0, ms);
-    radioIgnoreSpeakerChangesUntil = Math.max(radioIgnoreSpeakerChangesUntil, until);
-    radioIgnoreVolumeChangesUntil = Math.max(radioIgnoreVolumeChangesUntil, until);
-    radioIgnoreSpeakersEnabledUntil = Math.max(radioIgnoreSpeakersEnabledUntil, until);
+    if (speakers) {
+        radioIgnoreSpeakerChangesUntil = Math.max(radioIgnoreSpeakerChangesUntil, until);
+    }
+    if (volume) {
+        radioIgnoreVolumeChangesUntil = Math.max(radioIgnoreVolumeChangesUntil, until);
+    }
+    if (enabled) {
+        radioIgnoreSpeakersEnabledUntil = Math.max(radioIgnoreSpeakersEnabledUntil, until);
+    }
 }
 armRadioFormIgnore(60000);
 
@@ -5077,8 +5088,8 @@ function syncRadioStatusPoll(radio, { restart = false } = {}) {
 }
 
 /** Call after Play / Stop / Announcement so stale polls cannot clobber the new state. */
-function applyRadioCommandResult(radio) {
-    radioLocalCommandUntil = Date.now() + 5000;
+function applyRadioCommandResult(radio, { holdMs = 5000 } = {}) {
+    radioLocalCommandUntil = Math.max(radioLocalCommandUntil, Date.now() + Math.max(0, holdMs));
     stopRadioStatusPoll();
     if (radio && typeof radio === 'object') {
         if (!unifiDash) unifiDash = {};
@@ -5179,6 +5190,9 @@ async function openRadioPlayerModal() {
     if (!els.radioPlayerModal || els.radioOpenWrap?.classList.contains('hidden')) return;
     if (settingsModalOpen) closeSettingsModal();
     radioPlayerOpen = true;
+    // Opening the player is an intentional act — allow speaker ticks immediately
+    // even if pageshow/visibility still has the Safari restore ignore armed.
+    radioIgnoreSpeakerChangesUntil = 0;
     els.radioPlayerModal.classList.remove('hidden');
     els.radioOpen?.classList.add('is-active');
     els.radioOpen?.setAttribute('aria-expanded', 'true');
@@ -5244,7 +5258,8 @@ function renderUnifiSpeakers(data, { replace = false } = {}) {
             const selected = selectedIds === null ? null : new Set(selectedIds);
             // Safari iPhone can fire change on restored checkboxes after a reload;
             // ignore those so we do not radio_targets (rebuild/stop) while Playing.
-            armRadioFormIgnore(5000);
+            // Short window only — the open-modal path clears speaker ignore so taps work.
+            armRadioFormIgnore(1500, { volume: false, enabled: false });
             list.innerHTML = speakers.map((s) => {
                 const id = s.native_id || String(s.id || '').replace(/^unifi:camera:/, '');
                 const checked = selected === null ? true : selected.has(id);
@@ -5255,7 +5270,8 @@ function renderUnifiSpeakers(data, { replace = false } = {}) {
         }
     } else if (list && acceptRemote && fromRadio.length) {
         // Keep open tabs in sync without rebuilding the whole list.
-        armRadioFormIgnore(2500);
+        // Programmatic .checked does not fire change — do not arm speaker ignore
+        // here (that used to block every real tap for 2.5s on a 2s poll).
         syncSpeakerChecksFromIds(fromRadio);
     }
 
@@ -20398,20 +20414,29 @@ els.radioPlayerModal?.addEventListener('change', async (event) => {
     const speaker = event.target.closest('input[data-unifi-speaker]');
     if (!speaker) return;
     if (event.isTrusted === false) return;
-    if (Date.now() < radioIgnoreSpeakerChangesUntil) return;
     if (!radioPlayerOpen) return;
+    // Trusted tap in an open Radio Player always wins over Safari restore ignore.
+    // Ignore only applies when the modal is closed (pageshow / visibility).
+    if (Date.now() < radioIgnoreSpeakerChangesUntil) {
+        radioIgnoreSpeakerChangesUntil = 0;
+    }
     const targets = unifiSelectedSpeakerIds();
     writeUnifiSpeakerPick(targets);
     // Apply live while Playing / AirPlay, and always persist so other browsers sync.
-    radioLocalCommandUntil = Date.now() + 2500;
+    // Hold longer than the 2s status poll so remote ticks cannot snap the boxes back
+    // before radio_targets returns.
+    radioLocalCommandUntil = Date.now() + 8000;
     radioUserGesture = true;
     try {
         const data = await unifiApi({ action: 'radio_targets', targets }, 45000);
         if (!data?.ok) throw new Error(data?.error || 'Could not update speakers');
-        applyRadioCommandResult(data.radio || null);
+        applyRadioCommandResult(data.radio || null, { holdMs: 8000 });
         if (unifiDash) {
             if (data.radio) unifiDash.radio = data.radio;
             if (data.airplay) unifiDash.airplay = data.airplay;
+            // Prefer the ticks we just posted so a lagging status cannot undo the UI.
+            if (!unifiDash.radio) unifiDash.radio = {};
+            unifiDash.radio = { ...unifiDash.radio, targets };
         }
         renderUnifiSpeakers(unifiDash || data, { replace: false });
         syncRadioPlayerChrome({
