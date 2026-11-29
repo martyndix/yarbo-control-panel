@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 128
+AGENT_VERSION = 129
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -1077,15 +1077,73 @@ def clear_motor_pending_off(device_id: str) -> None:
         pass
 
 
-def maybe_motor_pending_off(device_id: str, power_w: float | None) -> None:
+def effective_motor_watts(
+    power_w: float | None,
+    current_a: float | None = None,
+    voltage_v: float | None = None,
+) -> float | None:
+    """Watts for motor-mode Off. ~0 A means the motor is not drawing — ignore a sticky high W."""
+    amps: float | None = None
+    if current_a is not None:
+        try:
+            amps = float(current_a)
+        except (TypeError, ValueError):
+            amps = None
+    watts: float | None = None
+    if power_w is not None:
+        try:
+            watts = float(power_w)
+        except (TypeError, ValueError):
+            watts = None
+    # Tile can show 1099 W · 230 V · 0.000 A when ActivePower sticks and current updates.
+    if amps is not None and abs(amps) < 0.05:
+        if watts is None or watts > 1.0:
+            volts = None
+            if voltage_v is not None:
+                try:
+                    volts = float(voltage_v)
+                except (TypeError, ValueError):
+                    volts = None
+            if volts is not None and volts > 0:
+                return round(max(0.0, abs(amps) * volts), 1)
+            return 0.0
+    return watts
+
+
+def reconcile_plug_meter_fields(device_id: str, fields: dict[str, Any]) -> dict[str, Any]:
+    """When amps drop to idle, clear a leftover high watt reading so Off queued can finish."""
+    if "power_w" not in fields and "current_a" not in fields and "voltage_v" not in fields:
+        return fields
+    live = live_row(device_id) or {}
+    amps = fields["current_a"] if "current_a" in fields else live.get("current_a")
+    watts = fields["power_w"] if "power_w" in fields else live.get("power_w")
+    volts = fields["voltage_v"] if "voltage_v" in fields else live.get("voltage_v")
+    effective = effective_motor_watts(
+        float(watts) if watts is not None else None,
+        float(amps) if amps is not None else None,
+        float(volts) if volts is not None else None,
+    )
+    if effective is None:
+        return fields
+    try:
+        shown = float(watts) if watts is not None else None
+    except (TypeError, ValueError):
+        shown = None
+    if shown is None or abs(shown - effective) >= 0.05:
+        fields = dict(fields)
+        fields["power_w"] = effective
+        fields["_meter_at"] = time.time()
+    return fields
+
+
+def maybe_motor_pending_off(device_id: str, power_w: float | None, current_a: float | None = None, voltage_v: float | None = None) -> None:
     """Complete a queued Off once live watts drop below the motor-mode limit."""
     pending = motor_pending_off_map()
     limit = pending.get(device_id)
-    if not limit or power_w is None:
+    if not limit:
         return
-    try:
-        watts = float(power_w)
-    except (TypeError, ValueError):
+    watts = effective_motor_watts(power_w, current_a, voltage_v)
+    if watts is None:
         return
     if watts >= float(limit):
         return
@@ -4944,11 +5002,40 @@ def remember_live_devices(devices: list[dict[str, Any]]) -> None:
                     if row.get("meter_endpoint") is not None:
                         item["meter_endpoint"] = row.get("meter_endpoint")
                     item["_meter_at"] = now
-                    maybe_motor_pending_off(device_id, snap_w)
+                    maybe_motor_pending_off(
+                        device_id,
+                        item.get("power_w"),
+                        item.get("current_a"),
+                        item.get("voltage_v"),
+                    )
                 else:
                     for key in ("power_w", "voltage_v", "current_a", "meter_endpoint", "_meter_at"):
                         if key in prev and prev.get(key) is not None:
                             item[key] = prev[key]
+                    # Node-list / RMS current can update while ActivePower sticks high.
+                    snap_a = row.get("current_a")
+                    if snap_a is not None:
+                        try:
+                            if abs(float(snap_a)) < 0.05:
+                                item["current_a"] = float(snap_a)
+                                if row.get("voltage_v") is not None:
+                                    item["voltage_v"] = row.get("voltage_v")
+                                effective = effective_motor_watts(
+                                    item.get("power_w"),
+                                    item.get("current_a"),
+                                    item.get("voltage_v"),
+                                )
+                                if effective is not None:
+                                    item["power_w"] = effective
+                                    item["_meter_at"] = now
+                                    maybe_motor_pending_off(
+                                        device_id,
+                                        item.get("power_w"),
+                                        item.get("current_a"),
+                                        item.get("voltage_v"),
+                                    )
+                        except (TypeError, ValueError):
+                            pass
             if prev is not None and prev.get("_no_humidity") and item.get("humidity") is None:
                 item["_no_humidity"] = True
             # A node list often still says On after Apple Home has turned the plug off.
@@ -7299,10 +7386,15 @@ def apply_attribute_event(data: Any) -> None:
             if parts:
                 fields["status"] = " · ".join(parts)
         if "power_w" in fields or "voltage_v" in fields or "current_a" in fields:
+            fields = reconcile_plug_meter_fields(device_id, fields)
             fields["_meter_at"] = time.time()
-        if "power_w" in fields:
             note_motor_high_power(device_id, fields.get("power_w"))
-            maybe_motor_pending_off(device_id, fields.get("power_w"))
+            maybe_motor_pending_off(
+                device_id,
+                fields.get("power_w"),
+                fields.get("current_a"),
+                fields.get("voltage_v"),
+            )
         was_on = None
         if "on" in fields:
             fields["_on_at"] = time.time()

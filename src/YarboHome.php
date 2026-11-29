@@ -1990,12 +1990,35 @@ final class YarboHome
                 return false;
             }
         }
-        $power = null;
-        if (is_array($row) && isset($row['power_w']) && is_numeric($row['power_w'])) {
-            $power = (float) $row['power_w'];
-        }
+        $power = self::effectiveMotorWatts($row);
 
         return $power !== null && $power >= $limit;
+    }
+
+    /**
+     * Live watts for motor-mode Off. ~0 A means the motor is idle even if ActivePower stuck high.
+     *
+     * @param array<string, mixed>|null $row
+     */
+    public static function effectiveMotorWatts(?array $row): ?float
+    {
+        if (!is_array($row)) {
+            return null;
+        }
+        $amps = isset($row['current_a']) && is_numeric($row['current_a']) ? (float) $row['current_a'] : null;
+        $watts = isset($row['power_w']) && is_numeric($row['power_w']) ? (float) $row['power_w'] : null;
+        $volts = isset($row['voltage_v']) && is_numeric($row['voltage_v']) ? (float) $row['voltage_v'] : null;
+        if ($amps !== null && abs($amps) < 0.05) {
+            if ($watts === null || $watts > 1.0) {
+                if ($volts !== null && $volts > 0) {
+                    return round(max(0.0, abs($amps) * $volts), 1);
+                }
+
+                return 0.0;
+            }
+        }
+
+        return $watts;
     }
 
     /** @deprecated Use motorModeShouldDeferOff — kept for older tests/callers. */
@@ -2139,9 +2162,7 @@ final class YarboHome
                 continue;
             }
             $row = $this->cachedDeviceRow($id);
-            $power = is_array($row) && isset($row['power_w']) && is_numeric($row['power_w'])
-                ? (float) $row['power_w']
-                : null;
+            $power = self::effectiveMotorWatts($row);
             if ($power === null || $power >= $limit) {
                 $keep[$id] = ['at' => (int) ($job['at'] ?? time()), 'watts' => $limit];
                 continue;

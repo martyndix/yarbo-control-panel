@@ -4131,15 +4131,54 @@ function withRadioUserGesture(fn) {
     };
 }
 
+const unifiStillRemembered = new Map();
+
+function unifiStillKey(d) {
+    return String(d?.id || d?.native_id || '').trim();
+}
+
+function rememberUnifiStill(key, src) {
+    const id = String(key || '').trim();
+    const url = String(src || '').trim();
+    if (!id || !url || url.startsWith('data:')) return;
+    unifiStillRemembered.set(id, url);
+}
+
+function rememberedUnifiStill(d) {
+    const id = unifiStillKey(d);
+    if (!id) return '';
+    return unifiStillRemembered.get(id) || '';
+}
+
+function paintUnifiStillFrame(frame, src) {
+    if (!frame || !src) return;
+    const id = frame.getAttribute('data-unifi-live') || '';
+    if (id) rememberUnifiStill(id, src);
+    // Keep the last good JPEG as the button background so a remount / pending
+    // load never flashes the black placeholder while the next still decodes.
+    try {
+        frame.style.backgroundImage = `url("${src.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}")`;
+        frame.style.backgroundSize = 'cover';
+        frame.style.backgroundPosition = 'center';
+    } catch {
+        /* keep prior background */
+    }
+}
+
 function unifiExistingThumbSrc(d) {
     const homeId = d?.id || '';
-    if (!homeId) return '';
+    if (!homeId) return rememberedUnifiStill(d);
     try {
         const img = document.querySelector(`[data-home-id="${CSS.escape(homeId)}"] img.unifi-thumb, [data-home-id="${CSS.escape(homeId)}"] img.unifi-camera-still`);
-        return img?.getAttribute('src') || '';
+        const live = img?.currentSrc || img?.getAttribute('src') || '';
+        if (live) {
+            rememberUnifiStill(homeId, live);
+            return live;
+        }
     } catch {
-        return '';
+        /* fall through */
     }
+    return rememberedUnifiStill(d);
 }
 
 function unifiSnapSrc(d, bust) {
@@ -4157,8 +4196,11 @@ function unifiLiveOpenHtml(d, imgClass) {
     const name = d.name || 'Camera';
     const src = unifiSnapSrc(d, true);
     const srcAttr = src ? ` src="${escapeHtml(src)}"` : '';
+    const bg = src
+        ? ` style="background-image:url('${escapeHtml(src)}');background-size:cover;background-position:center"`
+        : '';
     // Empty <span> keeps the aspect-ratio box painted before the first JPEG arrives.
-    return `<button type="button" class="unifi-live-open" data-unifi-live="${escapeHtml(id)}" data-unifi-name="${escapeHtml(name)}">
+    return `<button type="button" class="unifi-live-open" data-unifi-live="${escapeHtml(id)}" data-unifi-name="${escapeHtml(name)}"${bg}>
             <span class="unifi-still-slot" aria-hidden="true"></span>
             <img class="${escapeHtml(imgClass)}"${srcAttr} alt="${escapeHtml(name)}" loading="lazy" decoding="async">
         </button>`;
@@ -4176,10 +4218,14 @@ function unifiStillsVisible() {
 function refreshUnifiStillImg(img, nextSrc) {
     if (!img?.isConnected || !nextSrc) return;
     const frame = img.closest('.unifi-live-open');
-    // Home cameras: paint the next still on a second layer, then drop the old one.
+    if (img.complete && img.naturalWidth > 0) {
+        paintUnifiStillFrame(frame, img.currentSrc || img.src);
+    }
+    // Paint the next still on a second layer, then drop the old one.
     // Changing img.src in place still flashes empty on Safari iPhone even after decode.
-    if (frame && img.classList.contains('unifi-thumb')) {
-        if (frame.querySelector('.unifi-thumb.is-still-pending')) return;
+    if (frame && (img.classList.contains('unifi-thumb') || img.classList.contains('unifi-camera-still'))) {
+        if (frame.querySelector('img.is-still-pending')) return;
+        const stillClass = img.classList.contains('unifi-camera-still') ? 'unifi-camera-still' : 'unifi-thumb';
         const next = document.createElement('img');
         next.className = `${img.className} is-still-pending`;
         next.alt = img.alt || '';
@@ -4187,12 +4233,14 @@ function refreshUnifiStillImg(img, nextSrc) {
         next.loading = 'eager';
         next.onload = () => {
             if (!next.isConnected) return;
-            frame.querySelectorAll('img.unifi-thumb').forEach((old) => {
+            paintUnifiStillFrame(frame, next.currentSrc || next.src || nextSrc);
+            frame.querySelectorAll(`img.${stillClass}`).forEach((old) => {
                 if (old !== next) old.remove();
             });
             next.classList.remove('is-still-pending');
         };
         next.onerror = () => {
+            // Keep the previous JPEG (img + frame background) until a good still arrives.
             next.remove();
         };
         frame.appendChild(next);
@@ -4201,7 +4249,9 @@ function refreshUnifiStillImg(img, nextSrc) {
     }
     const probe = new Image();
     probe.onload = () => {
-        if (img.isConnected) img.src = nextSrc;
+        if (!img.isConnected) return;
+        img.src = nextSrc;
+        paintUnifiStillFrame(frame, nextSrc);
     };
     probe.onerror = () => { /* keep current still */ };
     probe.src = nextSrc;
@@ -4210,7 +4260,7 @@ function refreshUnifiStillImg(img, nextSrc) {
 function refreshUnifiStills() {
     if (document.hidden || !unifiStillsVisible()) return;
     if (homeManageOpen || homePollBlocked()) return;
-    const imgs = document.querySelectorAll('.unifi-thumb:not(.is-still-pending), .unifi-camera-still');
+    const imgs = document.querySelectorAll('.unifi-thumb:not(.is-still-pending), .unifi-camera-still:not(.is-still-pending)');
     if (!imgs.length) return;
     unifiSnapGen = Date.now();
     imgs.forEach((img) => {
@@ -4227,7 +4277,26 @@ function refreshUnifiStills() {
     });
 }
 
+function bindUnifiStillMemory(root = document) {
+    root.querySelectorAll('.unifi-live-open img.unifi-thumb, .unifi-live-open img.unifi-camera-still').forEach((img) => {
+        const frame = img.closest('.unifi-live-open');
+        const mark = () => {
+            if (img.complete && img.naturalWidth > 0) {
+                paintUnifiStillFrame(frame, img.currentSrc || img.src);
+            }
+        };
+        if (img.dataset.stillBound === '1') {
+            mark();
+            return;
+        }
+        img.dataset.stillBound = '1';
+        img.addEventListener('load', mark);
+        mark();
+    });
+}
+
 function ensureUnifiStillRefresh() {
+    bindUnifiStillMemory();
     if (unifiSnapTimer) return;
     unifiSnapTimer = window.setInterval(refreshUnifiStills, UNIFI_SNAP_INTERVAL_MS);
 }
@@ -7882,6 +7951,7 @@ function renderHomeDashboard(data, opts = {}) {
     }
     renderHomePaperAssign(data);
     renderHomeDoorsTile(data);
+    bindUnifiStillMemory();
     ensureUnifiStillRefresh();
 }
 
