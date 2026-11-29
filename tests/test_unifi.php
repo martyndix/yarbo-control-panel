@@ -1171,8 +1171,16 @@ $api = (string) file_get_contents(dirname(__DIR__) . '/public/api/unifi.php');
 $html = (string) file_get_contents(dirname(__DIR__) . '/public/index.php');
 $docs = (string) file_get_contents(dirname(__DIR__) . '/docs/unifi.md');
 $change = (string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md');
-if (!str_contains($change, '## [5.0.136]') || !str_contains($change, 'previous picture')) {
-    fwrite(STDERR, "changelog 5.0.136 must mention still persistence\n");
+if (!str_contains($js, 'function jpegDataUrlFromImage') || !str_contains($js, 'is-still-shown')) {
+    fwrite(STDERR, "Camera stills must keep a decoded frame and hide the next image until it loads\n");
+    exit(1);
+}
+if (!str_contains($css, 'img.is-still-pending') || !str_contains($css, 'opacity: 0')) {
+    fwrite(STDERR, "Pending camera stills must stay invisible\n");
+    exit(1);
+}
+if (!str_contains($change, '## [5.0.139]') || !str_contains($change, 'flicker black')) {
+    fwrite(STDERR, "changelog 5.0.139 must mention camera flicker\n");
     exit(1);
 }
 if (!str_contains($api, "action === 'stream'") || !str_contains($api, 'fresh')) {

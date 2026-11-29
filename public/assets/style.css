@@ -451,7 +451,7 @@ body.cctv-open #cctv-page {
 .cctv-tile {
     position: relative;
     margin: 0;
-    background: #000;
+    background: #000 center / cover no-repeat;
     aspect-ratio: 16 / 9;
     width: 100%;
     cursor: grab;
@@ -474,7 +474,7 @@ body.cctv-open #cctv-page {
     pointer-events: none;
     user-select: none;
     -webkit-user-drag: none;
-    background: #000;
+    background: transparent;
 }
 
 .cctv-name {
@@ -5238,8 +5238,8 @@ button.unifi-live-open {
     overflow: hidden;
 }
 
-button.unifi-live-open:hover img,
-button.unifi-live-open:focus-visible img {
+button.unifi-live-open:hover img.is-still-shown,
+button.unifi-live-open:focus-visible img.is-still-shown {
     opacity: 0.92;
 }
 
@@ -5251,8 +5251,22 @@ button.unifi-live-open:focus-visible img {
     min-height: 96px;
     max-height: 180px;
     object-fit: cover;
-    background: #000;
+    background: transparent;
     cursor: pointer;
+}
+
+button.unifi-live-open img.unifi-thumb,
+button.unifi-live-open img.unifi-camera-still,
+button.unifi-live-open img.is-still-pending,
+.unifi-live-viewport img:not(.is-still-shown),
+.cctv-tile img:not(.is-still-shown) {
+    opacity: 0;
+}
+
+button.unifi-live-open img.is-still-shown,
+.unifi-live-viewport img.is-still-shown,
+.cctv-tile img.is-still-shown {
+    opacity: 1;
 }
 
 .unifi-live-panel {
@@ -5260,7 +5274,7 @@ button.unifi-live-open:focus-visible img {
 }
 
 .unifi-live-viewport {
-    background: #000;
+    background: #000 center / contain no-repeat;
     border-radius: 8px;
     overflow: hidden;
     min-height: 200px;
@@ -5272,7 +5286,7 @@ button.unifi-live-open:focus-visible img {
     height: auto;
     max-height: min(70vh, 720px);
     object-fit: contain;
-    background: #000;
+    background: transparent;
 }
 
 .unifi-camera-name {
