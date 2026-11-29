@@ -1263,6 +1263,15 @@ def main() -> int:
         kept_off = agent.live_row("83:1") or {}
         if kept_off.get("on") is not False:
             raise SystemExit(f"a node list must not show the plug on after apple home off {kept_off}")
+        # Low watts while Off is queued must not nest dispatch(off) — that pauses meter polls.
+        calls.clear()
+        cleared.clear()
+        agent.motor_pending_off_map = lambda: {"83:1": 100}
+        agent.maybe_motor_pending_off("83:1", 12.5, 0.05, 230.0)
+        if any(str(item.get("action") or "") == "off" for item in calls):
+            raise SystemExit(f"meter path must not dispatch Off while queued {calls}")
+        if cleared:
+            raise SystemExit(f"meter path must leave the queue for PHP flush {cleared}")
     finally:
         agent.dispatch = orig_dispatch
         agent.motor_mode_map = orig_map

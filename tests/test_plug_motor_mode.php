@@ -94,7 +94,7 @@ assert_true(is_file($home->motorPendingPath()), 'pending state file');
 assert_true($home->flushMotorPendingOff() === [], 'flush waits while high');
 assert_true($home->hasMotorPendingOff($plugId), 'still pending while high');
 
-// Drop load below limit — flush should attempt Off (agent missing → may fail, but queue handling is tested).
+// Drop load below limit — first flush only starts the low timer (no Off yet).
 file_put_contents($root . '/data/home-nodes-cache.json', json_encode([
     'v' => 5,
     'devices' => [[
@@ -108,6 +108,15 @@ file_put_contents($root . '/data/home-nodes-cache.json', json_encode([
 ], JSON_UNESCAPED_SLASHES));
 $homeLow = new YarboHome($root);
 assert_true(!$homeLow->motorModeShouldDeferOff($plugId, 'off', 'plug'), 'allows immediate off under limit');
+assert_true($homeLow->flushMotorPendingOff() === [], 'first low sample only starts below_since');
+assert_true($homeLow->hasMotorPendingOff($plugId), 'still pending during low debounce');
+$pendingRaw = json_decode((string) file_get_contents($homeLow->motorPendingPath()), true);
+$belowSince = (int) ($pendingRaw['pending'][$plugId]['below_since'] ?? 0);
+assert_true($belowSince > 0, 'records below_since on first low sample');
+// Pretend the low reading has been sustained — flush may attempt Off (agent missing → may fail).
+$pendingRaw['pending'][$plugId]['below_since'] = time() - YarboHome::MOTOR_PENDING_LOW_S - 1;
+file_put_contents($homeLow->motorPendingPath(), json_encode($pendingRaw, JSON_UNESCAPED_SLASHES) . "\n");
+$homeLow->flushMotorPendingOff();
 
 $auto = new YarboHomeAutomations($root);
 $norm = (new ReflectionClass($auto))->getMethod('normalizeThreshold');
@@ -146,13 +155,16 @@ assert_true(str_contains($agent, 'PLUG_POWER_OFF_S = 20.0'), 'agent rereads an o
 assert_true(str_contains($js, "action: 'motor_mode'"), 'JS saves motor mode');
 assert_true(str_contains($agent, 'Apple Home Off stays off'), 'Apple Home Off is not turned back on');
 assert_true(str_contains($agent, 'attr_key(switch_ep, ON_OFF, ATTR_ON_OFF)'), 'agent rereads plug On/Off');
-assert_true(str_contains($agent, 'maybe_motor_pending_off'), 'agent completes queued Off');
+assert_true(str_contains($agent, 'maybe_motor_pending_off'), 'agent watches queued Off load');
+assert_true(str_contains($agent, 'Do not dispatch Off from the meter attribute path'), 'agent does not Off from meter path');
 assert_true(str_contains($agent, 'prefer_snapshot'), 'aged sticky meter prefers lower watts');
 assert_true(str_contains($agent, 'def effective_motor_watts'), 'agent treats idle amps as low watts');
 assert_true(str_contains($agent, 'def reconcile_plug_meter_fields'), 'agent clears sticky watts when amps drop');
-assert_true(str_contains($agent, 'AGENT_VERSION = 129'), 'agent v129');
+assert_true(str_contains($agent, 'AGENT_VERSION = 130'), 'agent v130');
 assert_true(str_contains($agent, 'motor_mode_w'), 'agent reads motor_mode_w');
-assert_true(str_contains($change, '## [5.0.136]'), 'changelog 5.0.136');
+assert_true(str_contains($homePhp, 'MOTOR_PENDING_LOW_S'), 'Home debounces low watts before Off');
+assert_true(str_contains($homePhp, 'agentDeviceStates'), 'flush reads live agent meters');
+assert_true(str_contains($change, '## [5.0.137]'), 'changelog 5.0.137');
 assert_true(str_contains($agent, 'ATTR_RMS_VOLTAGE'), 'agent reads RMS voltage');
 assert_true(str_contains($agent, 'node_electrical_metrics'), 'agent merges sibling electrical endpoint');
 assert_true(str_contains($agent, 'def poll_plug_power'), 'agent rereads plug meters');

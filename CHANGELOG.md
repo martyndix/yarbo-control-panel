@@ -10,7 +10,13 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ### Fixed
 
-- Hisense TV **On** after days off: the panel polls the set every few minutes while it still answers (keeps the MAC fresh), and when MQTT is gone On sends several Wake-on-LAN packets to the subnet and broadcast addresses, then retries with longer waits. Leave Network Standby / Wake on LAN enabled on the set; Eco deep-sleep that powers the NIC off still cannot be woken by software.
+- Hisense TV **On** after days off: the panel polls the set every few minutes while it still answers (keeps the MAC fresh), and when MQTT is gone On sends several Wake-on-LAN packets to the subnet and broadcast addresses, then retries with longer waits. Leave **Active Standby** / Wake on LAN (and Wake on Wireless) enabled on the set; Eco deep-sleep that powers the NIC off still cannot be woken by software.
+
+## [5.0.137] - 2026-11-29
+
+### Fixed
+
+- Plug **Off queued** no longer freezes W/V/A on the tile. Completing Off from a meter update was pausing every plug poll (`poll_paused`), so values stuck until **Cancel off**. The agent keeps polling while queued; Home finishes Off from live watts after ~2 s below the limit. Matter agent **v130**.
 
 ## [5.0.136] - 2026-11-29
 
