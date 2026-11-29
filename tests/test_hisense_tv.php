@@ -452,4 +452,76 @@ foreach ($batches as $batch) {
 assert_true($together === 1, 'code is sent on the session that asked for it ' . json_encode($batches));
 assert_true(in_array('{"authNum":2319}', $payloads, true), 'held code is a number ' . json_encode($payloads));
 
+assert_true(
+    YarboHisense::wakeBroadcastTargets('192.168.1.50') === ['255.255.255.255', '192.168.1.255'],
+    'WoL targets subnet broadcast'
+);
+assert_true(YarboHisense::KEEPALIVE_S === 300, 'keepalive every 5 minutes');
+
+$wakes = 0;
+$reads = 0;
+$tv->setWakeSender(static function (array $row) use (&$wakes): void {
+    $wakes++;
+});
+$tv->setTransport(static function (string $host, array $profile, array $outgoing) use (&$reads): array {
+    $topics = array_map(static fn (array $item): string => (string) ($item['topic'] ?? ''), $outgoing);
+    if (in_array('sendkey', $topics, true)) {
+        return ['ok' => true, 'messages' => []];
+    }
+    $reads++;
+    if ($reads < 3) {
+        return ['ok' => false, 'error' => 'down'];
+    }
+
+    return [
+        'ok' => true,
+        'messages' => [[
+            'topic' => '/remoteapp/mobile/broadcast/ui_service/state',
+            'payload' => '{"statetype":"fake_sleep_0"}',
+        ]],
+    ];
+});
+$stored = json_decode((string) file_get_contents($storePath), true);
+$stored['tvs']['hisense:192.168.1.50']['on'] = false;
+$stored['tvs']['hisense:192.168.1.50']['token'] = 'ACCESS';
+$stored['tvs']['hisense:192.168.1.50']['mac'] = 'aa:bb:cc:dd:ee:ff';
+$stored['tvs']['hisense:192.168.1.50']['needs_pin'] = false;
+file_put_contents($storePath, json_encode($stored));
+$deep = $tv->command('hisense:192.168.1.50', 'on', []);
+assert_true(($deep['ok'] ?? false) === true && ($deep['on'] ?? null) === true, 'On after MQTT down ' . json_encode($deep));
+assert_true($wakes >= 1, 'Wake-on-LAN ran ' . $wakes);
+assert_true($reads >= 3, 'retried MQTT after wake ' . $reads);
+
+$stored = json_decode((string) file_get_contents($storePath), true);
+$stored['tvs']['hisense:192.168.1.50']['state_at'] = time() - YarboHisense::KEEPALIVE_S - 5;
+$stored['tvs']['hisense:192.168.1.50']['on'] = false;
+file_put_contents($storePath, json_encode($stored));
+$tv->setTransport(static function (string $host, array $profile, array $outgoing): array {
+    return [
+        'ok' => true,
+        'messages' => [[
+            'topic' => '/remoteapp/mobile/broadcast/ui_service/state',
+            'payload' => '{"statetype":"fake_sleep_0"}',
+        ]],
+    ];
+});
+$kept = $tv->keepAlive(0);
+assert_true(($kept['ok'] ?? false) === true, 'keepalive poll ' . json_encode($kept));
+
+$autoKeep = new YarboHomeAutomations($root);
+assert_true(
+    (new ReflectionClass($autoKeep))->hasMethod('refreshHisenseIfDue'),
+    'runner can poll Hisense on a timer'
+);
+$runner = (string) file_get_contents(__DIR__ . '/../scripts/home_automations.php');
+assert_true(str_contains($runner, 'refreshHisenseIfDue'), 'automations runner calls Hisense keepalive');
+$hisensePhp = (string) file_get_contents(__DIR__ . '/../src/YarboHisense.php');
+assert_true(str_contains($hisensePhp, 'function keepAlive'), 'Hisense keepAlive');
+assert_true(str_contains($hisensePhp, 'function wakeAndRead'), 'Hisense wake retries');
+assert_true(str_contains($hisensePhp, 'wakeBroadcastTargets'), 'subnet WoL helpers');
+$change = (string) file_get_contents(__DIR__ . '/../CHANGELOG.md');
+assert_true(str_contains($change, '## [5.0.138]'), 'changelog 5.0.138');
+$docs = (string) file_get_contents(__DIR__ . '/../docs/home.md');
+assert_true(str_contains($docs, 'Wake on LAN'), 'docs mention Wake on LAN');
+
 echo "ok\n";

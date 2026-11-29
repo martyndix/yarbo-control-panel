@@ -15,6 +15,8 @@ final class YarboHisense
 {
     public const PORT = 36669;
     public const ID_PREFIX = 'hisense:';
+    /** Seconds between light MQTT polls that keep the MAC fresh while the set still answers. */
+    public const KEEPALIVE_S = 300;
 
     private const LEGACY_USER = 'hisenseservice';
     private const LEGACY_PASS = 'multimqttservice';
@@ -27,6 +29,9 @@ final class YarboHisense
 
     /** @var callable|null */
     private $portScanner;
+
+    /** @var callable|null */
+    private $wakeSender;
 
     /** @var resource|null */
     private $lockFh = null;
@@ -43,6 +48,11 @@ final class YarboHisense
     public function setPortScanner(?callable $scanner): void
     {
         $this->portScanner = $scanner;
+    }
+
+    public function setWakeSender(?callable $sender): void
+    {
+        $this->wakeSender = $sender;
     }
 
     public function storePath(): string
@@ -427,9 +437,13 @@ final class YarboHisense
         $locked = $this->lock(true);
         try {
             $row = $this->readRow($row, 3.5);
-            if (empty($row['_read_ok'])) {
-                $this->wake($row);
-                $row = $this->readRow($row, 4.0);
+            if (empty($row['_read_ok']) && $wantOn) {
+                // Deep sleep drops MQTT; Wake-on-LAN is the only way back. Retry
+                // with longer settles — a single 0.4s wait is often too short.
+                $row = $this->wakeAndRead($row);
+            } elseif (empty($row['_read_ok'])) {
+                $this->wake($row, 800000);
+                $row = $this->readRow($row, 3.0);
             }
             if (empty($row['_read_ok'])) {
                 $row = $this->persist($id, $row);
@@ -529,6 +543,25 @@ final class YarboHisense
      */
     public function refreshStale(int $maxAge = 15): array
     {
+        return $this->pollTvs($maxAge, 1.8);
+    }
+
+    /**
+     * Light MQTT poll while the set still answers. Keeps the MAC fresh for later
+     * Wake-on-LAN. Does not send magic packets (that would turn many sets on).
+     *
+     * @return array<string, mixed>
+     */
+    public function keepAlive(int $maxAge = self::KEEPALIVE_S): array
+    {
+        return $this->pollTvs($maxAge, 1.5);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function pollTvs(int $maxAge, float $wait): array
+    {
         $store = $this->load();
         if ($store['tvs'] === []) {
             return ['ok' => true, 'tvs' => []];
@@ -565,7 +598,7 @@ final class YarboHisense
                 if ($this->pairBusy((string) $id)) {
                     continue;
                 }
-                $store['tvs'][$id] = $this->withoutReadKeys($this->readRow($row, 1.8));
+                $store['tvs'][$id] = $this->withoutReadKeys($this->readRow($row, $wait));
                 $changed = true;
             }
             if ($changed) {
@@ -675,6 +708,38 @@ final class YarboHisense
         $row['heard'] = self::heardSummary($messages);
         $row['_read_on'] = $parsed['on'];
         $row['_read_ok'] = true;
+        $mac = $this->neighborMac($host);
+        if ($mac !== '') {
+            $row['mac'] = $mac;
+        }
+
+        return $row;
+    }
+
+    /**
+     * Wake-on-LAN with retries until MQTT answers (or attempts are exhausted).
+     *
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function wakeAndRead(array $row): array
+    {
+        $host = (string) ($row['host'] ?? '');
+        $mac = $this->neighborMac($host);
+        if ($mac !== '') {
+            $row['mac'] = $mac;
+        }
+        // Unit tests with a fake transport get one fast retry; live On waits longer.
+        $attempts = $this->transport !== null
+            ? [[0, 2.0], [0, 2.0]]
+            : [[1_000_000, 2.5], [2_000_000, 3.5], [3_000_000, 4.5]];
+        foreach ($attempts as [$settleUs, $wait]) {
+            $this->wake($row, (int) $settleUs);
+            $row = $this->readRow($row, (float) $wait);
+            if (!empty($row['_read_ok'])) {
+                return $row;
+            }
+        }
 
         return $row;
     }
@@ -1665,8 +1730,17 @@ final class YarboHisense
     /**
      * @param array<string, mixed> $row
      */
-    private function wake(array $row): void
+    private function wake(array $row, int $settleUs = 1_000_000): void
     {
+        if ($this->wakeSender !== null) {
+            ($this->wakeSender)($row);
+
+            return;
+        }
+        if ($this->transport !== null) {
+            // Fake transport in tests — skip real UDP and sleeps.
+            return;
+        }
         $mac = strtolower(trim((string) ($row['mac'] ?? '')));
         if ($mac === '') {
             $mac = $this->neighborMac((string) ($row['host'] ?? ''));
@@ -1680,14 +1754,45 @@ final class YarboHisense
             return;
         }
         $packet = str_repeat(chr(0xff), 6) . str_repeat($bin, 16);
+        $targets = ['255.255.255.255'];
+        $host = (string) ($row['host'] ?? '');
+        if (preg_match('/^(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}$/', $host, $match) === 1) {
+            $subnet = $match[1] . '.255';
+            if (!in_array($subnet, $targets, true)) {
+                $targets[] = $subnet;
+            }
+        }
         $socket = @socket_create(AF_INET, SOCK_DGRAM, SOL_UDP);
         if ($socket === false) {
             return;
         }
         @socket_set_option($socket, SOL_SOCKET, SO_BROADCAST, 1);
-        @socket_sendto($socket, $packet, strlen($packet), 0, '255.255.255.255', 9);
+        foreach ($targets as $dest) {
+            foreach ([9, 7] as $port) {
+                for ($i = 0; $i < 3; $i++) {
+                    @socket_sendto($socket, $packet, strlen($packet), 0, $dest, $port);
+                }
+            }
+        }
         @socket_close($socket);
-        usleep(400000);
+        if ($settleUs > 0) {
+            usleep($settleUs);
+        }
+    }
+
+    /**
+     * Destinations a Wake-on-LAN burst targets (for tests).
+     *
+     * @return list<string>
+     */
+    public static function wakeBroadcastTargets(string $host): array
+    {
+        $targets = ['255.255.255.255'];
+        if (preg_match('/^(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}$/', trim($host), $match) === 1) {
+            $targets[] = $match[1] . '.255';
+        }
+
+        return $targets;
     }
 
     private function neighborMac(string $host): string

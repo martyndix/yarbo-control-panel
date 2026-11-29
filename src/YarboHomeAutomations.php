@@ -900,6 +900,29 @@ final class YarboHomeAutomations
     }
 
     /**
+     * Light Hisense MQTT poll so the MAC stays fresh while the set still answers.
+     * Runs even when no automations are enabled. Does not send Wake-on-LAN.
+     */
+    public function refreshHisenseIfDue(int $now, int $everySec = YarboHisense::KEEPALIVE_S): void
+    {
+        $hub = new YarboHub($this->projectRoot);
+        if (!$hub->enabled(YarboHub::MODULE_HOME)) {
+            return;
+        }
+        $state = $this->loadState();
+        $at = (int) ($state['hisense_at'] ?? 0);
+        if ($at > 0 && ($now - $at) < $everySec) {
+            return;
+        }
+        try {
+            (new YarboHisense($this->projectRoot))->keepAlive($everySec);
+        } catch (\Throwable) {
+        }
+        $state['hisense_at'] = $now;
+        $this->writeState($state);
+    }
+
+    /**
      * Cached Yarbo error flag. MQTT stays off the 1 Hz tick.
      */
     public function refreshYarboIfDue(int $now, int $everySec = 5): void

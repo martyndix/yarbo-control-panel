@@ -58,6 +58,7 @@ function home_automations_tick(YarboHomeAutomations $engine, string $root): void
         }
         $engine->refreshPowerwallIfDue(time(), 12);
         $engine->refreshYarboIfDue(time(), 5);
+        $engine->refreshHisenseIfDue(time());
         // Dock lights runs even when the Home module is off (outside tick()).
         try {
             (new YarboDockLights($root))->tick();
@@ -107,6 +108,7 @@ $watchFiles = [
     __FILE__,
     $root . '/src/YarboHomeAutomations.php',
     $root . '/src/YarboHome.php',
+    $root . '/src/YarboHisense.php',
     $root . '/scripts/home_pulse.php',
     $root . '/src/YarboMatterAgentClient.php',
     $root . '/src/YarboUnifi.php',

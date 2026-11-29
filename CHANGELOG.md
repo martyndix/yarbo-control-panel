@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.138] - 2026-11-29
+
+### Fixed
+
+- Hisense TV **On** after days off: the panel polls the set every few minutes while it still answers (keeps the MAC fresh), and when MQTT is gone On sends several Wake-on-LAN packets to the subnet and broadcast addresses, then retries with longer waits. Leave Network Standby / Wake on LAN enabled on the set; Eco deep-sleep that powers the NIC off still cannot be woken by software.
+
 ## [5.0.136] - 2026-11-29
 
 ### Fixed
