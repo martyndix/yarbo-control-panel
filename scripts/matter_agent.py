@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 130
+AGENT_VERSION = 131
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -280,7 +280,11 @@ _plug_power_off_at = 0.0
 _plug_power_cursor = 0
 _reading_poll = False
 _occupancy_idle: set[str] = set()
-_command_slots = threading.BoundedSemaphore(2)
+# Parallel light taps / room commands share these. Keep a few free so one stuck
+# recover cannot toast "Matter server is busy" for every other control.
+COMMAND_SLOTS = 4
+COMMAND_SLOT_WAIT_S = 12.0
+_command_slots = threading.BoundedSemaphore(COMMAND_SLOTS)
 _commission_job_lock = threading.Lock()
 _commission_job: dict[str, Any] | None = None
 _command_busy = 0
@@ -1555,15 +1559,26 @@ def command_in_flight() -> bool:
 
 
 def command_with_reconnect(node_id: int, send) -> dict[str, Any]:
+    """Send a Matter command; if the node is unavailable, recover then retry.
+
+    Poll pause (begin_command) is only held while a send is in flight — not for the
+    whole recover wait — so other taps keep moving while CHIP reconnects a node.
+    """
     begin_command()
     try:
         result = _invoke_send(send, node_id)
         if result.get("ok") or not node_unavailable(result):
             return result
-        start_background_recover()
-        use_id = recover_unavailable_node(node_id)
-        _recover_done.wait(timeout=20.0)
-        wait_node_available(use_id, 8.0)
+    finally:
+        end_command()
+
+    start_background_recover()
+    use_id = recover_unavailable_node(node_id)
+    _recover_done.wait(timeout=20.0)
+    wait_node_available(use_id, 8.0)
+
+    begin_command()
+    try:
         result = _invoke_send(send, use_id)
         if result.get("ok") or not node_unavailable(result):
             return result
@@ -8083,10 +8098,13 @@ def color_payload(attributes: dict[str, Any], endpoint: int, type_ids: list[int]
 
 
 def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload: dict[str, Any]) -> dict[str, Any]:
-    # Two taps can be in flight. A third returns immediately so the panel
-    # worker is not stuck behind a Matter server that has stopped answering.
-    if not _command_slots.acquire(timeout=0.4):
-        return {"ok": False, "error": "Matter server is busy — try again"}
+    """Send a lighting/plug cluster command with a short queue of concurrent slots.
+
+    Wait for a free slot instead of failing after a fraction of a second — room
+    toggles and back-to-back taps used to toast "Matter server is busy" while a
+    recover still held both slots. The slot is released before a long recover
+    wait so other lights stay controllable.
+    """
 
     def send(nid: int | None = None) -> dict[str, Any]:
         use = node_id if nid is None else nid
@@ -8104,8 +8122,40 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
         )
         return rpc if not rpc.get("ok") else {"ok": True}
 
+    def attempt(nid: int) -> dict[str, Any]:
+        begin_command()
+        try:
+            return _invoke_send(send, nid)
+        finally:
+            end_command()
+
+    if not _command_slots.acquire(timeout=COMMAND_SLOT_WAIT_S):
+        return {"ok": False, "error": "Matter server is busy — try again"}
     try:
-        return command_with_reconnect(node_id, send)
+        result = attempt(node_id)
+        if result.get("ok") or not node_unavailable(result):
+            return result
+    finally:
+        _command_slots.release()
+
+    start_background_recover()
+    use_id = recover_unavailable_node(node_id)
+    _recover_done.wait(timeout=20.0)
+    wait_node_available(use_id, 8.0)
+
+    if not _command_slots.acquire(timeout=COMMAND_SLOT_WAIT_S):
+        return {
+            "ok": False,
+            "error": friendly_unavailable_error(use_id, result.get("error")),
+        }
+    try:
+        result = attempt(use_id)
+        if result.get("ok") or not node_unavailable(result):
+            return result
+        return {
+            "ok": False,
+            "error": friendly_unavailable_error(use_id, result.get("error")),
+        }
     finally:
         _command_slots.release()
 
