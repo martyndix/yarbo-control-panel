@@ -1157,6 +1157,25 @@ def main() -> int:
     cooled = agent.live_row("83:1") or {}
     if cooled.get("power_w") != 12.5:
         raise SystemExit(f"aged sticky meter must accept a lower snapshot {cooled}")
+    # Sticky high watts with idle amps must clear so Off queued can finish.
+    agent.remember_live_devices([{
+        "id": "83:1",
+        "kind": "plug",
+        "on": True,
+        "power_w": 1099.9,
+        "voltage_v": 230.0,
+        "current_a": 3.66,
+        "node_id": 83,
+        "endpoint": 1,
+        "meter_endpoint": 2,
+        "available": True,
+    }])
+    agent.apply_attribute_event({"node_id": 83, "attribute_path": "2/144/12", "value": 0})
+    idle = agent.live_row("83:1") or {}
+    if float(idle.get("power_w") or -1) > 1.0:
+        raise SystemExit(f"idle amps must clear sticky watts {idle}")
+    if agent.effective_motor_watts(1099.9, 0.0, 230.0) != 0.0:
+        raise SystemExit("effective_motor_watts idle amps")
     if "83:2" in sensor_rows:
         raise SystemExit(f"electrical sensor endpoint must not be its own Home row {sensor_rows.keys()}")
     occ = sensor_rows.get("84:1") or {}

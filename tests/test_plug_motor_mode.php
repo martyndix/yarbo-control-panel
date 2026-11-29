@@ -77,6 +77,14 @@ assert_true($homeGate->setMotorMode($plainId, 0), 'clear motor mode always allow
 
 assert_true($home->motorModeShouldDeferOff($plugId, 'off', 'plug'), 'defers off while drawing');
 assert_true(!$home->motorModeShouldDeferOff($plugId, 'on', 'plug'), 'on never deferred');
+assert_true(
+    YarboHome::effectiveMotorWatts(['power_w' => 1099.9, 'voltage_v' => 230.0, 'current_a' => 0.0]) === 0.0,
+    '0 A clears a sticky high watt reading'
+);
+assert_true(
+    YarboHome::effectiveMotorWatts(['power_w' => 450.0, 'current_a' => 2.0]) === 450.0,
+    'real draw keeps watts'
+);
 
 $home->scheduleMotorPendingOff($plugId);
 assert_true($home->hasMotorPendingOff($plugId), 'pending off scheduled');
@@ -140,7 +148,11 @@ assert_true(str_contains($agent, 'Apple Home Off stays off'), 'Apple Home Off is
 assert_true(str_contains($agent, 'attr_key(switch_ep, ON_OFF, ATTR_ON_OFF)'), 'agent rereads plug On/Off');
 assert_true(str_contains($agent, 'maybe_motor_pending_off'), 'agent completes queued Off');
 assert_true(str_contains($agent, 'prefer_snapshot'), 'aged sticky meter prefers lower watts');
+assert_true(str_contains($agent, 'def effective_motor_watts'), 'agent treats idle amps as low watts');
+assert_true(str_contains($agent, 'def reconcile_plug_meter_fields'), 'agent clears sticky watts when amps drop');
+assert_true(str_contains($agent, 'AGENT_VERSION = 129'), 'agent v129');
 assert_true(str_contains($agent, 'motor_mode_w'), 'agent reads motor_mode_w');
+assert_true(str_contains($change, '## [5.0.136]'), 'changelog 5.0.136');
 assert_true(str_contains($agent, 'ATTR_RMS_VOLTAGE'), 'agent reads RMS voltage');
 assert_true(str_contains($agent, 'node_electrical_metrics'), 'agent merges sibling electrical endpoint');
 assert_true(str_contains($agent, 'def poll_plug_power'), 'agent rereads plug meters');

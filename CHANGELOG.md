@@ -6,6 +6,13 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.136] - 2026-11-29
+
+### Fixed
+
+- Plug **Off queued** no longer sticks when the motor has stopped but ActivePower still shows a high watt reading (tile like `1099 W · 230 V · 0.000 A`). ~0 A is treated as idle so the queued Off can finish. Matter agent **v129**.
+- Home / UniFi camera stills keep the previous picture visible while the next snapshot loads, instead of flashing black between refreshes.
+
 ## [5.0.135] - 2026-11-29
 
 ### Fixed

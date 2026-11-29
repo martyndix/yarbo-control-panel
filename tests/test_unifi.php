@@ -1159,6 +1159,10 @@ if (!str_contains($js, 'function refreshUnifiStillImg') || !str_contains($js, 'i
     fwrite(STDERR, "Home still refresh must dual-layer swap\n");
     exit(1);
 }
+if (!str_contains($js, 'function paintUnifiStillFrame') || !str_contains($js, 'unifiStillRemembered')) {
+    fwrite(STDERR, "Camera stills must keep the last picture until the next loads\n");
+    exit(1);
+}
 if (!str_contains($js, 'unifi-still-slot')) {
     fwrite(STDERR, "Home camera button keeps a still slot placeholder\n");
     exit(1);
@@ -1167,6 +1171,10 @@ $api = (string) file_get_contents(dirname(__DIR__) . '/public/api/unifi.php');
 $html = (string) file_get_contents(dirname(__DIR__) . '/public/index.php');
 $docs = (string) file_get_contents(dirname(__DIR__) . '/docs/unifi.md');
 $change = (string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md');
+if (!str_contains($change, '## [5.0.136]') || !str_contains($change, 'previous picture')) {
+    fwrite(STDERR, "changelog 5.0.136 must mention still persistence\n");
+    exit(1);
+}
 if (!str_contains($api, "action === 'stream'") || !str_contains($api, 'fresh')) {
     fwrite(STDERR, "unifi.php stream/fresh missing\n");
     exit(1);

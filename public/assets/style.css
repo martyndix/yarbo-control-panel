@@ -5485,7 +5485,9 @@ button.unifi-live-open:focus-visible img {
     aspect-ratio: 16 / 10;
     min-height: 9rem;
     height: auto;
-    background: #111;
+    background-color: #111;
+    background-size: cover;
+    background-position: center;
     overflow: hidden;
 }
 
@@ -5513,12 +5515,17 @@ button.unifi-live-open:focus-visible img {
     min-height: 0 !important;
     max-height: none !important;
     object-fit: cover;
-    background: #111;
+    background: transparent;
     z-index: 1;
 }
 
-.home-device--camera .unifi-thumb.is-still-pending {
+.home-device--camera .unifi-thumb.is-still-pending,
+.unifi-camera-still.is-still-pending {
     z-index: 2;
+}
+
+.unifi-camera-still {
+    background: transparent;
 }
 
 .auto-list {
