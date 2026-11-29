@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.137] - 2026-11-29
+
+### Fixed
+
+- Plug **Off queued** no longer freezes W/V/A on the tile. Completing Off from a meter update was pausing every plug poll (`poll_paused`), so values stuck until **Cancel off**. The agent keeps polling while queued; Home finishes Off from live watts after ~2 s below the limit. Matter agent **v130**.
+
 ## [5.0.136] - 2026-11-29
 
 ### Fixed

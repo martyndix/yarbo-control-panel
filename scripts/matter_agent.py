@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 129
+AGENT_VERSION = 130
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -1137,26 +1137,20 @@ def reconcile_plug_meter_fields(device_id: str, fields: dict[str, Any]) -> dict[
 
 
 def maybe_motor_pending_off(device_id: str, power_w: float | None, current_a: float | None = None, voltage_v: float | None = None) -> None:
-    """Complete a queued Off once live watts drop below the motor-mode limit."""
+    """Watch queued Off load. Home flushMotorPendingOff sends Off after a sustained dip.
+
+    Do not dispatch Off from the meter attribute path: begin_command() pauses every
+    plug meter poll (poll_paused), so W/V/A freeze on the tile until Cancel — right
+    when we need live watts to finish the queue.
+    """
     pending = motor_pending_off_map()
     limit = pending.get(device_id)
     if not limit:
         return
     watts = effective_motor_watts(power_w, current_a, voltage_v)
-    if watts is None:
+    if watts is None or watts >= float(limit):
         return
-    if watts >= float(limit):
-        return
-    if not _motor_reon_lock.acquire(blocking=False):
-        return
-    try:
-        log(f"motor mode: completing queued Off for {device_id} ({watts} W < {limit} W)")
-        clear_motor_pending_off(device_id)
-        dispatch({"op": "command", "id": device_id, "action": "off", "kind": "plug"})
-    except Exception as exc:  # noqa: BLE001
-        log(f"motor mode queued Off failed for {device_id}: {exc}")
-    finally:
-        _motor_reon_lock.release()
+    # Keep polling; PHP flush sees live watts and completes Off without nesting a command.
 
 
 def maybe_motor_mode_reon(device_id: str, turned_on: bool) -> None:

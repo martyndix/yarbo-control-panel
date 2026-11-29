@@ -32,6 +32,8 @@ final class YarboHome
     /** Compact JSON names: long enough to fill a 480px PaperMono HOUSE row. */
     public const PAPER_NAME_MAX = 40;
     public const PAPER_ROBOT_AREA_MAX = 8;
+    /** Seconds draw must stay below the motor-mode limit before a queued Off fires. */
+    public const MOTOR_PENDING_LOW_S = 2;
     /** Warm night / cool midday for Time of day (Apple Adaptive Lighting-style). */
     public const ADAPTIVE_NIGHT_K = 2200;
     public const ADAPTIVE_SUNRISE_K = 3000;
@@ -2060,7 +2062,7 @@ final class YarboHome
     }
 
     /**
-     * @return array{pending: array<string, array{at: int, watts: int}>}
+     * @return array{pending: array<string, array{at: int, watts: int, below_since?: int}>}
      */
     private function readMotorPendingState(): array
     {
@@ -2079,17 +2081,21 @@ final class YarboHome
             if ($id === '' || YarboUnifi::isHomeId($id) || !is_array($job)) {
                 continue;
             }
-            $pending[$id] = [
+            $entry = [
                 'at' => isset($job['at']) && is_numeric($job['at']) ? (int) $job['at'] : time(),
                 'watts' => self::clampMotorModeWatts((int) ($job['watts'] ?? 0)),
             ];
+            if (isset($job['below_since']) && is_numeric($job['below_since']) && (int) $job['below_since'] > 0) {
+                $entry['below_since'] = (int) $job['below_since'];
+            }
+            $pending[$id] = $entry;
         }
 
         return ['pending' => $pending];
     }
 
     /**
-     * @param array{pending: array<string, array{at: int, watts: int}>} $state
+     * @param array{pending: array<string, array{at: int, watts: int, below_since?: int}>} $state
      */
     private function writeMotorPendingState(array $state): void
     {
@@ -2135,7 +2141,11 @@ final class YarboHome
     }
 
     /**
-     * Complete queued motor-mode Offs once live watts are below the limit.
+     * Complete queued motor-mode Offs once live watts stay below the limit.
+     *
+     * Uses agent live states (not only the nodes cache) so a stale high reading
+     * cannot keep Off stuck — and never fires Off on a one-sample flicker, which
+     * would pause meter polls via begin_command and freeze W/V/A on the tile.
      *
      * @return list<string>
      */
@@ -2145,8 +2155,19 @@ final class YarboHome
         if (!is_array($pending) || $pending === []) {
             return [];
         }
+        $liveById = [];
+        foreach ($this->agentDeviceStates() as $live) {
+            if (!is_array($live)) {
+                continue;
+            }
+            $liveId = trim((string) ($live['id'] ?? ''));
+            if ($liveId !== '') {
+                $liveById[$liveId] = $live;
+            }
+        }
         $done = [];
         $keep = $pending;
+        $now = time();
         foreach ($pending as $rawId => $job) {
             $id = trim((string) $rawId);
             if ($id === '' || !is_array($job)) {
@@ -2161,10 +2182,38 @@ final class YarboHome
                 unset($keep[$rawId], $keep[$id]);
                 continue;
             }
-            $row = $this->cachedDeviceRow($id);
-            $power = self::effectiveMotorWatts($row);
+            $row = $liveById[$id] ?? $this->cachedDeviceRow($id);
+            if (isset($liveById[$id]) && is_array($row)) {
+                $patch = [];
+                foreach (['power_w', 'voltage_v', 'current_a', 'on'] as $field) {
+                    if (array_key_exists($field, $row)) {
+                        $patch[$field] = $row[$field];
+                    }
+                }
+                if ($patch !== []) {
+                    $this->patchCachedDeviceState($id, $patch);
+                }
+            }
+            $power = self::effectiveMotorWatts(is_array($row) ? $row : null);
             if ($power === null || $power >= $limit) {
-                $keep[$id] = ['at' => (int) ($job['at'] ?? time()), 'watts' => $limit];
+                $keep[$id] = ['at' => (int) ($job['at'] ?? $now), 'watts' => $limit];
+                continue;
+            }
+            $belowSince = (int) ($job['below_since'] ?? 0);
+            if ($belowSince <= 0) {
+                $keep[$id] = [
+                    'at' => (int) ($job['at'] ?? $now),
+                    'watts' => $limit,
+                    'below_since' => $now,
+                ];
+                continue;
+            }
+            if (($now - $belowSince) < self::MOTOR_PENDING_LOW_S) {
+                $keep[$id] = [
+                    'at' => (int) ($job['at'] ?? $now),
+                    'watts' => $limit,
+                    'below_since' => $belowSince,
+                ];
                 continue;
             }
             unset($keep[$rawId], $keep[$id]);
@@ -2174,7 +2223,11 @@ final class YarboHome
                 $done[] = $id;
                 $this->cancelMotorPendingOff($id);
             } else {
-                $keep[$id] = ['at' => time(), 'watts' => $limit];
+                $keep[$id] = [
+                    'at' => $now,
+                    'watts' => $limit,
+                    'below_since' => $belowSince,
+                ];
                 $this->writeMotorPendingState(['pending' => $keep]);
             }
         }
