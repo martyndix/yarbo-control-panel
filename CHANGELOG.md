@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.139] - 2026-11-29
+
+### Fixed
+
+- Home, UniFi, and CCTV camera pictures no longer flicker black between snapshots. The last decoded JPEG stays on the tile while the next one loads; an unloaded image is kept invisible so it cannot cover that picture.
+
 ## [5.0.138] - 2026-11-29
 
 ### Fixed
