@@ -4315,19 +4315,27 @@ function refreshUnifiStillImg(img, nextSrc) {
         .catch(() => { /* keep the picture already on the tile */ });
 }
 
+let unifiStillCursor = 0;
+
 function refreshUnifiStills() {
     if (document.hidden || !unifiStillsVisible()) return;
     if (homeManageOpen || homePollBlocked()) return;
-    const frames = document.querySelectorAll('.unifi-live-open');
+    // Live modal owns Protect — do not stampede the same slot from every tile.
+    if (unifiLiveId && els.unifiLiveModal && !els.unifiLiveModal.classList.contains('hidden')) return;
+    const frames = [...document.querySelectorAll('.unifi-live-open')];
     if (!frames.length) return;
     unifiSnapGen = Date.now();
-    frames.forEach((frame) => {
+    // One camera per tick so Small / Workshop are not starved by a wall of fetches.
+    for (let n = 0; n < frames.length; n++) {
+        const frame = frames[unifiStillCursor % frames.length];
+        unifiStillCursor += 1;
         const img = frame.querySelector('img.unifi-thumb:not(.is-still-pending), img.unifi-camera-still:not(.is-still-pending)');
-        if (!img || img.id === 'unifi-live-img') return;
+        if (!img || img.id === 'unifi-live-img') continue;
         const id = frame.getAttribute('data-unifi-live') || '';
-        if (!id) return;
+        if (!id) continue;
         refreshUnifiStillImg(img, `/api/unifi.php?action=snapshot&id=${encodeURIComponent(id)}&r=${unifiSnapGen}`);
-    });
+        break;
+    }
 }
 
 function bindUnifiStillMemory(root = document) {
@@ -4386,61 +4394,82 @@ function showUnifiLiveError(message) {
     els.unifiLiveError.classList.toggle('hidden', text === '');
 }
 
+function paintUnifiLiveViewport(dataUrl) {
+    const viewport = els.unifiLiveImg?.closest('.unifi-live-viewport');
+    if (!viewport || !dataUrl) return;
+    viewport.style.backgroundImage = `url("${dataUrl}")`;
+    viewport.style.backgroundSize = 'contain';
+    viewport.style.backgroundPosition = 'center';
+    viewport.style.backgroundRepeat = 'no-repeat';
+}
+
 async function grabUnifiLiveSnapshot() {
     const idAtStart = unifiLiveId;
     if (!idAtStart || !els.unifiLiveImg || unifiLiveFallbackBusy || document.hidden) return;
     unifiLiveFallbackBusy = true;
+    let lastError = '';
     try {
-        const res = await fetch(`/api/unifi.php?action=snapshot&id=${encodeURIComponent(unifiLiveId)}&fresh=1&r=${Date.now()}`, { cache: 'no-store' });
-        const type = (res.headers.get('content-type') || '').toLowerCase();
-        if (!res.ok || !type.includes('jpeg')) {
-            let message = `Live view failed (${res.status})`;
-            if (type.includes('json')) {
-                try {
-                    const data = await res.json();
-                    if (data.error) message = String(data.error);
-                } catch { /* keep message */ }
+        for (let attempt = 0; attempt < 4; attempt++) {
+            if (unifiLiveId !== idAtStart) return;
+            try {
+                // First try may use cache (no fresh) so the modal is not blank
+                // while Protect is still serving another camera still.
+                const fresh = attempt > 0 ? 1 : 0;
+                const res = await fetch(
+                    `/api/unifi.php?action=snapshot&id=${encodeURIComponent(idAtStart)}&fresh=${fresh}&r=${Date.now()}`,
+                    { cache: 'no-store' },
+                );
+                const type = (res.headers.get('content-type') || '').toLowerCase();
+                if (!res.ok || !type.includes('jpeg')) {
+                    let message = `Live view failed (${res.status})`;
+                    if (type.includes('json')) {
+                        try {
+                            const data = await res.json();
+                            if (data.error) message = String(data.error);
+                        } catch { /* keep message */ }
+                    }
+                    throw new Error(message);
+                }
+                const blob = await res.blob();
+                if (!blob || blob.size < 32) throw new Error('Live view failed');
+                const url = URL.createObjectURL(blob);
+                const probe = new Image();
+                const shown = await new Promise((resolve) => {
+                    probe.onload = () => resolve(true);
+                    probe.onerror = () => resolve(false);
+                    probe.src = url;
+                });
+                if (!shown || unifiLiveId !== idAtStart) {
+                    URL.revokeObjectURL(url);
+                    return;
+                }
+                const dataUrl = jpegDataUrlFromImage(probe);
+                paintUnifiLiveViewport(dataUrl);
+                els.unifiLiveImg.classList.remove('is-still-shown');
+                els.unifiLiveImg.onload = () => {
+                    showDecodedStill(els.unifiLiveImg);
+                    showUnifiLiveError('');
+                };
+                els.unifiLiveImg.src = dataUrl || url;
+                if (unifiLiveObjectUrl) URL.revokeObjectURL(unifiLiveObjectUrl);
+                unifiLiveObjectUrl = dataUrl ? '' : url;
+                if (dataUrl) URL.revokeObjectURL(url);
+                showUnifiLiveError('');
+                // Got a picture. Later ticks keep asking for a fresh one.
+                if (fresh || attempt === 3) return;
+                await new Promise((r) => setTimeout(r, 250));
+                continue;
+            } catch (err) {
+                lastError = err?.message || 'Could not load live view.';
+                const busy = /busy/i.test(lastError);
+                await new Promise((r) => setTimeout(r, busy ? 500 : 350));
             }
-            throw new Error(message);
         }
-        const blob = await res.blob();
-        if (!blob || blob.size < 32) throw new Error('Live view failed');
-        const url = URL.createObjectURL(blob);
-        const probe = new Image();
-        const shown = await new Promise((resolve) => {
-            probe.onload = () => resolve(true);
-            probe.onerror = () => resolve(false);
-            probe.src = url;
-        });
-        if (!shown || unifiLiveId !== idAtStart) {
-            URL.revokeObjectURL(url);
-            return;
-        }
-        const dataUrl = jpegDataUrlFromImage(probe);
-        const viewport = els.unifiLiveImg.closest('.unifi-live-viewport');
-        if (viewport && dataUrl) {
-            viewport.style.backgroundImage = `url("${dataUrl}")`;
-            viewport.style.backgroundSize = 'contain';
-            viewport.style.backgroundPosition = 'center';
-            viewport.style.backgroundRepeat = 'no-repeat';
-        }
-        els.unifiLiveImg.classList.remove('is-still-shown');
-        els.unifiLiveImg.onload = () => {
-            showDecodedStill(els.unifiLiveImg);
-            showUnifiLiveError('');
-        };
-        els.unifiLiveImg.src = dataUrl || url;
-        if (unifiLiveObjectUrl) URL.revokeObjectURL(unifiLiveObjectUrl);
-        unifiLiveObjectUrl = dataUrl ? '' : url;
-        if (dataUrl) URL.revokeObjectURL(url);
-        showUnifiLiveError('');
-    } catch (err) {
-        // Keep the last good frame; only surface an error before the first picture.
         const haveFrame = Boolean(unifiLiveObjectUrl)
             || els.unifiLiveImg.classList.contains('is-still-shown')
             || Boolean(els.unifiLiveImg.closest('.unifi-live-viewport')?.style.backgroundImage);
         if (!haveFrame) {
-            showUnifiLiveError(err.message || 'Could not load live view.');
+            showUnifiLiveError(lastError || 'Could not load live view.');
         }
     } finally {
         unifiLiveFallbackBusy = false;
@@ -4485,10 +4514,21 @@ function openUnifiLive(id, name) {
     img.onload = () => showUnifiLiveError('');
     img.onerror = () => {
         // Protect can be briefly busy — keep polling; do not leave a frozen stamp.
-        if (!unifiLiveObjectUrl) {
+        if (!unifiLiveObjectUrl && !img.classList.contains('is-still-shown')) {
             showUnifiLiveError('Refreshing camera…');
         }
     };
+    // Seed from the Home tile so the modal is not black while Protect is busy.
+    const held = unifiStillRemembered.get(id) || '';
+    if (held.startsWith('data:image/')) {
+        paintUnifiLiveViewport(held);
+        img.classList.remove('is-still-shown');
+        img.onload = () => {
+            showDecodedStill(img);
+            showUnifiLiveError('');
+        };
+        img.src = held;
+    }
     // Refresh Protect snapshots while the modal is open. The MJPEG stream path
     // ends after ~45s of RTSP (or one still when RTSP is unavailable), which left
     // a frozen Protect timestamp on screen looking like a recording — not live.

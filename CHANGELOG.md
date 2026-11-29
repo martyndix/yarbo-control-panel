@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.140] - 2026-11-29
+
+### Fixed
+
+- Home camera stills no longer stampede Protect (every tile fetched at once against one busy slot), which left Small / Workshop stuck and the live modal black with a busy error. Stills refresh one camera at a time, live view pauses that refresh and retries, and two snapshot fetches can run together.
+
 ## [5.0.139] - 2026-11-29
 
 ### Fixed

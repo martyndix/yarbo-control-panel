@@ -14,6 +14,8 @@ final class YarboUnifi
     public const KIND_RELAY = 'relay';
     public const KIND_HUB = 'hub';
     public const SNAPSHOT_CACHE_TTL = 4;
+    /** Parallel Protect snapshot fetches. Home stills + live view used to stampede one slot. */
+    public const SNAPSHOT_FETCH_SLOTS = 2;
 
     /** @var callable|null */
     private $transport = null;
@@ -1751,6 +1753,7 @@ final class YarboUnifi
         // One Protect fetch at a time. Extra cameras get the last picture and
         // finish, so a wall of cameras cannot fill every panel worker.
         if (!$this->tryBeginSnapshotFetch()) {
+            // Prefer any cached JPEG over failing the live modal / still tile.
             if ($cached !== '') {
                 return $cached;
             }
@@ -2141,7 +2144,7 @@ final class YarboUnifi
         }
         $live = $this->liveSnapshotSlots((string) stream_get_contents($fh));
         $pid = getmypid();
-        if ($pid <= 1 || isset($live[$pid]) || count($live) >= 1) {
+        if ($pid <= 1 || isset($live[$pid]) || count($live) >= self::SNAPSHOT_FETCH_SLOTS) {
             flock($fh, LOCK_UN);
             fclose($fh);
 
