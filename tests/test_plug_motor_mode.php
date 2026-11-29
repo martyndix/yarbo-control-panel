@@ -160,10 +160,13 @@ assert_true(str_contains($agent, 'Do not dispatch Off from the meter attribute p
 assert_true(str_contains($agent, 'prefer_snapshot'), 'aged sticky meter prefers lower watts');
 assert_true(str_contains($agent, 'def effective_motor_watts'), 'agent treats idle amps as low watts');
 assert_true(str_contains($agent, 'def reconcile_plug_meter_fields'), 'agent clears sticky watts when amps drop');
-assert_true(str_contains($agent, 'AGENT_VERSION = 130'), 'agent v130');
+assert_true(str_contains($agent, 'AGENT_VERSION = 131'), 'agent v131');
+assert_true(str_contains($agent, 'COMMAND_SLOTS = 4'), 'four command slots');
+assert_true(str_contains($agent, 'COMMAND_SLOT_WAIT_S = 12.0'), 'commands wait for a free slot');
 assert_true(str_contains($agent, 'motor_mode_w'), 'agent reads motor_mode_w');
 assert_true(str_contains($homePhp, 'MOTOR_PENDING_LOW_S'), 'Home debounces low watts before Off');
 assert_true(str_contains($homePhp, 'agentDeviceStates'), 'flush reads live agent meters');
+assert_true(str_contains($change, '## [5.0.141]'), 'changelog 5.0.141');
 assert_true(str_contains($change, '## [5.0.137]'), 'changelog 5.0.137');
 assert_true(str_contains($agent, 'ATTR_RMS_VOLTAGE'), 'agent reads RMS voltage');
 assert_true(str_contains($agent, 'node_electrical_metrics'), 'agent merges sibling electrical endpoint');

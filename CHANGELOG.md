@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.141] - 2026-11-29
+
+### Fixed
+
+- Home taps no longer toast **Matter server is busy** while another light is recovering. Commands wait up to ~12 s for a free slot (four at once), and a long node reconnect no longer holds the slot or pauses every other control. Matter agent **v131**.
+
 ## [5.0.140] - 2026-11-29
 
 ### Fixed
