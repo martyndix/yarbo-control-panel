@@ -3550,6 +3550,11 @@ final class YarboPaperDevice
         return null;
     }
 
+    public function storeBakPath(): string
+    {
+        return $this->storePath() . '.bak';
+    }
+
     /**
      * @return array{devices: list<array<string, mixed>>, prefs: array<string, mixed>, messages: list<array<string, mixed>>}
      */
@@ -3561,13 +3566,74 @@ final class YarboPaperDevice
             'messages' => [],
         ];
         $path = $this->storePath();
+        $decoded = $this->decodeStoreFile($path);
+        if ($decoded === null && is_file($path)) {
+            // Torn concurrent write used to decode as null → empty devices, then
+            // ensureWebClient saved over the pairing file and wiped every tablet.
+            $raw = (string) @file_get_contents($path);
+            if (trim($raw) !== '') {
+                @file_put_contents($path . '.corrupt', $raw);
+            }
+            $bak = $this->decodeStoreFile($this->storeBakPath());
+            if ($bak !== null && $this->hardwareTabletCount($bak) > 0) {
+                $restored = $this->ensureWebClient($bak, false);
+                $this->save($restored);
+
+                return $restored;
+            }
+
+            // Keep the damaged file on disk until a real register/flash write;
+            // never persist an empty pairing list over it.
+            return $this->ensureWebClient($empty, false);
+        }
+        if ($decoded === null) {
+            $fresh = $this->ensureWebClient($empty, false);
+            $this->save($fresh);
+
+            return $fresh;
+        }
+        if ($this->hardwareTabletCount($decoded) === 0) {
+            $bak = $this->decodeStoreFile($this->storeBakPath());
+            if ($bak !== null && $this->hardwareTabletCount($bak) > 0) {
+                $restored = $this->ensureWebClient($bak, false);
+                $this->save($restored);
+
+                return $restored;
+            }
+        }
+        $messages = is_array($decoded['messages'] ?? null) ? $decoded['messages'] : [];
+        $kept = $this->messagesWithinTtl($messages);
+        $hadWeb = false;
+        foreach ($decoded['devices'] as $device) {
+            if (is_array($device) && $this->deviceKind($device) === self::KIND_WEB) {
+                $hadWeb = true;
+                break;
+            }
+        }
+        $store = $this->ensureWebClient([
+            'devices' => array_values($decoded['devices']),
+            'prefs' => $this->normalizePrefs(is_array($decoded['prefs'] ?? null) ? $decoded['prefs'] : []),
+            'messages' => $kept,
+        ], false);
+        if (!$hadWeb || count($kept) !== count($messages)) {
+            $this->save($store);
+        }
+
+        return $store;
+    }
+
+    /**
+     * @return array{devices: list<array<string, mixed>>, prefs: array<string, mixed>, messages: list<array<string, mixed>>}|null
+     */
+    private function decodeStoreFile(string $path): ?array
+    {
         if (!is_file($path)) {
-            return $this->ensureWebClient($empty);
+            return null;
         }
         $raw = file_get_contents($path);
         $decoded = is_string($raw) ? json_decode($raw, true) : null;
         if (!is_array($decoded) || !isset($decoded['devices']) || !is_array($decoded['devices'])) {
-            return $this->ensureWebClient($empty);
+            return null;
         }
         $messages = [];
         if (isset($decoded['messages']) && is_array($decoded['messages'])) {
@@ -3578,24 +3644,33 @@ final class YarboPaperDevice
             }
         }
 
-        $kept = $this->messagesWithinTtl($messages);
-        $store = $this->ensureWebClient([
+        return [
             'devices' => array_values($decoded['devices']),
             'prefs' => $this->normalizePrefs(is_array($decoded['prefs'] ?? null) ? $decoded['prefs'] : []),
-            'messages' => $kept,
-        ]);
-        if (count($kept) !== count($messages)) {
-            $this->save($store);
+            'messages' => $messages,
+        ];
+    }
+
+    /**
+     * @param array{devices: list<array<string, mixed>>, prefs?: array<string, mixed>, messages?: list<array<string, mixed>>} $store
+     */
+    private function hardwareTabletCount(array $store): int
+    {
+        $n = 0;
+        foreach ($store['devices'] ?? [] as $device) {
+            if (is_array($device) && $this->isHardwareKind($this->deviceKind($device))) {
+                $n++;
+            }
         }
 
-        return $store;
+        return $n;
     }
 
     /**
      * @param array{devices: list<array<string, mixed>>, prefs: array<string, mixed>, messages: list<array<string, mixed>>} $store
      * @return array{devices: list<array<string, mixed>>, prefs: array<string, mixed>, messages: list<array<string, mixed>>}
      */
-    private function ensureWebClient(array $store): array
+    private function ensureWebClient(array $store, bool $persist = true): array
     {
         foreach ($store['devices'] as $device) {
             if (is_array($device) && $this->deviceKind($device) === self::KIND_WEB) {
@@ -3610,7 +3685,9 @@ final class YarboPaperDevice
             'created_at' => gmdate('c'),
             'last_seen_at' => gmdate('c'),
         ];
-        $this->save($store);
+        if ($persist) {
+            $this->save($store);
+        }
 
         return $store;
     }
@@ -3621,14 +3698,33 @@ final class YarboPaperDevice
     private function save(array $store): void
     {
         $dir = dirname($this->storePath());
-        if (!is_dir($dir)) {
-            mkdir($dir, 0755, true);
+        if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) {
+            return;
         }
         $store['messages'] = $this->messagesWithinTtl(is_array($store['messages'] ?? null) ? $store['messages'] : []);
-        file_put_contents(
-            $this->storePath(),
-            json_encode($store, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n"
-        );
+        $json = json_encode($store, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        if ($json === false) {
+            return;
+        }
+        $path = $this->storePath();
+        // Atomic replace — readers must never see a half-written pairing file
+        // (that decoded as null and wiped every PaperMono / Paper Colour row).
+        $tmp = $path . '.tmp.' . getmypid() . '.' . bin2hex(random_bytes(2));
+        if (@file_put_contents($tmp, $json . "\n", LOCK_EX) === false) {
+            @unlink($tmp);
+
+            return;
+        }
+        if (!@rename($tmp, $path)) {
+            @unlink($tmp);
+            if (@file_put_contents($path, $json . "\n", LOCK_EX) === false) {
+                return;
+            }
+        }
+        // Last known-good snapshot for recovery (same generation as main).
+        if ($this->hardwareTabletCount($store) > 0) {
+            @copy($path, $this->storeBakPath());
+        }
     }
 
     /**

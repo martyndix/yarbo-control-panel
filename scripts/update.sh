@@ -193,6 +193,7 @@ preserve_local_settings() {
     home-automations.json
     home-automations-state.json
     papermono-devices.json
+    papermono-devices.json.bak
     paper-remote.json
     robot-name.json
     rain-config.json
@@ -370,6 +371,7 @@ CREDENTIAL_FILES=(
   home-automations.json
   home-automations-state.json
   papermono-devices.json
+  papermono-devices.json.bak
   paper-remote.json
   robot-name.json
   rain-config.json

@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.135] - 2026-11-29
+
+### Fixed
+
+- PaperMono / Paper Colour pairings no longer disappear from Settings when tablet polls overlap a write. `data/papermono-devices.json` is saved atomically with a `.bak`; a torn read restores from the backup instead of saving an empty list over every tablet. If the list is already empty, plug each tablet in USB and use **Send Wi-Fi only** (or Flash) to pair again — the tablet token lives in that file, not on the panel update.
+
 ## [5.0.134] - 2026-11-28
 
 ### Added
