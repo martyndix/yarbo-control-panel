@@ -1736,8 +1736,12 @@ $begin = new ReflectionMethod(Yarbo\YarboUnifi::class, 'tryBeginSnapshotFetch');
 $begin->setAccessible(true);
 $endFetch = new ReflectionMethod(Yarbo\YarboUnifi::class, 'endSnapshotFetch');
 $endFetch->setAccessible(true);
-if ($begin->invoke($slotA) !== true || $begin->invoke($slotB) !== false) {
-    fwrite(STDERR, "a second camera fetch must not run at the same time\n");
+if ($begin->invoke($slotA) !== true) {
+    fwrite(STDERR, "camera fetch did not start\n");
+    exit(1);
+}
+if ($begin->invoke($slotB) !== false) {
+    fwrite(STDERR, "the same panel worker must not take two snapshot slots\n");
     exit(1);
 }
 $endFetch->invoke($slotA);
@@ -1746,7 +1750,23 @@ if ($begin->invoke($slotB) !== true) {
     exit(1);
 }
 $endFetch->invoke($slotB);
+if (Yarbo\YarboUnifi::SNAPSHOT_FETCH_SLOTS !== 2) {
+    fwrite(STDERR, "snapshot fetch slots " . Yarbo\YarboUnifi::SNAPSHOT_FETCH_SLOTS . "\n");
+    exit(1);
+}
+if (!str_contains($cctvJs, 'unifiStillCursor') || !str_contains($cctvJs, 'One camera per tick')) {
+    fwrite(STDERR, "Home stills must refresh one camera at a time\n");
+    exit(1);
+}
+if (!str_contains($cctvJs, 'Seed from the Home tile')) {
+    fwrite(STDERR, "live modal must seed from the last still\n");
+    exit(1);
+}
 $unifiSrc = file_get_contents(dirname(__DIR__) . '/src/YarboUnifi.php');
+if (!str_contains($unifiSrc, 'SNAPSHOT_FETCH_SLOTS = 2')) {
+    fwrite(STDERR, "Protect allows two workers to fetch snapshots together\n");
+    exit(1);
+}
 if (!str_contains($unifiSrc, 'function killPidTree') || !str_contains($unifiSrc, 'function reapStrayCameraFfmpeg')) {
     fwrite(STDERR, "camera ffmpeg is not stopped with its children\n");
     exit(1);
