@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.142] - 2026-12-01
+
+### Changed
+
+- The Matter intro text on Home is hidden until you tap ⚙️. It still shows on an empty Home so first-time pairing hints stay visible.
+
 ## [5.0.141] - 2026-11-29
 
 ### Fixed

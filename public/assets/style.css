@@ -3636,6 +3636,14 @@ html[data-theme="dark"] .papermono-presence.is-online.is-remote {
     display: block;
 }
 
+#home-card:not(.home-card--manage) .home-intro-hint {
+    display: none;
+}
+
+#home-card.home-card--empty .home-intro-hint {
+    display: block;
+}
+
 #home-card:not(.home-card--manage) .home-manage-extras {
     display: none;
 }
