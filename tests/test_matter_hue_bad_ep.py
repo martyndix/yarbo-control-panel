@@ -19,7 +19,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 181, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 182, agent.AGENT_VERSION
     assert agent.hue_bridged_endpoint_ok(96)
     assert agent.hue_bridged_endpoint_ok(150)
     assert not agent.hue_bridged_endpoint_ok(2)
@@ -104,8 +104,68 @@ def main() -> None:
 
     src = (ROOT / "scripts" / "matter_agent.py").read_text(encoding="utf-8")
     assert "HUE_MIN_BRIDGED_ENDPOINT" in src
-    assert "Hue endpoint rematch needed" in src or "not a Bridged light" in src
-    print("ok: Hue rejects endpoint 2")
+    assert "waiting for rematch" in src
+    assert "not a Bridged device" in src or "not a Bridged light" in src
+
+    # Fly Killer on junk 13:2 while live child is still typed as a light.
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        data = root / "data"
+        data.mkdir()
+        home = {
+            "names": {"13:2": "Fly Killer"},
+            "rooms": {"13:2": "hall"},
+            "groups": {},
+            "hidden": [],
+            "last_devices": [
+                {
+                    "id": "13:2",
+                    "node_id": 13,
+                    "endpoint": 2,
+                    "name": "Fly Killer",
+                    "kind": "plug",
+                },
+            ],
+        }
+        (data / "home.json").write_text(json.dumps(home), encoding="utf-8")
+        (data / "home-automations.json").write_text("{}", encoding="utf-8")
+        agent.ROOT = root
+        agent.is_hue_bridge_node = lambda nid: nid == 13  # type: ignore
+        agent.hue_bridge_replacement_fast = lambda nid: None  # type: ignore
+        agent._live_devices = [
+            {
+                "id": "13:200",
+                "node_id": 13,
+                "endpoint": 200,
+                "name": "Fly Killer",
+                "kind": "light",
+                "has_on_off": True,
+                "dimmable": True,
+            },
+            {
+                "id": "13:96",
+                "node_id": 13,
+                "endpoint": 96,
+                "name": "Spot 1",
+                "kind": "light",
+                "has_on_off": True,
+            },
+        ]
+        remaps: list[tuple[str, str]] = []
+        agent.persist_remapped_endpoint = (  # type: ignore
+            lambda o, n: remaps.append((o, n)) or 1
+        )
+        agent.remap_live_device_id = lambda o, n: None  # type: ignore
+        patched: list[dict] = []
+        agent.patch_live_device = (  # type: ignore
+            lambda did, patch, sticky=False: patched.append({"id": did, **patch})
+        )
+        new_id = agent.rematch_one_hue_device("13:2", allow_rpc=False)
+        assert new_id == "13:200", new_id
+        assert ("13:2", "13:200") in remaps, remaps
+        assert any(p.get("id") == "13:200" and p.get("kind") == "plug" for p in patched), patched
+
+    print("ok: Hue rejects endpoint 2; Fly Killer rematches off 13:2")
 
 
 if __name__ == "__main__":

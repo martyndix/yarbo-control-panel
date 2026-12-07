@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 181
+AGENT_VERSION = 182
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -991,6 +991,21 @@ def hue_unique_light_name_map(rows: list[dict[str, Any]], node_id: int) -> dict[
     return hue_unique_name_map(rows, node_id, kinds={"light"})
 
 
+def hue_plug_rematch_name_map(rows: list[dict[str, Any]], node_id: int) -> dict[str, str]:
+    """Unique plug names, plus Bridged On/Off lights Hue still types as lights.
+
+    Fly Killer stuck on 13:2 with Home kind=plug could not rematch while the live
+    Bridge child was still kind=light — plug-only maps missed it and taps toasted
+    "not a Bridged light". Plug ids win; light-only names are fallbacks. Callers
+    must force kind=plug and strip dimmers after a match.
+    """
+    plugs = hue_unique_name_map(rows, node_id, kinds={"plug"})
+    lights = hue_unique_name_map(rows, node_id, kinds={"light"})
+    merged = dict(lights)
+    merged.update(plugs)
+    return merged
+
+
 def hue_named_endpoints(node_id: int, *, prefer_attributes: bool = False) -> dict[str, str]:
     """normalized light name -> device id for endpoints on a Hue Bridge node.
 
@@ -1252,7 +1267,13 @@ def rematch_home_to_live_hue_node(
             new_ep = int(new_id.split(":", 1)[1])
         except (IndexError, ValueError):
             new_ep = 0
-        target_kind = str((target or {}).get("kind") or kind or "light")
+        # Hue often types plugs as lights — Home plug rematch must keep plug.
+        want = str(kind or "").strip().lower()
+        target_kind = (
+            "plug"
+            if want == "plug"
+            else str((target or {}).get("kind") or kind or "light")
+        )
         with _live_lock:
             found = False
             for row in _live_devices:
@@ -1352,8 +1373,9 @@ def rematch_home_to_live_hue_node(
         elif home_kind == "light":
             pass
         elif home_kind == "plug":
-            # Never search light map for plugs — that created dimmers on Fly Killer.
-            search_maps = [bucket]
+            # Hue often types plugs as On/Off lights. Prefer plug bucket, then
+            # uniquely named Bridged lights — rematch still forces kind=plug.
+            search_maps = [bucket, live_by_bucket.get("light") or {}]
 
         new_id = None
         used = label
@@ -1364,9 +1386,17 @@ def rematch_home_to_live_hue_node(
         if not new_id:
             bridge_label = old_ep_name.get(ep) or ""
             if bridge_label and not _hue_label_is_generic(bridge_label):
-                if match_hue_live_id(bridge_label, plug_bucket):
-                    home_kind = "plug"
-                    search_maps = [plug_bucket]
+                if match_hue_live_id(bridge_label, plug_bucket) or match_hue_live_id(
+                    bridge_label, live_by_bucket.get("light") or {}
+                ):
+                    if match_hue_live_id(bridge_label, plug_bucket) or name_looks_plug(
+                        bridge_label
+                    ):
+                        home_kind = "plug"
+                        search_maps = [
+                            plug_bucket,
+                            live_by_bucket.get("light") or {},
+                        ]
                 for name_map in search_maps:
                     new_id = match_hue_live_id(bridge_label, name_map)
                     if new_id:
@@ -1532,12 +1562,16 @@ def rematch_one_hue_device(device_id: str, *, allow_rpc: bool = False) -> str | 
     if not flat:
         return None
     plug_map = hue_unique_name_map(flat, target, kinds={"plug"})
+    plug_fallback = hue_plug_rematch_name_map(flat, target)
     # Home last_devices may still say "light" after a bad rematch (Fly Killer).
-    # If the live Bridge has this name as a unique plug, keep it a plug.
-    if match_hue_live_id(label, plug_map):
+    # Live Bridge may still type the child as light — fall back by unique name.
+    if match_hue_live_id(label, plug_map) or (
+        match_hue_live_id(label, plug_fallback)
+        and (home_kind == "plug" or name_looks_plug(label))
+    ):
         home_kind = "plug"
     if home_kind == "plug":
-        name_map = plug_map
+        name_map = plug_fallback
     elif home_kind == "switch":
         name_map = hue_unique_name_map(flat, target, kinds={"switch"})
         name_map = {**hue_unique_name_map(flat, target, kinds={"light"}), **name_map}
@@ -1560,10 +1594,12 @@ def rematch_one_hue_device(device_id: str, *, allow_rpc: bool = False) -> str | 
         (row for row in flat if isinstance(row, dict) and str(row.get("id") or "") == new_id),
         {},
     )
+    # Home/plug rematch must not inherit live "light" kind (Hue mis-types plugs).
+    patch_kind = "plug" if home_kind == "plug" else str(target_row.get("kind") or home_kind)
     patch = {
         "has_on_off": True,
         "available": True,
-        "kind": str(target_row.get("kind") or home_kind),
+        "kind": patch_kind,
     }
     if patch["kind"] in ("plug", "relay", "switch"):
         patch.update(
@@ -1768,11 +1804,34 @@ def repair_misclassified_hue_plugs() -> int:
 
 
 def repair_misclassified_plugs_by_name() -> int:
-    """Force GRILLPLATS / *Plug* rows off light sliders even when Matter says light.
+    """Force GRILLPLATS / *Plug* / Fly Killer rows off light sliders and junk endpoints.
 
-    Hue Bridge often advertises smart plugs as On/Off lights. Name/product must win.
+    Hue Bridge often advertises smart plugs as On/Off lights and Home can still
+    hold them on 13:2. Rematch by name onto a Bridged child, then strip dimmers.
     """
     fixed = 0
+    labels = home_device_labels()
+    kinds = home_device_kinds()
+    for device_id, label in list(labels.items()):
+        try:
+            _nid, ep = parse_id(device_id)
+        except ValueError:
+            continue
+        kind = str(kinds.get(device_id) or "")
+        wants_plug = kind == "plug" or name_looks_plug(label)
+        if not wants_plug:
+            continue
+        if not hue_bridged_endpoint_ok(ep) or kind != "plug":
+            remapped = rematch_one_hue_device(device_id, allow_rpc=False)
+            if remapped:
+                fixed += 1
+                continue
+            # Same Bridged endpoint: rematch forces plug and returns None.
+            if kind != "plug" and home_device_kinds().get(device_id) == "plug":
+                fixed += 1
+                continue
+        if kind != "plug" and persist_home_device_kind(device_id, "plug"):
+            fixed += 1
     for row in list(current_live_devices()):
         if not isinstance(row, dict):
             continue
@@ -1787,9 +1846,19 @@ def repair_misclassified_plugs_by_name() -> int:
                 str(row.get("vendor") or ""),
             )
         )
-        if not name_looks_plug(text):
-            continue
+        try:
+            _nid, ep = parse_id(did)
+        except ValueError:
+            ep = 0
         kind = str(row.get("kind") or "").lower()
+        wants_plug = kind == "plug" or name_looks_plug(text)
+        if not wants_plug:
+            continue
+        if not hue_bridged_endpoint_ok(ep):
+            remapped = rematch_one_hue_device(did, allow_rpc=False)
+            if remapped:
+                fixed += 1
+                continue
         if kind == "plug" and not row.get("dimmable") and not row.get("colorable"):
             continue
         patch_live_device(
@@ -1808,15 +1877,6 @@ def repair_misclassified_plugs_by_name() -> int:
         )
         persist_home_device_kind(did, "plug")
         fixed += 1
-    labels = home_device_labels()
-    kinds = home_device_kinds()
-    for device_id, label in list(labels.items()):
-        if kinds.get(device_id) == "plug":
-            continue
-        if not name_looks_plug(label):
-            continue
-        if persist_home_device_kind(device_id, "plug"):
-            fixed += 1
     if fixed:
         print(f"matter: repaired {fixed} name-based plug row(s)", flush=True)
     return fixed
@@ -14872,8 +14932,8 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                             return {
                                 "ok": False,
                                 "error": (
-                                    f"Hue endpoint {node_id}:{endpoint} is not a Bridged light "
-                                    f"— waiting for rematch [matter v{AGENT_VERSION}]"
+                                    f"Hue endpoint {node_id}:{endpoint} is not a Bridged "
+                                    f"device — waiting for rematch [matter v{AGENT_VERSION}]"
                                 ),
                             }
                 rpc = device_command(

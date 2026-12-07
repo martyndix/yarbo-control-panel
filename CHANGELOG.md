@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.195] - 2026-12-07
+
+### Fixed
+- Home: tapping **Fly Killer** (Hue plug stuck on junk endpoint `13:2`) toasted **Hue endpoint 13:2 is not a Bridged light — waiting for rematch** — rematch now finds the Bridged child even when Hue still types it as a light, forces plug, and repairs bad plug endpoints on refresh. Matter agent **v182**.
+
 ## [5.0.194] - 2026-12-07
 
 ### Fixed

@@ -19,7 +19,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 181, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 182, agent.AGENT_VERSION
 
     calls: list[dict] = []
     recover_calls = {"n": 0}
@@ -95,7 +95,7 @@ def main() -> None:
     assert spec2 and spec2.loader
     fresh = importlib.util.module_from_spec(spec2)
     spec2.loader.exec_module(fresh)
-    assert fresh.AGENT_VERSION == 181
+    assert fresh.AGENT_VERSION == 182
 
     lock_held = threading.Event()
     release_lock = threading.Event()
