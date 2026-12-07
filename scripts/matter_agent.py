@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 156
+AGENT_VERSION = 157
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -726,14 +726,46 @@ def _hue_skip_endpoint_label(name: str) -> bool:
     return False
 
 
+def _hue_label_is_generic(label: str) -> bool:
+    """True for Matter/Hue placeholder labels that must never drive rematch."""
+    key = normalize_hue_label(label)
+    if not key or _hue_skip_endpoint_label(key):
+        return True
+    if key in {
+        "light",
+        "lamp",
+        "bulb",
+        "device",
+        "switch",
+        "plug",
+        "outlet",
+        "on/off light",
+        "on off light",
+        "dimmable light",
+        "extended color light",
+        "color temperature light",
+        "bridged node",
+        "hue",
+        "signify",
+        "utility",  # FixedLabel junk seen rematching 4 Home lights onto one ep
+    }:
+        return True
+    # "BSB003 12" / "Light 5" leftovers
+    if looks_like_leftover_hue_endpoint(key, "", "", 0):
+        return True
+    if re.fullmatch(r"(?:light|lamp|bulb|device|switch)\s+\d+", key):
+        return True
+    return False
+
+
 def match_hue_live_id(label: str, live_by_name: dict[str, str]) -> str | None:
     """Map a Home display name onto a live Hue endpoint id.
 
     Exact match first. Then longest live Matter label that is a prefix/extension
-    of the Home name ("Spot 2" ↔ "Spot 2 Vestaboard").
+    of the Home name ("Spot 2" ↔ "Spot 2 Vestaboard"). Never match generics.
     """
     key = normalize_hue_label(label)
-    if not key or _hue_skip_endpoint_label(key) or not isinstance(live_by_name, dict):
+    if not key or _hue_label_is_generic(key) or not isinstance(live_by_name, dict):
         return None
     hit = live_by_name.get(key)
     if hit:
@@ -741,7 +773,12 @@ def match_hue_live_id(label: str, live_by_name: dict[str, str]) -> str | None:
     scored: list[tuple[int, str, str]] = []
     for live_name, device_id in live_by_name.items():
         live_key = normalize_hue_label(live_name)
-        if not live_key or len(live_key) < 2 or not device_id:
+        if (
+            not live_key
+            or _hue_label_is_generic(live_key)
+            or len(live_key) < 4
+            or not device_id
+        ):
             continue
         if key == live_key:
             return device_id
@@ -751,7 +788,6 @@ def match_hue_live_id(label: str, live_by_name: dict[str, str]) -> str | None:
         return None
     scored.sort(reverse=True)
     top_len, _top_name, top_id = scored[0]
-    # Ambiguous equal-length prefix matches — do not guess.
     for length, _name, device_id in scored[1:]:
         if length < top_len:
             break
@@ -864,52 +900,63 @@ def _matter_node_by_id(node_id: int, *, allow_rpc: bool = True) -> dict[str, Any
     return best
 
 
+def hue_unique_light_name_map(rows: list[dict[str, Any]], node_id: int) -> dict[str, str]:
+    """unique non-generic light name -> device id from flatten-style rows."""
+    found: dict[str, str] = {}
+    ambiguous: set[str] = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        try:
+            row_node = int(row.get("node_id") or 0)
+        except (TypeError, ValueError):
+            row_node = 0
+        if row_node != node_id:
+            continue
+        kind = str(row.get("kind") or "")
+        if kind in ("vacuum", "heater", "sensor", "camera", "door", "hub", "button"):
+            continue
+        if not row.get("has_on_off") and kind != "light":
+            continue
+        if kind == "switch" and not row.get("has_on_off"):
+            continue
+        name = normalize_hue_label(str(row.get("name") or ""))
+        if _hue_label_is_generic(name):
+            continue
+        device_id = str(row.get("id") or "")
+        if not looks_like_matter_device_id(device_id):
+            continue
+        prev = found.get(name)
+        if prev and prev != device_id:
+            ambiguous.add(name)
+            continue
+        found[name] = device_id
+    for name in ambiguous:
+        found.pop(name, None)
+    return found
+
+
 def hue_named_endpoints(node_id: int, *, prefer_attributes: bool = False) -> dict[str, str]:
     """normalized light name -> device id for endpoints on a Hue Bridge node.
 
-    After a blind 12:ep→13:ep adopt, the live list still carries the *old*
-    endpoint numbers with the right names — rematch would then no-op. Prefer
-    get_node/disk attributes whenever we are rematching Home ids.
+    Rematch must use the same flatten_nodes naming as Look for devices, keep only
+    unique non-generic labels, and prefer a live get_node attribute dump.
     """
-    out: dict[str, str] = {}
     if node_id <= 0:
-        return out
+        return {}
 
     def from_live() -> dict[str, str]:
-        found: dict[str, str] = {}
-        for row in current_live_devices():
-            if not isinstance(row, dict):
-                continue
-            try:
-                row_node = int(row.get("node_id") or 0)
-            except (TypeError, ValueError):
-                row_node = 0
-            if row_node != node_id:
-                continue
-            kind = str(row.get("kind") or "")
-            if kind in ("vacuum", "heater", "sensor", "camera", "door", "hub"):
-                continue
-            if kind == "switch" and not row.get("has_on_off"):
-                continue
-            name = normalize_hue_label(str(row.get("name") or ""))
-            if _hue_skip_endpoint_label(name):
-                continue
-            device_id = str(row.get("id") or "")
-            if not looks_like_matter_device_id(device_id):
-                continue
-            if name not in found or row.get("available") is not False:
-                found[name] = device_id
-        return found
+        return hue_unique_light_name_map(current_live_devices(), node_id)
 
-    def from_attrs() -> dict[str, str]:
-        node = _matter_node_by_id(node_id)
+    def from_flatten() -> dict[str, str]:
+        node = _matter_node_by_id(node_id, allow_rpc=prefer_attributes)
         if not isinstance(node, dict):
             return {}
-        attributes = node.get("attributes") if isinstance(node.get("attributes"), dict) else {}
-        return hue_named_endpoints_from_attributes(node_id, attributes)
+        rows = flatten_nodes([node])
+        return hue_unique_light_name_map(rows, node_id)
 
     if prefer_attributes:
-        out = from_attrs()
+        out = from_flatten()
         if out:
             return out
         return from_live()
@@ -917,7 +964,7 @@ def hue_named_endpoints(node_id: int, *, prefer_attributes: bool = False) -> dic
     out = from_live()
     if len(out) >= 2:
         return out
-    for key, device_id in from_attrs().items():
+    for key, device_id in from_flatten().items():
         out.setdefault(key, device_id)
     return out
 
@@ -1003,6 +1050,8 @@ def rematch_home_to_live_hue_node(
             continue
         old_attrs = old_node.get("attributes") if isinstance(old_node.get("attributes"), dict) else {}
         for ep, name in hue_endpoint_labels_from_attributes(old_attrs).items():
+            if _hue_label_is_generic(name):
+                continue
             old_ep_name.setdefault(ep, name)
 
     matched: list[dict[str, str]] = []
@@ -1108,8 +1157,9 @@ def rematch_home_to_live_hue_node(
         matched.append({"from": device_id, "to": new_id, "name": label})
         already.add(device_id)
 
-    home_sample = sorted({labels[d] for d in candidates if labels.get(d)})[:8]
-    live_sample = sorted(live_by_name.keys())[:8]
+    home_sample = sorted({labels[d] for d in candidates if labels.get(d) and not _hue_label_is_generic(labels[d])})[:12]
+    live_sample = sorted(live_by_name.keys())[:12]
+    taken_live: set[str] = set()
 
     for device_id in sorted(candidates):
         try:
@@ -1128,11 +1178,15 @@ def rematch_home_to_live_hue_node(
             # Custom Home names often differ from Matter labels — use the old
             # Bridge endpoint label ("Spot 2" vs "Spot 2 Vestaboard").
             bridge_label = old_ep_name.get(ep) or ""
-            new_id = match_hue_live_id(bridge_label, live_by_name) if bridge_label else None
-            used = bridge_label or label
+            if bridge_label and not _hue_label_is_generic(bridge_label):
+                new_id = match_hue_live_id(bridge_label, live_by_name)
+                used = bridge_label
         if not new_id or new_id == device_id:
             continue
+        if new_id in taken_live:
+            continue  # never collapse two Home lights onto one Matter endpoint
         apply_remap(device_id, new_id, used or label)
+        taken_live.add(new_id)
 
     err = None
     if not (changed or matched):
@@ -1987,11 +2041,31 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
     # Blind node:ep remaps break when a second Bridge pairing uses different
     # endpoint numbers. Rematch Home rooms onto live endpoints by light name.
     dead_ids = [int(row["node_id"]) for row in dead]
+    # Refresh live rows from a real flatten before rematch so names/endpoints match CHIP.
+    live_node_obj = _matter_node_by_id(new_node, allow_rpc=True)
+    probe_note = ""
+    if isinstance(live_node_obj, dict):
+        flat = flatten_nodes([live_node_obj])
+        with _live_lock:
+            kept = [
+                row
+                for row in _live_devices
+                if not isinstance(row, dict) or int(row.get("node_id") or 0) != new_node
+            ]
+            _live_devices[:] = kept + [
+                row for row in flat if isinstance(row, dict) and int(row.get("node_id") or 0) == new_node
+            ]
+        print(
+            f"matter: flattened live Hue node {new_node} to {sum(1 for r in flat if int(r.get('node_id') or 0) == new_node)} rows",
+            flush=True,
+        )
     name_match = rematch_home_to_live_hue_node(new_node, also_from_nodes=dead_ids)
     name_changed = int(name_match.get("changed") or 0)
     matched = list(name_match.get("matched") or [])
     rematch_error = str(name_match.get("error") or "")
     live_names = int(name_match.get("live_names") or 0)
+    live_sample = list(name_match.get("live_sample") or [])
+    home_sample = list(name_match.get("home_sample") or [])
     changed += name_changed
     if name_changed:
         print(
@@ -1999,6 +2073,31 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
             f"({len(matched)} lights)",
             flush=True,
         )
+    # Prove control works on one rematched light (short try).
+    if matched:
+        try:
+            test_to = str(matched[0].get("to") or "")
+            test_node, test_ep = parse_id(test_to)
+            probe = matter_rpc(
+                "device_command",
+                {
+                    "node_id": test_node,
+                    "endpoint_id": test_ep,
+                    "cluster_id": ON_OFF,
+                    "command_name": "On",
+                    "payload": {},
+                },
+                timeout=5.0,
+                retries=1,
+                listen=False,
+                channel=CMD_CHANNEL,
+            )
+            if probe.get("ok"):
+                probe_note = f" Probe On {test_to} ok."
+            else:
+                probe_note = f" Probe On {test_to} failed: {probe.get('error') or 'unknown'}."
+        except Exception as exc:  # noqa: BLE001
+            probe_note = f" Probe skipped: {exc}."
     if not dead and not name_changed:
         detail = rematch_error or "No room ids needed rematching by name."
         return {
@@ -2081,6 +2180,12 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
         parts.append(f"Name rematch skipped: {rematch_error} (live_names={live_names}).")
     if not parts:
         parts.append(f"Nothing to remap onto live Hue Bridge node {new_node}.")
+    if live_sample:
+        parts.append(f"Live Matter labels: {', '.join(live_sample[:8])}.")
+    if home_sample and not matched:
+        parts.append(f"Home labels: {', '.join(home_sample[:8])}.")
+    if probe_note:
+        parts.append(probe_note.strip())
     parts.append("Try a light now. If it still times out, Restart panel once (do not pair again).")
     msg = " ".join(parts)
     dead_id_set = set(dead_ids)

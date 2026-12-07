@@ -48,11 +48,15 @@ def _attrs_for_lights(lights: dict[int, str], *, bridged: bool = False) -> dict[
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 156, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 157, agent.AGENT_VERSION
     assert agent.looks_like_matter_device_id("13:10") is True
     assert agent.looks_like_matter_id("13:10") is False
     assert agent.match_hue_live_id("Spot 2 Vestaboard", {"spot 2": "13:111"}) == "13:111"
     assert agent.match_hue_live_id("Downlight", {"downlight": "13:5"}) == "13:5"
+    assert agent._hue_label_is_generic("light") is True
+    assert agent._hue_label_is_generic("utility") is True
+    assert agent._hue_label_is_generic("spot 1") is False
+    assert agent.match_hue_live_id("Hall Light", {"light": "13:1"}) is None
 
     # Bridged Node parent names must drive rematch (not BSB leftover child labels).
     bridged = _attrs_for_lights({10: "Spot 1", 11: "Landing"}, bridged=True)

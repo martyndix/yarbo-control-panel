@@ -33,7 +33,7 @@ def _node(node_id: int, *, available: bool, vendor: str, product: str, is_bridge
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 156, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 157, agent.AGENT_VERSION
     with tempfile.TemporaryDirectory() as tmp:
         _run_adopt(Path(tmp))
 
@@ -75,6 +75,8 @@ def _run_adopt(root: Path) -> None:
             return {"ok": False, "error": "busy"}
         if command == "get_node" and (args or {}).get("node_id") == 13:
             return {"ok": True, "result": live13}
+        if command == "device_command":
+            return {"ok": True, "result": None}
         return {"ok": False, "error": f"unexpected {command}"}
 
     agent.matter_rpc = fake_rpc  # type: ignore[method-assign]
@@ -121,13 +123,14 @@ def _run_adopt(root: Path) -> None:
     assert row.get("ok") is True, row
     assert row.get("live_node") == 13, row
     assert remaps == [(12, 13)], remaps
-    assert elapsed < 2.0, elapsed  # must not block on background Hue subscribe
-    assert any(r.get("id") == "13:10" and r.get("available") is True for r in agent._live_devices), agent._live_devices
+    assert elapsed < 5.0, elapsed  # flatten+probe must stay under adopt budget
+    assert any(r.get("id") == "13:96" and r.get("has_on_off") for r in agent._live_devices), agent._live_devices
     assert "12" in str(row.get("message") or "") and "13" in str(row.get("message") or ""), row
     assert "try a light" in str(row.get("message") or "").lower(), row
     assert ("12:10", "13:96") in endpoint_remaps or ("13:10", "13:96") in endpoint_remaps, endpoint_remaps
     assert int(row.get("live_names") or 0) >= 1, row
     assert "Rematched" in str(row.get("message") or ""), row
+    assert "Probe On" in str(row.get("message") or ""), row
     subscribe_started.wait(1.0)
     assert subscribe_started.is_set()
     assert subscribe_started.is_set()  # subscribe watch only — no CMD interview

@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.169] - 2026-12-07
+
+### Fixed
+- Home: Hue rematch no longer maps lights onto generic Matter labels (`light` / `utility`) or collapses several Home lights onto one endpoint. It flattens the live Bridge like Look for devices, keeps unique real bulb names, and probes one rematched light. Matter agent **v157**.
+
 ## [5.0.168] - 2026-12-07
 
 ### Fixed
