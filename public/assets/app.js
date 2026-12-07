@@ -21006,6 +21006,7 @@ document.getElementById('settings-hue-diag')?.addEventListener('click', async (e
     const btn = event.currentTarget;
     const status = document.getElementById('settings-hue-diag-status');
     const log = document.getElementById('settings-hue-diag-log');
+    const adoptBtn = document.getElementById('settings-hue-adopt');
     if (btn) btn.disabled = true;
     if (status) status.textContent = 'Running Hue Matter diag…';
     if (log) {
@@ -21025,6 +21026,14 @@ document.getElementById('settings-hue-diag')?.addEventListener('click', async (e
                 ? String(data.hint)
                 : `Diag ok (agent v${Number(data.version || 0) || '?'})`;
         }
+        if (adoptBtn) {
+            adoptBtn.disabled = false;
+            if (data.can_adopt) {
+                adoptBtn.classList.add('btn-update-ready');
+            } else {
+                adoptBtn.classList.remove('btn-update-ready');
+            }
+        }
     } catch (err) {
         const message = err?.message || 'Hue Matter diag failed';
         if (status) status.textContent = message;
@@ -21032,6 +21041,34 @@ document.getElementById('settings-hue-diag')?.addEventListener('click', async (e
             log.textContent = message;
             log.classList.remove('hidden');
         }
+        showToast(message, 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+});
+document.getElementById('settings-hue-adopt')?.addEventListener('click', async (event) => {
+    const btn = event.currentTarget;
+    const status = document.getElementById('settings-hue-diag-status');
+    const log = document.getElementById('settings-hue-diag-log');
+    if (btn) btn.disabled = true;
+    if (status) status.textContent = 'Remapping Home onto the live Hue Bridge…';
+    try {
+        const data = await homeApi({ action: 'adopt_hue_bridge' }, 35000);
+        if (!data?.ok) throw new Error(data?.error || 'Could not adopt live Hue Bridge');
+        const message = String(data.message || 'Adopted live Hue Bridge');
+        if (status) status.textContent = message;
+        if (log) {
+            const extra = Array.isArray(data.adopted) && data.adopted.length
+                ? `\nadopted: ${data.adopted.map((row) => `${row.from}→${row.to} (${row.changed})`).join(', ')}`
+                : '';
+            log.textContent = `${message}${extra}`;
+            log.classList.remove('hidden');
+        }
+        showToast(message, 'success');
+        await loadHomeDashboard({ force: true, replace: true });
+    } catch (err) {
+        const message = err?.message || 'Could not adopt live Hue Bridge';
+        if (status) status.textContent = message;
         showToast(message, 'error');
     } finally {
         if (btn) btn.disabled = false;

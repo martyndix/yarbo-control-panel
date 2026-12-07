@@ -4733,6 +4733,53 @@ final class YarboHome
             'host' => is_array($result['host'] ?? null) ? $result['host'] : [],
             'hue_bridge' => is_array($result['hue_bridge'] ?? null) ? $result['hue_bridge'] : null,
             'hue_nodes' => is_array($result['hue_nodes'] ?? null) ? $result['hue_nodes'] : [],
+            'bridges' => is_array($result['bridges'] ?? null) ? $result['bridges'] : [],
+            'can_adopt' => (bool) ($result['can_adopt'] ?? false),
+        ];
+    }
+
+    /**
+     * Remap Home from an unavailable Hue Bridge Matter node onto the live Bridge.
+     *
+     * @return array<string, mixed>
+     */
+    public function adoptHueBridge(): array
+    {
+        $agent = YarboMatterAgentClient::fromEnv();
+        $result = $agent->request(['op' => 'adopt_hue_bridge'], 30.0);
+        if (!($result['ok'] ?? false) && YarboMatterAgentClient::isUnknownCommandError($result)) {
+            return [
+                'ok' => false,
+                'error' => 'Update the panel so Use live Hue Bridge is available.',
+            ];
+        }
+        if (!($result['ok'] ?? false)) {
+            return [
+                'ok' => false,
+                'error' => (string) ($result['error'] ?? 'Could not adopt live Hue Bridge'),
+            ];
+        }
+
+        // persist_remapped_node already rewrote home.json / cache. Refresh the
+        // dashboard device list from the agent snapshot when present.
+        $devices = is_array($result['devices'] ?? null) ? $result['devices'] : [];
+        if ($devices !== []) {
+            $this->finishScanResult([
+                'ok' => true,
+                'devices' => $devices,
+                'interviewed' => [],
+                'message' => (string) ($result['message'] ?? ''),
+            ]);
+        }
+
+        return [
+            'ok' => true,
+            'message' => (string) ($result['message'] ?? 'Adopted live Hue Bridge'),
+            'adopted' => is_array($result['adopted'] ?? null) ? $result['adopted'] : [],
+            'live_node' => (int) ($result['live_node'] ?? 0),
+            'changed' => (int) ($result['changed'] ?? 0),
+            'version' => (int) ($result['version'] ?? 0),
+            'bridges' => is_array($result['bridges'] ?? null) ? $result['bridges'] : [],
         ];
     }
 

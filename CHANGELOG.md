@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.154] - 2026-12-07
+
+### Fixed
+
+- Hue diag showed **two** Hue Bridge Matter nodes (e.g. 12 unavailable, 13 available) after the Bridge was paired twice — rooms stayed on the dead node. Settings → Updates now has **Use live Hue Bridge** to remap Home onto the live Bridge node. Diag calls this out explicitly. Do not pair the Bridge again. Matter agent **v143**.
+
 ## [5.0.153] - 2026-12-07
 
 ### Added

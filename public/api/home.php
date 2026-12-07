@@ -81,6 +81,7 @@ try {
         'scan' => $home->scanDevices(),
         'recover_runtime' => $home->recoverRuntime(),
         'hue_diag' => $home->hueDiag(),
+        'adopt_hue_bridge' => $home->adoptHueBridge(),
         'tv_discover' => (new \Yarbo\YarboHisense($projectRoot))->discover(),
         'tv_add' => (new \Yarbo\YarboHisense($projectRoot))->add((string) ($input['host'] ?? $input['ip'] ?? '')),
         'tv_pin' => (new \Yarbo\YarboHisense($projectRoot))->submitPin(

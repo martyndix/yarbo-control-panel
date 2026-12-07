@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 142
+AGENT_VERSION = 143
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -1285,6 +1285,11 @@ def replacement_node_id(
     """If the saved node is gone and exactly one other Matter node is live, use that."""
     if wanted <= 0:
         return None
+    # Prefer Hue Bridge remap even when the dead Bridge is still "present"
+    # (available=false) — pairing twice leaves both nodes in the fabric.
+    hue_live = hue_bridge_replacement(wanted)
+    if hue_live:
+        return hue_live
     if present is None or available is None:
         present, available = live_present_and_available()
     if wanted in available:
@@ -1295,6 +1300,128 @@ def replacement_node_id(
     if len(others) == 1:
         return others[0]
     return None
+
+
+def _node_looks_hue_bridge_row(node: dict[str, Any]) -> bool:
+    if bool(node.get("is_bridge") or node.get("isBridge") or False):
+        attributes = node.get("attributes") if isinstance(node.get("attributes"), dict) else {}
+        vendor = attr_str(attributes, 0, BASIC_INFO, ATTR_VENDOR_NAME).lower()
+        product = attr_str(attributes, 0, BASIC_INFO, ATTR_PRODUCT_NAME).lower()
+        blob = f"{vendor} {product}"
+        if "hue" in blob or "signify" in blob or "philips" in blob or "bsb00" in blob:
+            return True
+        # Generic Matter Bridge without vendor still counts if live devices say Hue.
+    try:
+        node_id = int(node.get("node_id") or node.get("nodeId") or 0)
+    except (TypeError, ValueError):
+        node_id = 0
+    return node_id > 0 and node_id_looks_hue(node_id)
+
+
+def list_hue_bridge_nodes() -> list[dict[str, Any]]:
+    """Hue Bridge Matter nodes from get_nodes (available flag + product)."""
+    rpc = matter_rpc("get_nodes", timeout=12.0, channel=CMD_CHANNEL, listen=False, retries=1)
+    nodes = nodes_from_result(rpc.get("result")) if rpc.get("ok") else []
+    out: list[dict[str, Any]] = []
+    for node in nodes:
+        if not isinstance(node, dict) or not _node_looks_hue_bridge_row(node):
+            continue
+        try:
+            node_id = int(node.get("node_id") or node.get("nodeId") or 0)
+        except (TypeError, ValueError):
+            node_id = 0
+        if node_id <= 0:
+            continue
+        attributes = node.get("attributes") if isinstance(node.get("attributes"), dict) else {}
+        out.append(
+            {
+                "node_id": node_id,
+                "available": bool(node.get("available", True)),
+                "vendor": attr_str(attributes, 0, BASIC_INFO, ATTR_VENDOR_NAME),
+                "product": attr_str(attributes, 0, BASIC_INFO, ATTR_PRODUCT_NAME),
+            }
+        )
+    out.sort(key=lambda row: int(row.get("node_id") or 0))
+    return out
+
+
+def hue_bridge_replacement(wanted: int) -> int | None:
+    """If wanted is an unavailable Hue Bridge and exactly one Hue Bridge is live, use it."""
+    if wanted <= 0:
+        return None
+    bridges = list_hue_bridge_nodes()
+    if not bridges:
+        return None
+    live = [int(row["node_id"]) for row in bridges if row.get("available")]
+    dead = [int(row["node_id"]) for row in bridges if not row.get("available")]
+    if len(live) != 1:
+        return None
+    new_id = live[0]
+    if wanted == new_id:
+        return None
+    if wanted in dead:
+        return new_id
+    return None
+
+
+def adopt_live_hue_bridge() -> dict[str, Any]:
+    """Remap Home + automations from unavailable Hue Bridge node(s) onto the live one."""
+    bridges = list_hue_bridge_nodes()
+    live = [row for row in bridges if row.get("available")]
+    dead = [row for row in bridges if not row.get("available")]
+    if len(live) != 1:
+        return {
+            "ok": False,
+            "error": (
+                f"Need exactly one live Hue Bridge to adopt (live={len(live)}, dead={len(dead)}). "
+                "Do not pair the Bridge again."
+            ),
+            "bridges": bridges,
+            "version": AGENT_VERSION,
+        }
+    new_node = int(live[0]["node_id"])
+    if not dead:
+        return {
+            "ok": True,
+            "adopted": [],
+            "live_node": new_node,
+            "changed": 0,
+            "message": f"Hue Bridge node {new_node} is already the only live Bridge.",
+            "bridges": bridges,
+            "version": AGENT_VERSION,
+        }
+    adopted: list[dict[str, Any]] = []
+    changed = 0
+    for row in dead:
+        old_node = int(row["node_id"])
+        if old_node == new_node:
+            continue
+        n = persist_remapped_node(old_node, new_node)
+        changed += n
+        adopted.append({"from": old_node, "to": new_node, "changed": n})
+        print(f"matter: adopted Hue Bridge node {old_node} -> {new_node} ({n} ids)", flush=True)
+    # Refresh live rows so Unavailable clears for remapped ids.
+    try:
+        refresh_live_from_nodes()
+    except Exception as exc:  # noqa: BLE001
+        print(f"matter: refresh after Hue adopt failed: {exc}", flush=True)
+    msg = (
+        f"Moved Home from Hue Bridge node(s) "
+        f"{', '.join(str(item['from']) for item in adopted)} onto live node {new_node}."
+        if adopted
+        else f"Nothing to remap onto live Hue Bridge node {new_node}."
+    )
+    return {
+        "ok": True,
+        "adopted": adopted,
+        "live_node": new_node,
+        "changed": changed,
+        "message": msg,
+        "bridges": list_hue_bridge_nodes(),
+        "hue_bridge": hue_bridge_summary(),
+        "devices": current_live_devices(),
+        "version": AGENT_VERSION,
+    }
 
 
 def recover_unavailable_node(
@@ -5068,8 +5195,36 @@ def hue_matter_diag() -> dict[str, Any]:
         + (" hit=" + ";".join(mdns_overlap[:4]) if mdns_overlap else " hit=none")
     )
 
+    bridges = []
+    try:
+        bridges = list_hue_bridge_nodes()
+    except Exception as exc:  # noqa: BLE001
+        lines.append(f"hue_bridges list failed: {exc}")
+    live_bridges = [row for row in bridges if row.get("available")]
+    dead_bridges = [row for row in bridges if not row.get("available")]
+    if bridges:
+        lines.append(
+            "hue_bridges "
+            + "; ".join(
+                f"node {row.get('node_id')} available={row.get('available')} "
+                f"{row.get('product') or '?'}"
+                for row in bridges
+            )
+        )
+    if len(live_bridges) >= 1 and len(dead_bridges) >= 1:
+        lines.append(
+            "DUAL HUE BRIDGE: Home is likely still pointing at the unavailable node. "
+            "Tap Use live Hue Bridge on this page (do not pair again)."
+        )
+
     hint = ""
-    if hue.get("present") and not hue.get("available"):
+    if len(live_bridges) == 1 and dead_bridges:
+        hint = (
+            f"Two Hue Bridge Matter nodes: live={live_bridges[0].get('node_id')} "
+            f"dead={','.join(str(r.get('node_id')) for r in dead_bridges)}. "
+            "Tap Use live Hue Bridge to remap rooms onto the live node. Do not pair again."
+        )
+    elif hue.get("present") and not hue.get("available"):
         if not port_up:
             hint = "Matter port is down — Restart panel, then Run Hue Matter diag again."
         elif not disc.get("matterc_seen") and not (disc.get("thread_route") or "").strip():
@@ -5105,6 +5260,8 @@ def hue_matter_diag() -> dict[str, Any]:
         "hue_bridge": hue,
         "discovery": disc,
         "hue_nodes": hue_nodes,
+        "bridges": bridges,
+        "can_adopt": bool(len(live_bridges) == 1 and dead_bridges),
         "hint": hint,
         "version": AGENT_VERSION,
     }
@@ -12618,6 +12775,8 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
         return {"ok": True, "diag": discovery_diag(), "summary": format_discovery_diag()}
     if op == "hue_diag":
         return hue_matter_diag()
+    if op == "adopt_hue_bridge":
+        return adopt_live_hue_bridge()
     if op == "commission_start":
         return start_commission_job(str(body.get("code") or ""))
     if op == "commission_status":
