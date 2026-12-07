@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.158] - 2026-12-07
+
+### Fixed
+
+- Hue taps still toasted **Matter command timed out** after **5.0.157**: the agent could wait ~24s for the Bridge lock plus two 10s CHIP tries (~44s), longer than PHP’s 40s cut-off, so the panel gave up while the write was still running. Queue/RPC budgets fit under that window, the browser waits a bit longer, and On/Off quietly retries once on timeout/busy. Matter agent **v146**.
+
 ## [5.0.157] - 2026-12-07
 
 ### Fixed

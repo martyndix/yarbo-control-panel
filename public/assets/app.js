@@ -6209,7 +6209,8 @@ const homeHeaterPending = new Map();
 const homeHeaterBusy = new Set();
 const HOME_HEATER_TIMEOUT_MS = 90000;
 // Hue Bridge may queue behind another endpoint write, then retry once.
-const HOME_COMMAND_TIMEOUT_MS = 45000;
+// Keep above PHP Home command timeout (42s) so the browser is not first to abort.
+const HOME_COMMAND_TIMEOUT_MS = 50000;
 const HOME_HEATER_DEBOUNCE_MS = 450;
 
 function abortPanelGets() {
@@ -8207,6 +8208,9 @@ function homeCommandErrorMessage(err, fallback, heater = false) {
             ? 'Heater is still changing — try again in a moment'
             : 'That command timed out. Try again.';
     }
+    if (/matter command timed out/i.test(msg)) {
+        return 'Hue is busy — try that light again';
+    }
     return err?.message || fallback;
 }
 
@@ -8472,21 +8476,28 @@ async function sendHomeDeviceToggle(id, button, forceOn) {
         setHomeDeviceOn(id, nextOn);
     }
     if (button) button.disabled = true;
+    const payload = {
+        action: 'command',
+        id,
+        command: nextOn ? 'on' : 'off',
+        kind: device?.kind || '',
+        ...(heater && nextOn
+            ? {
+                mode: 'heat',
+                ...(device?.heating_setpoint != null
+                    ? { celsius: Number(device.heating_setpoint) }
+                    : {}),
+            }
+            : {}),
+    };
+    const waitMs = heater ? HOME_HEATER_TIMEOUT_MS : HOME_COMMAND_TIMEOUT_MS;
     try {
-        const data = await homeApi({
-            action: 'command',
-            id,
-            command: nextOn ? 'on' : 'off',
-            kind: device?.kind || '',
-            ...(heater && nextOn
-                ? {
-                    mode: 'heat',
-                    ...(device?.heating_setpoint != null
-                        ? { celsius: Number(device.heating_setpoint) }
-                        : {}),
-                }
-                : {}),
-        }, heater ? HOME_HEATER_TIMEOUT_MS : HOME_COMMAND_TIMEOUT_MS);
+        let data = await homeApi(payload, waitMs);
+        // One quiet retry when Hue Bridge was mid-write — avoids a raw Matter timeout toast.
+        if (!data.ok && !heater && /matter (command timed out|server is busy)/i.test(String(data.error || ''))) {
+            await new Promise((r) => setTimeout(r, 600));
+            data = await homeApi(payload, waitMs);
+        }
         if (!data.ok) throw new Error(data.error || 'Failed');
         if (device) device.motor_pending_off = Boolean(data.motor_pending_off);
         if (typeof data.on === 'boolean') setHomeDeviceOn(id, data.on);

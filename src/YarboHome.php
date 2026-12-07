@@ -1557,9 +1557,10 @@ final class YarboHome
                 $this->cancelMotorPendingOff($id);
             }
         }
-        // Long enough to queue behind another Hue Bridge write, then retry once.
-        // Keep below the browser abort window.
-        $timeout = 40.0;
+        // Must exceed agent node-wait + slot-wait + device_command retries
+        // (see NODE_COMMAND_WAIT_S / DEVICE_COMMAND_* in matter_agent.py).
+        // Too short → toast "Matter command timed out" while the agent still works.
+        $timeout = 42.0;
         // Vacuum Start needs the current agent binary after Settings update.
         if ($kind === self::KIND_VACUUM) {
             $probe = $agent->ping();

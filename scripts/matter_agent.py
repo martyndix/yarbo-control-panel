@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 145
+AGENT_VERSION = 146
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -316,13 +316,15 @@ _occupancy_idle: set[str] = set()
 # Parallel light taps / room commands share these. Keep a few free so one stuck
 # recover cannot toast "Matter server is busy" for every other control.
 COMMAND_SLOTS = 4
-COMMAND_SLOT_WAIT_S = 16.0
+COMMAND_SLOT_WAIT_S = 8.0
 # Hue Bridge is one CHIP node with many endpoints — pile-on On/Off all hit the
 # same session and used to toast "Matter server timed out" under subscribe load.
-# Wait on the per-node lock first (and longer) so taps queue instead of busy.
-NODE_COMMAND_WAIT_S = 24.0
-DEVICE_COMMAND_TIMEOUT_S = 10.0
+# Wait on the per-node lock first so taps queue instead of busy. Keep
+# node-wait + RPC attempts under the PHP Home command timeout (~40s).
+NODE_COMMAND_WAIT_S = 15.0
+DEVICE_COMMAND_TIMEOUT_S = 8.0
 DEVICE_COMMAND_ATTEMPTS = 2
+# Worst case: 15s queue + 8s slot + 16s RPC ≈ 39s (PHP allows 40s).
 _command_slots = threading.BoundedSemaphore(COMMAND_SLOTS)
 _node_command_locks: dict[int, threading.Lock] = {}
 _node_command_locks_guard = threading.Lock()
