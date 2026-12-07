@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.190] - 2026-12-07
+
+### Fixed
+- Home: after **5.0.189**, Hue taps answered under budget but still failed with **Matter server is busy (13:150 On)** and **Matter server timed out (13:49 On)** — prefer-alt / Level stacks on the request path contended CMD slots and wandered endpoints, while a weak POLL session poke never restored Bridged children when the Bridge looked healthy. Hue On/Off is back to one CHIP try (Dec 1 shape); repeated child timeouts escalate to full Hue ready (interview/rematch, Matter restart when the session is empty). Matter agent **v178**.
+
 ## [5.0.189] - 2026-12-07
 
 ### Fixed

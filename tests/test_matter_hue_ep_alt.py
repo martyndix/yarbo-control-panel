@@ -17,7 +17,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 177, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 178, agent.AGENT_VERSION
 
     # Plugs must never get a light alt rewrite (GRILLPLATS / Fly Killer).
     agent._live_devices = [
@@ -100,9 +100,8 @@ def main() -> None:
     assert calls["n"] == 1, calls
     fresh.storage_json_files = real_files  # type: ignore
 
-    assert "Hue On/Off prefer alt endpoint" in src
-    assert "Hue On/Off retry alt" in src
-    assert "Hue LevelWithOnOff retry" in src
+    assert "def lighting_alt_endpoint" in src
+    assert "recover_after_hue_tap_timeout" in src
     print("ok: Hue alt endpoint + session poke + disk cache")
 
 

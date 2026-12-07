@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 177
+AGENT_VERSION = 178
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -259,6 +259,13 @@ _unavailable_recover_lock = threading.Lock()
 _unavailable_recovering = False
 _hue_bridge_ready_lock = threading.Lock()
 _hue_bridge_ready_running = False
+# Bridged-child CHIP timeouts while Bridge looks healthy (listening/available).
+# First failure → short POLL poke; repeat within the window → full Hue ready
+# (interview + rematch, and Matter restart when the session is still empty).
+_hue_child_timeout_lock = threading.Lock()
+_hue_child_timeout_events: list[float] = []
+HUE_CHILD_TIMEOUT_WINDOW_S = 90.0
+HUE_CHILD_TIMEOUT_ESCALATE_N = 2
 # Background reads share the Matter server with light commands. Keep each one
 # short, and leave a node alone after it fails to answer so the next tap is
 # not queued behind another full-bridge colour read.
@@ -10934,6 +10941,16 @@ def lighting_alt_endpoint(node_id: int, endpoint: int, device_id: str) -> int | 
     return None
 
 
+def note_hue_child_chip_timeout() -> int:
+    """Record a Hue Bridged-child CHIP timeout; return count in the escalate window."""
+    now = time.time()
+    with _hue_child_timeout_lock:
+        keep = [t for t in _hue_child_timeout_events if now - t < HUE_CHILD_TIMEOUT_WINDOW_S]
+        keep.append(now)
+        _hue_child_timeout_events[:] = keep
+        return len(keep)
+
+
 def start_background_hue_session_poke(node_id: int, *, reason: str = "hue-cmd-timeout") -> None:
     """Short POLL interview after CHIP On/Off times out despite listening=True.
 
@@ -10961,6 +10978,49 @@ def start_background_hue_session_poke(node_id: int, *, reason: str = "hue-cmd-ti
             print(f"matter: Hue session poke failed: {exc}", flush=True)
 
     threading.Thread(target=worker, daemon=True, name="hue-session-poke").start()
+
+
+def recover_after_hue_tap_timeout(
+    node_id: int,
+    *,
+    reason: str = "hue-tap-timeout",
+) -> None:
+    """Off-CMD recovery after a Hue Bridged-child CHIP timeout.
+
+    Runtime (v177): listening/available looked fine but 13:150 busy and 13:49
+    timed out — weak POLL poke alone never restored children. Match the Dec 1
+    shape on the tap (one CHIP try), then escalate: first failure pokes the
+    session; a second failure in ~90s runs full Hue ready (can restart Matter).
+    """
+    live = hue_bridge_replacement_fast(node_id) or node_id
+    if live <= 0:
+        return
+    count = note_hue_child_chip_timeout()
+    hue = hue_bridge_summary()
+    need_ready = (
+        count >= HUE_CHILD_TIMEOUT_ESCALATE_N
+        or not _listening
+        or not hue.get("present")
+        or not hue.get("available")
+    )
+    if need_ready:
+        if hue_bridge_ready_in_flight():
+            print(
+                f"matter: Hue ready already running after {reason} (timeouts={count})",
+                flush=True,
+            )
+            return
+        print(
+            f"matter: Hue escalate to ready after {reason} (timeouts={count})",
+            flush=True,
+        )
+        start_background_hue_bridge_ready(
+            live,
+            also_from_nodes=[node_id] if node_id != live else [],
+            reason=f"{reason}-escalate" if count >= HUE_CHILD_TIMEOUT_ESCALATE_N else reason,
+        )
+        return
+    start_background_hue_session_poke(live, reason=reason)
 
 
 LEVEL_ONOFF_PAYLOAD = {
@@ -14662,17 +14722,14 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                 # Never read_hue_child_controls here — that used a 15s CHIP read and
                 # every unready Hue tap toasted PHP "Matter command timed out".
                 cmd_name = name if action != "toggle" else ("On" if on else "Off")
-                # Dual Bridge remaps kept old endpoint numbers. With listening up,
-                # rematch this one id onto the live Bridge name before CHIP try
-                # (memory only — no second get_node that would blow the PHP budget).
+                # Match the Dec 1 / v131 tap shape: one CHIP On/Off. Rematch and
+                # alt/Level stacks on the request path caused busy (13:150) and
+                # wandered endpoints (13:49) while still missing PHP's budget when
+                # nested. Recovery runs off CMD after the single try.
                 hue_tap = bool(
                     is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id)
                 )
-                # One wall clock for primary + alt + level. Fresh 9s per nested
-                # device_command used to stack past PHP's 12s → empty body toast.
                 hue_cmd_deadline = (time.time() + 9.0) if hue_tap else None
-                tap_kind = live_kind(device_id, kind_hint)
-                hue_light = hue_tap and tap_kind == "light"
                 if hue_tap:
                     remapped = rematch_one_hue_device(device_id, allow_rpc=False)
                     if remapped and remapped != device_id:
@@ -14681,19 +14738,6 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                             node_id, endpoint = parse_id(device_id)
                         except ValueError:
                             pass
-                        tap_kind = live_kind(device_id, kind_hint)
-                        hue_light = hue_tap and tap_kind == "light"
-                    # Lights only — never rewrite a Hue plug (Fly Killer / GRILLPLATS)
-                    # onto a light PartsList child.
-                    if hue_light:
-                        alt = lighting_alt_endpoint(node_id, endpoint, device_id)
-                        if alt is not None and alt != endpoint and hue_bridged_endpoint_ok(alt):
-                            print(
-                                f"matter: Hue On/Off prefer alt endpoint {node_id}:{endpoint} -> {node_id}:{alt}",
-                                flush=True,
-                            )
-                            device_id = remap_device_endpoint(device_id, alt)
-                            endpoint = alt
                     # Refuse CHIP on Hue root/proxy endpoints (13:2) — rematch first.
                     if not hue_bridged_endpoint_ok(endpoint):
                         remapped = rematch_one_hue_device(device_id, allow_rpc=False)
@@ -14704,7 +14748,7 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                             except ValueError:
                                 pass
                         if not hue_bridged_endpoint_ok(endpoint):
-                            start_background_hue_session_poke(
+                            recover_after_hue_tap_timeout(
                                 hue_bridge_replacement_fast(node_id) or node_id,
                                 reason="hue-bad-endpoint",
                             )
@@ -14715,7 +14759,6 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                                     f"— waiting for rematch [matter v{AGENT_VERSION}]"
                                 ),
                             }
-                # Primary try — shares hue_cmd_deadline with any alt/level retry.
                 rpc = device_command(
                     node_id,
                     endpoint,
@@ -14729,104 +14772,7 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                     and matter_command_timed_out(rpc)
                     and hue_tap
                 ):
-                    # Rematch + one short alt/CHIP retry while budget remains.
-                    # Runtime: 13:149 then 13:150 both timed out — session poke next.
-                    failed_ep = endpoint
-                    remapped = rematch_one_hue_device(device_id, allow_rpc=False)
-                    if remapped and remapped != device_id:
-                        device_id = remapped
-                        try:
-                            node_id, endpoint = parse_id(device_id)
-                        except ValueError:
-                            pass
-                        tap_kind = live_kind(device_id, kind_hint)
-                        hue_light = hue_tap and tap_kind == "light"
-                    level = 254 if (on is True or cmd_name == "On") else 0
-                    remain = (
-                        (hue_cmd_deadline - time.time()) if hue_cmd_deadline else 0.0
-                    )
-                    if hue_light and remain >= 1.0:
-                        alt = lighting_alt_endpoint(node_id, endpoint, device_id)
-                        retry_ep = alt if (alt is not None and alt != failed_ep) else endpoint
-                        if retry_ep != failed_ep:
-                            print(
-                                f"matter: Hue On/Off retry alt {node_id}:{failed_ep} -> {node_id}:{retry_ep}",
-                                flush=True,
-                            )
-                            retry = device_command(
-                                node_id,
-                                retry_ep,
-                                ON_OFF,
-                                cmd_name,
-                                {},
-                                timeout=min(3.0, remain),
-                                deadline=hue_cmd_deadline,
-                            )
-                            if retry.get("ok"):
-                                rpc = retry
-                                device_id = remap_device_endpoint(device_id, retry_ep)
-                                endpoint = retry_ep
-                            else:
-                                remain = (
-                                    (hue_cmd_deadline - time.time())
-                                    if hue_cmd_deadline
-                                    else 0.0
-                                )
-                                if remain >= 0.8:
-                                    level_rpc = device_command(
-                                        node_id,
-                                        retry_ep,
-                                        LEVEL_CONTROL,
-                                        "MoveToLevelWithOnOff",
-                                        {"level": level, **LEVEL_ONOFF_PAYLOAD},
-                                        timeout=min(2.5, remain),
-                                        deadline=hue_cmd_deadline,
-                                    )
-                                    if level_rpc.get("ok"):
-                                        rpc = level_rpc
-                                        device_id = remap_device_endpoint(
-                                            device_id, retry_ep
-                                        )
-                                        endpoint = retry_ep
-                                    else:
-                                        rpc = retry
-                                else:
-                                    rpc = retry
-                        else:
-                            print(
-                                f"matter: Hue LevelWithOnOff retry {node_id}:{failed_ep} after On/Off timeout",
-                                flush=True,
-                            )
-                            level_rpc = device_command(
-                                node_id,
-                                failed_ep,
-                                LEVEL_CONTROL,
-                                "MoveToLevelWithOnOff",
-                                {"level": level, **LEVEL_ONOFF_PAYLOAD},
-                                timeout=min(2.5, remain),
-                                deadline=hue_cmd_deadline,
-                            )
-                            if level_rpc.get("ok"):
-                                rpc = level_rpc
-                    if not rpc.get("ok"):
-                        live = hue_bridge_replacement_fast(node_id) or node_id
-                        hue = hue_bridge_summary()
-                        if (
-                            not _listening
-                            or not hue.get("present")
-                            or not hue.get("available")
-                        ) and not hue_bridge_ready_in_flight():
-                            start_background_hue_bridge_ready(
-                                live,
-                                also_from_nodes=[node_id] if node_id != live else [],
-                                reason="hue-tap-timeout",
-                            )
-                        else:
-                            # Listening/available but CHIP still times out on children
-                            # (13:149 and 13:150) — poke session on POLL, do not wedge CMD.
-                            start_background_hue_session_poke(
-                                live, reason="hue-tap-timeout"
-                            )
+                    recover_after_hue_tap_timeout(node_id, reason="hue-tap-timeout")
                 if not rpc.get("ok") and is_unsupported_cluster(rpc):
                     rpc, device_id = retry_lighting_command(
                         node_id,
