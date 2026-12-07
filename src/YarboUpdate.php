@@ -9,7 +9,7 @@ final class YarboUpdate
     private const LOCK_STALE_SECONDS = 900;
 
     /** @var list<string> */
-    private const ACTIVE_PROGRESS_STATES = ['running', 'pulling', 'composer', 'restarting'];
+    private const ACTIVE_PROGRESS_STATES = ['running', 'pulling', 'composer', 'restarting', 'rebooting'];
 
     public const SERVICE_UNIT = '/etc/systemd/system/yarbo-panel.service';
 
@@ -193,6 +193,104 @@ BASH;
             'ok' => true,
             'started' => true,
             'message' => 'Panel restart started. The page will reload when it is back.',
+        ];
+    }
+
+    /**
+     * Reboot the whole Raspberry Pi (not just yarbo-panel).
+     *
+     * Uses the existing passwordless yarbo-matter-setup root helper so a
+     * Settings Update is enough — no second sudoers install required.
+     *
+     * @return array<string, mixed>
+     */
+    public function rebootPiAsync(): array
+    {
+        $this->clearOrphanedUpdateState();
+
+        if ($this->isUpdateRunning()) {
+            return [
+                'ok' => false,
+                'error' => 'An update is already running — wait for it to finish',
+                'progress' => $this->readProgress(),
+            ];
+        }
+
+        if (!$this->ensureDataDir()) {
+            return ['ok' => false, 'error' => 'Could not create data directory'];
+        }
+
+        $wrapper = '/usr/local/sbin/yarbo-matter-setup';
+        $script = $this->projectRoot . '/scripts/lib/matter_server.sh';
+        if (!is_file($script) && !is_file($wrapper)) {
+            return [
+                'ok' => false,
+                'error' => 'Pi reboot helper missing — run sudo ./scripts/install.sh once',
+            ];
+        }
+
+        $this->writeProgress([
+            'state' => 'rebooting',
+            'message' => 'Full Pi reboot requested from Settings',
+            'started_at' => gmdate('c'),
+            'updated_at' => gmdate('c'),
+        ]);
+
+        $logFile = $this->projectRoot . '/data/panel-reboot.log';
+        $rootArg = escapeshellarg($this->projectRoot);
+        $wrapperArg = escapeshellarg($wrapper);
+        $scriptArg = escapeshellarg($script);
+        $logArg = escapeshellarg($logFile);
+        $bash = <<<BASH
+set -euo pipefail
+sleep 1
+ROOT={$rootArg}
+WRAPPER={$wrapperArg}
+SCRIPT={$scriptArg}
+LOG={$logArg}
+# Refresh the root helper from the panel tree, then reboot as root.
+if [[ -f "\$SCRIPT" ]]; then
+  sudo -n cp "\$SCRIPT" "\$WRAPPER" 2>/dev/null || true
+  sudo -n chmod 755 "\$WRAPPER" 2>/dev/null || true
+fi
+if [[ -x "\$WRAPPER" ]] && sudo -n "\$WRAPPER" "\$ROOT" pi-reboot >> "\$LOG" 2>&1; then
+  exit 0
+fi
+# Fallback when the wrapper is missing but reboot is already in sudoers.
+if sudo -n /sbin/reboot >> "\$LOG" 2>&1; then
+  exit 0
+fi
+if sudo -n /usr/sbin/reboot >> "\$LOG" 2>&1; then
+  exit 0
+fi
+if command -v systemctl >/dev/null 2>&1 && sudo -n systemctl reboot >> "\$LOG" 2>&1; then
+  exit 0
+fi
+echo "reboot failed — run: sudo ./scripts/install.sh" >> "\$LOG"
+exit 1
+BASH;
+
+        $cmd = sprintf(
+            'nohup bash -c %s >> %s 2>&1 &',
+            escapeshellarg($bash),
+            escapeshellarg($logFile)
+        );
+
+        if (!$this->spawnBackgroundCommand($cmd)) {
+            $this->writeProgress([
+                'state' => 'failed',
+                'message' => 'Could not start Pi reboot',
+                'error' => 'Could not start Pi reboot',
+                'updated_at' => gmdate('c'),
+            ]);
+
+            return ['ok' => false, 'error' => 'Could not start Pi reboot'];
+        }
+
+        return [
+            'ok' => true,
+            'started' => true,
+            'message' => 'Pi reboot started. Wait about a minute, then reload this page.',
         ];
     }
 
@@ -409,10 +507,12 @@ BASH;
 
         // Without a lock file the updater is not alive — progress alone is stale
         // (common after systemctl restart kills the update cgroup mid-"restarting").
-        if ($state === 'restarting') {
+        if ($state === 'restarting' || $state === 'rebooting') {
             $this->writeProgress([
                 'state' => 'done',
-                'message' => 'Cleared stale restarting state',
+                'message' => $state === 'rebooting'
+                    ? 'Cleared stale rebooting state'
+                    : 'Cleared stale restarting state',
                 'updated_at' => gmdate('c'),
             ]);
 

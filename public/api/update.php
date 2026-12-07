@@ -82,9 +82,17 @@ if ($action === 'restart') {
     json_response($update->restartPanelAsync());
 }
 
+if ($action === 'reboot' || $action === 'reboot_pi') {
+    if (!($input['confirm'] ?? false)) {
+        json_response(['ok' => false, 'error' => 'confirm=true is required'], 400);
+    }
+
+    json_response($update->rebootPiAsync());
+}
+
 if ($action === 'https_ensure' || $action === 'https-ensure') {
     set_time_limit(30);
     json_response($https->ensure());
 }
 
-json_response(['ok' => false, 'error' => 'Unknown action. Valid: check, update, rollback, restart, https_ensure'], 400);
+json_response(['ok' => false, 'error' => 'Unknown action. Valid: check, update, rollback, restart, reboot, https_ensure'], 400);

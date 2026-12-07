@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.192] - 2026-12-07
+
+### Added
+- Settings → Panel updates → **Reboot Pi** does a full Raspberry Pi OS reboot (double confirm). Uses the existing Matter root helper so it works after Update without a fresh install. **Restart panel** still only reloads the yarbo-panel service.
+
 ## [5.0.191] - 2026-12-07
 
 ### Fixed

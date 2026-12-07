@@ -534,7 +534,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   if [[ -n "${1:-}" && -d "${1}/scripts" ]]; then
     ROOT="$1"
     cmd="${2:-}"
-  elif [[ "${1:-}" == "ipv6-route" || "${1:-}" == "airplay-deps" || "${1:-}" == "airplay-quiesce" || "${1:-}" == "tailscale-shield" || "${1:-}" == "tailscale-unshield" || "${1:-}" == "thread-route-add" || "${1:-}" == "router-solicit" || "${1:-}" == "prefix-advertise" || "${1:-}" == "mdns-quiesce" || "${1:-}" == "mdns-restore" ]]; then
+  elif [[ "${1:-}" == "ipv6-route" || "${1:-}" == "airplay-deps" || "${1:-}" == "airplay-quiesce" || "${1:-}" == "tailscale-shield" || "${1:-}" == "tailscale-unshield" || "${1:-}" == "thread-route-add" || "${1:-}" == "router-solicit" || "${1:-}" == "prefix-advertise" || "${1:-}" == "mdns-quiesce" || "${1:-}" == "mdns-restore" || "${1:-}" == "pi-reboot" ]]; then
     cmd="$1"
     if [[ -n "${YARBO_ROOT:-}" && -d "${YARBO_ROOT}/scripts" ]]; then
       ROOT="$YARBO_ROOT"
@@ -626,6 +626,26 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     source "${ROOT}/scripts/lib/panel_airplay.sh"
     yarbo_airplay_quiesce_as_root
     exit $?
+  fi
+  if [[ "$cmd" == "pi-reboot" ]]; then
+    # Settings → Reboot Pi. Wrapper already runs as root via sudoers.
+    yarbo_matter_install_wrapper
+    if [[ -x /usr/local/sbin/yarbo-matter-setup && "${YARBO_PI_REBOOT_REEXEC:-}" != "1" ]]; then
+      YARBO_PI_REBOOT_REEXEC=1 exec /usr/local/sbin/yarbo-matter-setup "$ROOT" pi-reboot
+    fi
+    echo "yarbo: rebooting Pi in 2s (Settings → Reboot Pi)"
+    sleep 2
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl reboot || true
+    fi
+    if [[ -x /sbin/reboot ]]; then
+      /sbin/reboot || true
+    fi
+    if [[ -x /usr/sbin/reboot ]]; then
+      /usr/sbin/reboot || true
+    fi
+    echo "yarbo: reboot command failed" >&2
+    exit 1
   fi
   # Always refresh the root helper even when Matter is already up, so new
   # subcommands (airplay-deps / airplay-quiesce) land before the next update step uses them.

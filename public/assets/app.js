@@ -268,6 +268,7 @@ const els = {
     settingsUpdateRun: document.getElementById('settings-update-run'),
     settingsUpdateRollback: document.getElementById('settings-update-rollback'),
     settingsPanelRestart: document.getElementById('settings-panel-restart'),
+    settingsPiReboot: document.getElementById('settings-pi-reboot'),
     panelHealthTotal: document.getElementById('panel-health-total'),
     panelHealthRtt: document.getElementById('panel-health-rtt'),
     panelHealthPing: document.getElementById('panel-health-ping'),
@@ -17676,6 +17677,7 @@ async function runPanelUpdate(button) {
     if (els.settingsUpdateCheck) els.settingsUpdateCheck.disabled = true;
     if (els.settingsUpdateRun) els.settingsUpdateRun.disabled = true;
     if (els.settingsPanelRestart) els.settingsPanelRestart.disabled = true;
+    if (els.settingsPiReboot) els.settingsPiReboot.disabled = true;
     releaseLivePictures();
     setUpdateResult('Starting update…');
     try {
@@ -17727,6 +17729,7 @@ async function runPanelUpdate(button) {
         if (els.settingsUpdateCheck) els.settingsUpdateCheck.disabled = false;
         if (els.settingsUpdateRun) els.settingsUpdateRun.disabled = false;
         if (els.settingsPanelRestart) els.settingsPanelRestart.disabled = false;
+        if (els.settingsPiReboot) els.settingsPiReboot.disabled = false;
     }
 }
 
@@ -17841,6 +17844,7 @@ async function runPanelRestart(button) {
     if (button) button.disabled = true;
     if (els.settingsUpdateCheck) els.settingsUpdateCheck.disabled = true;
     if (els.settingsUpdateRun) els.settingsUpdateRun.disabled = true;
+    if (els.settingsPiReboot) els.settingsPiReboot.disabled = true;
     setUpdateResult('Restarting panel…');
     showToast('Restarting panel', 'success');
     try {
@@ -17871,6 +17875,60 @@ async function runPanelRestart(button) {
         if (els.settingsUpdateCheck) els.settingsUpdateCheck.disabled = false;
         if (els.settingsUpdateRun) els.settingsUpdateRun.disabled = false;
         if (els.settingsPanelRestart) els.settingsPanelRestart.disabled = false;
+        if (els.settingsPiReboot) els.settingsPiReboot.disabled = false;
+    }
+}
+
+async function runPiReboot(button) {
+    const confirmed = window.confirm(
+        'Reboot the whole Raspberry Pi?\n\n'
+        + 'This is a full OS reboot (not Restart panel). '
+        + 'The page will go offline for about a minute. '
+        + 'Matter, Funnel, and all services come back after boot.',
+    );
+    if (!confirmed) return;
+    const confirmedAgain = window.confirm('Really reboot the Pi now?');
+    if (!confirmedAgain) return;
+    if (button) button.disabled = true;
+    if (els.settingsUpdateCheck) els.settingsUpdateCheck.disabled = true;
+    if (els.settingsUpdateRun) els.settingsUpdateRun.disabled = true;
+    if (els.settingsPanelRestart) els.settingsPanelRestart.disabled = true;
+    setUpdateResult('Rebooting Pi…');
+    showToast('Rebooting Pi', 'success');
+    try {
+        const res = await fetch('/api/update.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'reboot', confirm: true }),
+        });
+        const data = await parseJsonResponse(res);
+        if (!data.ok) throw new Error(data.error || 'Reboot failed');
+        setUpdateResult(data.message || 'Pi reboot started. Wait about a minute, then reload.', 'success');
+        // Full reboot takes longer than a service restart.
+        await waitForPanelRestart(180000, null);
+    } catch (err) {
+        if (isUpdateNetworkError(err)) {
+            setUpdateResult('Pi is rebooting… waiting for it to come back', 'success');
+            try {
+                await waitForPanelRestart(180000, null);
+                return;
+            } catch (waitErr) {
+                setUpdateResult(
+                    (waitErr.message || 'Panel did not come back')
+                    + ' — wait another minute and reload, or open the Pi on LAN :8080.',
+                    'error',
+                );
+                showToast(waitErr.message || 'Panel did not come back', 'error');
+                return;
+            }
+        }
+        setUpdateResult(err.message || 'Reboot failed', 'error');
+        showToast(err.message || 'Reboot failed', 'error');
+    } finally {
+        if (els.settingsUpdateCheck) els.settingsUpdateCheck.disabled = false;
+        if (els.settingsUpdateRun) els.settingsUpdateRun.disabled = false;
+        if (els.settingsPanelRestart) els.settingsPanelRestart.disabled = false;
+        if (els.settingsPiReboot) els.settingsPiReboot.disabled = false;
     }
 }
 
@@ -21001,6 +21059,7 @@ els.settingsUpdateViewNotes?.addEventListener('click', (e) => viewReleaseNotes(e
 els.settingsUpdateRun?.addEventListener('click', (e) => runPanelUpdate(e.currentTarget));
 els.settingsUpdateRollback?.addEventListener('click', (e) => runPanelRollback(e.currentTarget));
 els.settingsPanelRestart?.addEventListener('click', (e) => runPanelRestart(e.currentTarget));
+els.settingsPiReboot?.addEventListener('click', (e) => runPiReboot(e.currentTarget));
 els.settingsHttpsEnsure?.addEventListener('click', (e) => runHttpsEnsure(e.currentTarget));
 document.getElementById('settings-hue-diag')?.addEventListener('click', async (event) => {
     const btn = event.currentTarget;

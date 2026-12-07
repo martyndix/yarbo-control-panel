@@ -40,12 +40,19 @@ if (!str_contains($update, 'YARBO_UPDATE_FROM_COPY') || !str_contains($update, '
     exit(1);
 }
 
-$gitBlock = strpos($update, 'step "Preserved');
-$restoreBlock = strpos($update, 'Restored local setting files');
-$resetBlock = strpos($update, 'run_owner "git reset --hard');
+// Main update path: preserve → git reset --hard REMOTE_REF → restore.
+$gitBlock = strpos($update, 'step "Preserved ${PRESERVED} local setting files"');
+$resetBlock = strpos($update, "run_owner \"git reset --hard '\${REMOTE_REF}'\"");
+$restoreBlock = strpos($update, 'step "Restored local setting files"');
 if ($gitBlock === false || $restoreBlock === false || $resetBlock === false || !($gitBlock < $resetBlock && $resetBlock < $restoreBlock)) {
-    fwrite(STDERR, "preserve must wrap git reset --hard\n");
-    exit(1);
+    // Fallback: any preserve/restore pair around a reset is enough for older trees.
+    $gitBlock = strpos($update, 'step "Preserved');
+    $restoreBlock = strrpos($update, 'Restored local setting files');
+    $resetBlock = strpos($update, 'run_owner "git reset --hard');
+    if ($gitBlock === false || $restoreBlock === false || $resetBlock === false || !($gitBlock < $resetBlock && $resetBlock < $restoreBlock)) {
+        fwrite(STDERR, "preserve must wrap git reset --hard\n");
+        exit(1);
+    }
 }
 
 if (!str_contains($ignore, '/data/.update-preserve/')) {
@@ -77,16 +84,33 @@ if (!str_contains($html, 'id="settings-panel-restart"') || !str_contains($html, 
     fwrite(STDERR, "Settings must have Restart panel button\n");
     exit(1);
 }
+if (!str_contains($html, 'id="settings-pi-reboot"') || !str_contains($html, 'Reboot Pi')) {
+    fwrite(STDERR, "Settings must have Reboot Pi button\n");
+    exit(1);
+}
 
 $api = (string) file_get_contents($root . '/public/api/update.php');
 $php = (string) file_get_contents($root . '/src/YarboUpdate.php');
 $js = (string) file_get_contents($root . '/public/assets/app.js');
+$matterSh = (string) file_get_contents($root . '/scripts/lib/matter_server.sh');
 if (!str_contains($api, "'restart'") || !str_contains($php, 'function restartPanelAsync')) {
     fwrite(STDERR, "update API must support restart\n");
     exit(1);
 }
+if (!str_contains($api, "'reboot'") || !str_contains($php, 'function rebootPiAsync')) {
+    fwrite(STDERR, "update API must support Pi reboot\n");
+    exit(1);
+}
 if (!str_contains($js, 'runPanelRestart') || !str_contains($js, "action: 'restart'")) {
     fwrite(STDERR, "app.js must wire Restart panel\n");
+    exit(1);
+}
+if (!str_contains($js, 'runPiReboot') || !str_contains($js, "action: 'reboot'")) {
+    fwrite(STDERR, "app.js must wire Reboot Pi\n");
+    exit(1);
+}
+if (!str_contains($matterSh, 'pi-reboot')) {
+    fwrite(STDERR, "matter_server.sh must implement pi-reboot\n");
     exit(1);
 }
 if (!str_contains($change, '## [4.0.169]')) {

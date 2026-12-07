@@ -251,6 +251,13 @@ install_update_sudoers() {
   {
     echo "# Yarbo Control Panel — passwordless helpers for web UI updates (scripts/install.sh)"
     echo "${owner} ALL=(ALL) NOPASSWD: ${systemctl_bin} restart ${SERVICE_NAME}"
+    echo "${owner} ALL=(ALL) NOPASSWD: ${systemctl_bin} reboot"
+    if [[ -x /sbin/reboot ]]; then
+      echo "${owner} ALL=(ALL) NOPASSWD: /sbin/reboot"
+    fi
+    if [[ -x /usr/sbin/reboot ]]; then
+      echo "${owner} ALL=(ALL) NOPASSWD: /usr/sbin/reboot"
+    fi
     echo "${owner} ALL=(ALL) NOPASSWD: ${systemctl_bin} start docker"
     echo "${owner} ALL=(ALL) NOPASSWD: ${systemctl_bin} enable docker"
     echo "${owner} ALL=(ALL) NOPASSWD: ${systemctl_bin} enable --now docker"
