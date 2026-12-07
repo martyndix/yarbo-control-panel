@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 159
+AGENT_VERSION = 160
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -2051,6 +2051,42 @@ def hue_bridge_replacement(wanted: int) -> int | None:
     if wanted == new_id:
         return None
     if wanted in dead:
+        return new_id
+    return None
+
+
+def hue_bridge_replacement_fast(wanted: int) -> int | None:
+    """Disk + live-list remap hint — no get_nodes RPC (safe on the light-command path).
+
+    Home often still addresses the dead Bridge after a power-cut re-pair. Calling
+    list_hue_bridge_nodes() before every tap burned the PHP 12s budget.
+    """
+    if wanted <= 0:
+        return None
+    rows = _hue_bridge_rows_from_nodes(nodes_from_disk())
+    if not rows:
+        return None
+    avail = _live_node_availability()
+    for row in rows:
+        try:
+            nid = int(row["node_id"])
+        except (TypeError, ValueError, KeyError):
+            continue
+        if nid in avail:
+            row["available"] = avail[nid]
+    live = [int(row["node_id"]) for row in rows if row.get("available")]
+    dead = [int(row["node_id"]) for row in rows if not row.get("available")]
+    if len(live) != 1:
+        return None
+    new_id = live[0]
+    if wanted == new_id:
+        return None
+    if wanted in dead:
+        return new_id
+    # Live list may not yet mark the dead Bridge unavailable; still redirect when
+    # Home aims at a Hue Bridge node that is not the only live one.
+    hue_ids = {int(row["node_id"]) for row in rows}
+    if wanted in hue_ids and wanted != new_id and new_id in avail and avail.get(new_id):
         return new_id
     return None
 
@@ -5864,6 +5900,45 @@ def _subnet_overlap(host_cidrs: list[str], peer_ips: list[str]) -> list[str]:
     return hits
 
 
+
+def home_matter_node_ids() -> list[int]:
+    """Matter node ids referenced by home.json (rooms/names/last_devices) — read only."""
+    path = ROOT / "data" / "home.json"
+    try:
+        store = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return []
+    if not isinstance(store, dict):
+        return []
+    found: set[int] = set()
+
+    def note(raw: Any) -> None:
+        text = str(raw or "").strip()
+        if ":" not in text:
+            return
+        left = text.split(":", 1)[0].strip()
+        if left.isdigit():
+            nid = int(left)
+            if nid > 0:
+                found.add(nid)
+
+    for key in ("names", "rooms", "groups"):
+        blob = store.get(key)
+        if isinstance(blob, dict):
+            for device_id in blob.keys():
+                note(device_id)
+    for row in store.get("last_devices") or []:
+        if isinstance(row, dict):
+            note(row.get("id"))
+            try:
+                nid = int(row.get("node_id") or 0)
+            except (TypeError, ValueError):
+                nid = 0
+            if nid > 0:
+                found.add(nid)
+    return sorted(found)
+
+
 def hue_matter_diag() -> dict[str, Any]:
     """CLI-style Hue/Matter debug dump for Settings → Updates."""
     lines: list[str] = []
@@ -6003,10 +6078,24 @@ def hue_matter_diag() -> dict[str, Any]:
                 for row in bridges
             )
         )
+    home_nodes = home_matter_node_ids()
+    if home_nodes:
+        lines.append("home_matter_nodes " + ",".join(str(n) for n in home_nodes))
+    live_ids = {int(row["node_id"]) for row in live_bridges}
+    dead_ids = {int(row["node_id"]) for row in dead_bridges}
+    home_on_dead = sorted(n for n in home_nodes if n in dead_ids)
+    home_on_live = sorted(n for n in home_nodes if n in live_ids)
+    if home_on_dead or home_on_live:
+        lines.append(
+            "home_hue_target "
+            + (f"live={','.join(str(n) for n in home_on_live) or 'none'} ")
+            + (f"dead={','.join(str(n) for n in home_on_dead) or 'none'}")
+        )
     if len(live_bridges) >= 1 and len(dead_bridges) >= 1:
         lines.append(
             "DUAL HUE BRIDGE: Home is likely still pointing at the unavailable node. "
-            "Tap Use live Hue Bridge on this page (do not pair again)."
+            "Update to 5.0.172+ so light taps redirect to the live node automatically, "
+            "or tap Use live Hue Bridge once (node remap only — no name rematch)."
         )
 
     hint = ""
@@ -6014,9 +6103,8 @@ def hue_matter_diag() -> dict[str, Any]:
         hint = (
             f"Two Hue Bridge Matter nodes: live={live_bridges[0].get('node_id')} "
             f"dead={','.join(str(r.get('node_id')) for r in dead_bridges)}. "
-            "Tap Use live Hue Bridge to remap dead Bridge node ids onto the live node "
-            "(no name rematch). If Home already looks wrong, restore a Home backup first. "
-            "Do not pair again."
+            "Light taps now redirect to the live node (node id only). "
+            "Or tap Use live Hue Bridge once. Do not pair again."
         )
     elif hue.get("present") and not hue.get("available"):
         if not port_up:
@@ -9886,6 +9974,19 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
     recover still held both slots. The slot is released before a long recover
     wait so other lights stay controllable.
     """
+    # After a Hue Bridge re-pair, Home often still addresses the dead node.
+    # Redirect onto the live Bridge BEFORE the CHIP try (node id only — no name
+    # rematch). Previously we only remapped after "unavailable", so timeouts on
+    # the dead node never moved Home and every tap kept failing.
+    redirect = hue_bridge_replacement_fast(node_id)
+    if redirect and redirect != node_id:
+        try:
+            persist_remapped_node(node_id, redirect)
+            remap_live_device_node_ids(node_id, redirect, mark_available=True)
+        except Exception as exc:  # noqa: BLE001
+            print(f"matter: Hue live redirect persist failed: {exc}", flush=True)
+        print(f"matter: Hue command redirect node {node_id} -> {redirect}", flush=True)
+        node_id = redirect
 
     def send(nid: int | None = None) -> dict[str, Any]:
         use = node_id if nid is None else nid
@@ -9927,18 +10028,6 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
 
     # PHP Home lights wait only ~12s. Never interview/recover/rematch inline.
     start_background_recover()
-    target = hue_bridge_replacement(node_id) or node_id
-    if target != node_id:
-        persist_remapped_node(node_id, target)
-        remap_live_device_node_ids(node_id, target, mark_available=True)
-        return {
-            "ok": False,
-            "error": (
-                f"Hue Bridge moved to Matter node {target}. "
-                "Ids remapped — try that light again, or Restart panel once."
-            ),
-        }
-
     return {
         "ok": False,
         "error": (

@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.172] - 2026-12-07
+
+### Fixed
+- Home: Hue light taps redirect onto the **live** Bridge node before the Matter command (node id only — no name rematch). Dead-Bridge timeouts no longer skip the remap. Hue Matter diag prints which Home ids still target dead vs live Bridge nodes. Matter agent **v160**.
+
 ## [5.0.171] - 2026-12-07
 
 ### Fixed
