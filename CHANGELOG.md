@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.177] - 2026-12-07
+
+### Fixed
+- Home: restore the known-good Hue On/Off command path (8s CHIP try, full slot wait, no per-tap “reconnecting” toast). Matter control of Hue is still `device_command` → Bridge `node_id` + child `endpoint` + OnOff cluster 6 — same as python-matter-server / Matter Bridge. Dual-Bridge node redirect and one quiet name rematch stay; endless reconnect spam does not. Matter agent **v165**.
+
 ## [5.0.176] - 2026-12-07
 
 ### Fixed
