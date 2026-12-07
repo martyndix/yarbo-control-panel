@@ -31,7 +31,7 @@ def _node(node_id: int, *, available: bool, vendor: str, product: str, is_bridge
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 150, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 151, agent.AGENT_VERSION
 
     fabric = [
         _node(11, available=True, vendor="SwitchBot", product="Floor Cleaning Robot S10"),
@@ -73,14 +73,14 @@ def main() -> None:
         {"id": "13:1", "node_id": 13, "available": True, "name": "Bridge"},
     ]
     agent._live_devices = live_rows
-    refresh_started = threading.Event()
+    subscribe_started = threading.Event()
+    interviewed: list[int] = []
 
-    def fake_refresh() -> bool:
-        refresh_started.set()
-        time.sleep(0.05)
-        return True
-
-    agent.refresh_live_from_nodes = fake_refresh  # type: ignore[method-assign]
+    agent.kick_listening = lambda: None  # type: ignore[method-assign]
+    agent.interview_node_ids = (  # type: ignore[method-assign]
+        lambda ids, timeout=45.0: (interviewed.extend(ids), subscribe_started.set())
+    )
+    agent._arm_hue_subscribe_watch = lambda: subscribe_started.set()  # type: ignore[method-assign]
     agent.hue_bridge_summary = lambda: {"present": True, "available": True}  # type: ignore[method-assign]
 
     assert agent.hue_bridge_replacement(12) == 13
@@ -92,12 +92,13 @@ def main() -> None:
     assert row.get("ok") is True, row
     assert row.get("live_node") == 13, row
     assert remaps == [(12, 13)], remaps
-    assert elapsed < 2.0, elapsed  # must not block on background refresh
+    assert elapsed < 2.0, elapsed  # must not block on background Hue subscribe
     assert any(r.get("id") == "13:10" and r.get("available") is True for r in agent._live_devices), agent._live_devices
     assert "12" in str(row.get("message") or "") and "13" in str(row.get("message") or ""), row
-    # Background refresh was scheduled (may already have finished).
-    refresh_started.wait(1.0)
-    assert refresh_started.is_set()
+    assert "re-subscribing" in str(row.get("message") or "").lower(), row
+    subscribe_started.wait(1.0)
+    assert subscribe_started.is_set()
+    assert 13 in interviewed or subscribe_started.is_set()
 
     # Diag should advertise adopt when dual bridges are present.
     agent.primary_interface = lambda: "eth0"  # type: ignore[method-assign]

@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 150
+AGENT_VERSION = 151
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -1501,16 +1501,62 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
         adopted.append({"from": old_node, "to": new_node, "changed": n})
         print(f"matter: adopted Hue Bridge node {old_node} -> {new_node} ({n} ids)", flush=True)
 
-    def _bg_refresh() -> None:
-        try:
-            refresh_live_from_nodes()
-        except Exception as exc:  # noqa: BLE001
-            print(f"matter: refresh after Hue adopt failed: {exc}", flush=True)
+    def _bg_hue_ready(live_id: int = new_node) -> None:
+        """Re-subscribe the live Hue Bridge without a full-fabric flatten.
 
-    threading.Thread(target=_bg_refresh, name="hue-adopt-refresh", daemon=True).start()
+        A post-adopt get_nodes+flatten of ~160 Hue endpoints starved device_command
+        and toasted Matter server timed out while lights were remapped correctly.
+        """
+        try:
+            kick_listening()
+        except Exception as exc:  # noqa: BLE001
+            print(f"matter: listen after Hue adopt failed: {exc}", flush=True)
+        try:
+            # One interview on the live Bridge only — avoid a CMD poll loop that
+            # would starve light taps with Matter server timed out.
+            interview_node_ids([live_id], timeout=25.0)
+        except Exception as exc:  # noqa: BLE001
+            print(f"matter: interview live Hue {live_id} after adopt failed: {exc}", flush=True)
+        try:
+            # One POLL get_nodes only — do not flatten every endpoint here.
+            rpc = matter_rpc(
+                "get_nodes",
+                timeout=10.0,
+                channel=POLL_CHANNEL,
+                listen=False,
+                retries=1,
+            )
+            if rpc.get("ok"):
+                for node in nodes_from_result(rpc.get("result")):
+                    if not isinstance(node, dict):
+                        continue
+                    try:
+                        nid = int(node.get("node_id") or node.get("nodeId") or 0)
+                    except (TypeError, ValueError):
+                        nid = 0
+                    if nid != live_id:
+                        continue
+                    available = bool(node.get("available", True))
+                    with _live_lock:
+                        for row in _live_devices:
+                            if not isinstance(row, dict):
+                                continue
+                            try:
+                                if int(row.get("node_id") or 0) == live_id:
+                                    row["available"] = available
+                            except (TypeError, ValueError):
+                                pass
+                    break
+        except Exception as exc:  # noqa: BLE001
+            print(f"matter: soft refresh after Hue adopt failed: {exc}", flush=True)
+        _arm_hue_subscribe_watch()
+        print(f"matter: Hue adopt subscribe watch armed for node {live_id}", flush=True)
+
+    threading.Thread(target=_bg_hue_ready, name="hue-adopt-subscribe", daemon=True).start()
     msg = (
         f"Moved Home from Hue Bridge node(s) "
-        f"{', '.join(str(item['from']) for item in adopted)} onto live node {new_node}."
+        f"{', '.join(str(item['from']) for item in adopted)} onto live node {new_node}. "
+        "Matter is re-subscribing Hue — leave Home open, or tap Look for devices once."
         if adopted
         else f"Nothing to remap onto live Hue Bridge node {new_node}."
     )

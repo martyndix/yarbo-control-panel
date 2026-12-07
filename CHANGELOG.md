@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.163] - 2026-12-07
+
+### Fixed
+
+- After **Use live Hue Bridge** remapped onto the live node, light taps still toasted **Matter server timed out**: adopt kicked a full-fabric Hue refresh that kept CHIP busy. It now interviews only the live Bridge and arms the Hue subscribe watch in the background so On/Off can get through. Matter agent **v151**.
+
 ## [5.0.162] - 2026-12-07
 
 ### Fixed
