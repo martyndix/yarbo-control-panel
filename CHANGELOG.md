@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.155] - 2026-12-07
+
+### Fixed
+
+- Hisense TV On/Off could fail with a raw **The TV sent: …/sourcelist…** toast when the set answered with inputs but skipped `gettvstate`. A fresh source list now counts as on, gettvstate is asked once more while waiting, and the toast no longer dumps the MQTT payload.
+
 ## [5.0.154] - 2026-12-07
 
 ### Fixed

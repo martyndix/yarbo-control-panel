@@ -508,6 +508,50 @@ $tv->setTransport(static function (string $host, array $profile, array $outgoing
 $kept = $tv->keepAlive(0);
 assert_true(($kept['ok'] ?? false) === true, 'keepalive poll ' . json_encode($kept));
 
+$stored = json_decode((string) file_get_contents($storePath), true);
+$stored['tvs']['hisense:192.168.1.50']['token'] = 'ACCESS';
+$stored['tvs']['hisense:192.168.1.50']['on'] = false;
+$stored['tvs']['hisense:192.168.1.50']['sources'] = [];
+$stored['tvs']['hisense:192.168.1.50']['state_at'] = 0;
+file_put_contents($storePath, json_encode($stored));
+$publishes = [];
+$tv->setTransport(static function (string $host, array $profile, array $outgoing) use (&$publishes): array {
+    foreach ($outgoing as $item) {
+        $publishes[] = $item;
+    }
+    $topics = array_map(static fn (array $item): string => (string) ($item['topic'] ?? ''), $outgoing);
+    if (in_array('sendkey', $topics, true)) {
+        return ['ok' => true, 'messages' => []];
+    }
+
+    // Live TV often answers sourcelist and skips gettvstate — used to toast the raw MQTT.
+    return [
+        'ok' => true,
+        'messages' => [[
+            'topic' => '/remoteapp/mobile/20:37:61:3c:6c:31$his$48E418_vidaacommon_001/ui_service/data/sourcelist',
+            'payload' => json_encode([
+                ['sourceid' => 'TV', 'sourcename' => 'TV', 'displayname' => 'TV Channels'],
+                ['sourceid' => '4', 'sourcename' => 'HDMI', 'displayname' => 'AppleTV'],
+            ]),
+        ]],
+    ];
+});
+$sourceOnlyOff = $tv->command('hisense:192.168.1.50', 'off', []);
+assert_true(($sourceOnlyOff['ok'] ?? false) === true, 'sourcelist-only Off ' . json_encode($sourceOnlyOff));
+assert_true(
+    in_array('KEY_POWER', array_map(static fn (array $item): string => (string) ($item['payload'] ?? ''), $publishes), true),
+    'sourcelist-only treats the set as on so Off toggles power'
+);
+assert_true(!str_contains(strtolower((string) ($sourceOnlyOff['error'] ?? '')), 'the tv sent'), 'no raw sourcelist toast');
+
+$publishes = [];
+$sourceOnlyOn = $tv->command('hisense:192.168.1.50', 'on', []);
+assert_true(($sourceOnlyOn['ok'] ?? false) === true && ($sourceOnlyOn['on'] ?? null) === true, 'sourcelist-only On ' . json_encode($sourceOnlyOn));
+assert_true(
+    !in_array('KEY_POWER', array_map(static fn (array $item): string => (string) ($item['payload'] ?? ''), $publishes), true),
+    'sourcelist-only On is already on'
+);
+
 $autoKeep = new YarboHomeAutomations($root);
 assert_true(
     (new ReflectionClass($autoKeep))->hasMethod('refreshHisenseIfDue'),
@@ -519,9 +563,13 @@ $hisensePhp = (string) file_get_contents(__DIR__ . '/../src/YarboHisense.php');
 assert_true(str_contains($hisensePhp, 'function keepAlive'), 'Hisense keepAlive');
 assert_true(str_contains($hisensePhp, 'function wakeAndRead'), 'Hisense wake retries');
 assert_true(str_contains($hisensePhp, 'wakeBroadcastTargets'), 'subnet WoL helpers');
+assert_true(str_contains($hisensePhp, 'did not report power'), 'friendly power-missing error');
+assert_true(str_contains($hisensePhp, 'stateRepublished'), 'gettvstate asked again while waiting');
 $change = (string) file_get_contents(__DIR__ . '/../CHANGELOG.md');
+assert_true(str_contains($change, '## [5.0.155]'), 'changelog 5.0.155');
 assert_true(str_contains($change, '## [5.0.138]'), 'changelog 5.0.138');
 $docs = (string) file_get_contents(__DIR__ . '/../docs/home.md');
 assert_true(str_contains($docs, 'Wake on LAN'), 'docs mention Wake on LAN');
+assert_true(str_contains($docs, 'skips power state'), 'docs mention sourcelist-only power');
 
 echo "ok\n";

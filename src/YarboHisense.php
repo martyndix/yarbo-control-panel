@@ -462,7 +462,6 @@ final class YarboHisense
                 return ['ok' => false, 'error' => 'Enter the code shown on the TV', 'tv' => $this->publicRow($row)];
             }
             if ($on === null && $action !== 'input') {
-                $heard = trim((string) ($row['heard'] ?? ''));
                 if (trim((string) ($row['token'] ?? '')) === '') {
                     $row['needs_pin'] = true;
                     $row = $this->persist($id, $row);
@@ -474,11 +473,12 @@ final class YarboHisense
                     ];
                 }
                 $row = $this->persist($id, $row);
-                $error = $heard !== ''
-                    ? ('The TV sent: ' . $heard)
-                    : 'The TV connected but sent no state.';
 
-                return ['ok' => false, 'error' => $error, 'tv' => $this->publicRow($row)];
+                return [
+                    'ok' => false,
+                    'error' => 'The TV connected but did not report power. Try On again.',
+                    'tv' => $this->publicRow($row),
+                ];
             }
             $publishes = [];
             $sentPower = false;
@@ -704,6 +704,12 @@ final class YarboHisense
                     $parsed = $pinParsed;
                 }
             }
+        }
+        if ($parsed['on'] === null && ($parsed['sources'] ?? []) !== []) {
+            // gettvstate often stays silent while sourcelist answers. The set is
+            // awake if it just published inputs — treat that as on for Home.
+            $parsed['on'] = true;
+            $row['on'] = true;
         }
         $row['heard'] = self::heardSummary($messages);
         $row['_read_on'] = $parsed['on'];
@@ -1305,21 +1311,24 @@ final class YarboHisense
             $started = microtime(true);
             // The retained broadcast arrives on subscribe, before any request.
             $client->loopOnce($started, true);
-            foreach ($publishes as $publish) {
-                $action = (string) ($publish['topic'] ?? '');
+            $publishAction = static function (string $action, string $payload) use ($client, $clientId): void {
                 $services = $action === 'sendkey' ? ['remote_service'] : ['ui_service'];
                 if (in_array($action, ['gettvstate', 'sourcelist', 'gettoken', 'login_each_other_info'], true)) {
                     $services[] = 'platform_service';
                 }
                 foreach ($services as $service) {
                     $path = '/remoteapp/tv/' . $service . '/' . $clientId . '/actions/' . $action;
-                    $client->publish($path, (string) ($publish['payload'] ?? ''), 0);
+                    $client->publish($path, $payload, 0);
                     if ($action === 'gettoken' && $service === 'platform_service') {
-                        $client->publish('/remoteapp/tv/platform_service/' . $clientId . '/data/gettoken', (string) ($publish['payload'] ?? ''), 0);
+                        $client->publish('/remoteapp/tv/platform_service/' . $clientId . '/data/gettoken', $payload, 0);
                     }
                 }
+            };
+            foreach ($publishes as $publish) {
+                $publishAction((string) ($publish['topic'] ?? ''), (string) ($publish['payload'] ?? ''));
             }
             $pinFollowUp = false;
+            $stateRepublished = false;
             $deadline = microtime(true) + $wait;
             while (microtime(true) < $deadline) {
                 $client->loopOnce($started, true);
@@ -1344,6 +1353,16 @@ final class YarboHisense
                 $gotState = !$wantState || $parsed['on'] !== null;
                 if ($gotSources && $gotState) {
                     break;
+                }
+                // Sourcelist often arrives first; ask for power once more before the wait ends.
+                if (
+                    $wantState
+                    && !$stateRepublished
+                    && $parsed['on'] === null
+                    && ($parsed['sources'] !== [] || (microtime(true) - $started) > max(1.0, $wait * 0.45))
+                ) {
+                    $stateRepublished = true;
+                    $publishAction('gettvstate', '');
                 }
                 if (!$wantSources && !$wantState && ($parsed['on'] !== null || $parsed['token'] !== '')) {
                     break;
