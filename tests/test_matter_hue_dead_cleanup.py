@@ -17,7 +17,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 168, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 169, agent.AGENT_VERSION
     fabric = [
         {
             "node_id": 12,

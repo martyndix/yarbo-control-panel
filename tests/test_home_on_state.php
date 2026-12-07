@@ -951,7 +951,7 @@ assert_true(YarboMatterFabric::switchRowIsLoadRelay([
 assert_true(str_contains($js, 'kind === \'switch\') return true'), 'JS treats switch+On/Off as load relay');
 assert_true(str_contains($js, 'wall\\s*(module|switch)'), 'JS wall module is a load relay not a remote');
 assert_true(str_contains($agent = (string) file_get_contents(dirname(__DIR__) . '/scripts/matter_agent.py'), 'Read OnOff back'), 'On/Off commands read relay state back');
-assert_true(str_contains($agent, 'AGENT_VERSION = 168'), 'Matter agent v168');
+assert_true(str_contains($agent, 'AGENT_VERSION = 169'), 'Matter agent v169');
 assert_true(str_contains($agent, 'COMMAND_SLOTS = 4'), 'device_command uses concurrent command slots');
 assert_true(str_contains($agent, 'COMMAND_SLOT_WAIT_S = 12.0'), 'command slots wait briefly for a free slot');
 assert_true(!str_contains($agent, 'def node_command_lock'), 'device_command has no per-Bridge lock');
@@ -960,6 +960,7 @@ assert_true(str_contains($agent, 'timeout=8.0'), 'device_command uses the known-
 assert_true(str_contains($agent, 'Skip for Hue Bridge children'), 'Hue taps skip OnOff read-back under PHP budget');
 assert_true(str_contains($agent, 'def remove_dead_hue_bridge_nodes'), 'Hue ready removes dead dual Bridge');
 assert_true(str_contains($agent, 'reason="hue-diag"'), 'Hue diag kicks Hue ready');
+assert_true(str_contains($agent, 'rematch_one_hue_device(device_id, allow_rpc=False)'), 'Hue taps rematch endpoint from live names before CHIP');
 assert_true(str_contains($agent, 'or hue_bridge_ready_in_flight()'), 'polls pause during Hue ready');
 assert_true(str_contains($agent, 'interview_node_ids([live_id], timeout=90.0, channel=CMD_CHANNEL)'), 'Hue interview uses CMD while polls pause');
 assert_true(str_contains($homePhp, '$timeout = $kind === self::KIND_HEATER ? 20.0 : 12.0'), 'Home uses short Matter command timeouts');
@@ -986,8 +987,8 @@ assert_true(str_contains($agent, 'def hue_matter_diag'), 'agent has hue_matter_d
 assert_true(str_contains($agent, 'def adopt_live_hue_bridge'), 'agent can adopt live Hue Bridge');
 assert_true(str_contains($agent, 'def rematch_home_to_live_hue_node'), 'Hue rematch helper remains available for tests');
 assert_true(str_contains($agent, 'Never read_hue_child_controls here'), 'light taps skip 15s Hue child read');
-assert_true(!str_contains($agent, 'rematch_one_hue_device(device_id, allow_rpc=False)'), 'timeout does not rematch+retry in the same PHP request');
 assert_true(str_contains($agent, 'start_background_hue_bridge_ready'), 'timeout kicks Hue ready in the background');
+assert_true(str_contains($agent, 'timeout=3.0'), 'timeout rematch may do one short CHIP retry');
 assert_true(str_contains($agent, 'looks_like_matter_device_id'), 'Hue endpoints that look like times still remap');
 assert_true(str_contains($agent, 'available=True with no IPs'), 'Look for devices restarts when Hue session is dead');
 assert_true(str_contains($agent, 'Look for devices timed out'), 'hung Looking job expires');
@@ -1020,6 +1021,7 @@ assert_true(str_contains($js, 'function homeMembersAllUnavailable'), 'group head
 assert_true(str_contains($js, 'Panel gateway timed out (524)'), '524 Funnel timeout is recognized');
 assert_true(str_contains($homePhp, 'YarboMatterAgentClient::MIN_VERSION'), 'Home recycles a stale Matter agent from states');
 $change = (string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md');
+assert_true(str_contains($change, '## [5.0.181]'), 'changelog 5.0.181');
 assert_true(str_contains($change, '## [5.0.180]'), 'changelog 5.0.180');
 assert_true(str_contains($change, '## [5.0.179]'), 'changelog 5.0.179');
 assert_true(str_contains($change, '## [5.0.178]'), 'changelog 5.0.178');

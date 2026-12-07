@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.181] - 2026-12-07
+
+### Fixed
+- Home: Hue taps still toasted **Matter server timed out** after the Bridge session recovered because Home kept old child endpoint numbers. Light taps now rematch that one id onto the live Bridge name from the listen dump before CHIP, with one short retry if the endpoint changes. Matter agent **v169**.
+
 ## [5.0.180] - 2026-12-07
 
 ### Fixed

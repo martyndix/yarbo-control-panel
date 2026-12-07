@@ -19,7 +19,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 168, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 169, agent.AGENT_VERSION
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         data = root / "data"
@@ -54,16 +54,34 @@ def main() -> None:
                 "200/6/0": False,
             },
         }
-        # PartsList / structure so flatten sees Bridged Node names — use flatten mock
+        # Prefer the in-memory listen dump (named On/Off rows) over stale disk attrs.
         agent._matter_node_by_id = lambda nid, allow_rpc=False: live_node  # type: ignore
         agent.is_hue_bridge_node = lambda nid: nid == 13  # type: ignore
         agent.hue_bridge_replacement_fast = lambda nid: None  # type: ignore
-        agent.flatten_nodes = lambda nodes: [  # type: ignore
+        live_dump = [
             {
                 "id": "13:96",
                 "node_id": 13,
                 "endpoint": 96,
                 "name": "Spot 2",
+                "kind": "light",
+                "has_on_off": True,
+                "dimmable": True,
+            },
+            {
+                "id": "13:97",
+                "node_id": 13,
+                "endpoint": 97,
+                "name": "Hall",
+                "kind": "light",
+                "has_on_off": True,
+                "dimmable": True,
+            },
+            {
+                "id": "13:98",
+                "node_id": 13,
+                "endpoint": 98,
+                "name": "Kitchen",
                 "kind": "light",
                 "has_on_off": True,
                 "dimmable": True,
@@ -78,11 +96,12 @@ def main() -> None:
                 "dimmable": False,
             },
         ]
+        agent.flatten_nodes = lambda nodes: live_dump  # type: ignore
         remaps = []
         agent.persist_remapped_endpoint = (lambda o, n: remaps.append((o, n)) or 1)  # type: ignore
         agent.remap_live_device_id = lambda o, n: None  # type: ignore
         agent.patch_live_device = lambda *a, **k: None  # type: ignore
-        agent._live_devices = []
+        agent._live_devices = list(live_dump)
 
         new_id = agent.rematch_one_hue_device("13:10", allow_rpc=False)
         assert new_id == "13:96", new_id

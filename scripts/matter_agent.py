@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 168
+AGENT_VERSION = 169
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -1065,8 +1065,24 @@ def rematch_home_to_live_hue_node(
     """
     node = _matter_node_by_id(node_id, allow_rpc=True)
     flat_rows = flatten_nodes([node]) if isinstance(node, dict) else []
-    if not flat_rows:
-        flat_rows = [r for r in current_live_devices() if isinstance(r, dict)]
+    live_rows = [
+        r
+        for r in current_live_devices()
+        if isinstance(r, dict)
+        and int(r.get("node_id") or 0) == int(node_id)
+    ]
+    # After start_listening the in-memory dump has real bulb names; a stale
+    # disk/get_node attribute map often still has the old endpoint numbers.
+    named_live = sum(
+        1
+        for r in live_rows
+        if r.get("has_on_off")
+        and not _hue_label_is_generic(normalize_hue_label(str(r.get("name") or "")))
+    )
+    if named_live >= 3:
+        flat_rows = live_rows
+    elif not flat_rows:
+        flat_rows = live_rows or [r for r in current_live_devices() if isinstance(r, dict)]
     live_by_bucket: dict[str, dict[str, str]] = {
         "light": hue_unique_name_map(flat_rows, node_id, kinds={"light"}),
         "plug": hue_unique_name_map(flat_rows, node_id, kinds={"plug"}),
@@ -1410,10 +1426,29 @@ def rematch_one_hue_device(device_id: str, *, allow_rpc: bool = False) -> str | 
     home_kind = _hue_rematch_kind_bucket(kinds.get(device_id) or "light")
     if home_kind not in ("light", "plug", "switch"):
         return None
-    node = _matter_node_by_id(target, allow_rpc=allow_rpc)
-    if not isinstance(node, dict):
+    live_rows = [
+        r
+        for r in current_live_devices()
+        if isinstance(r, dict) and int(r.get("node_id") or 0) == int(target)
+    ]
+    named_live = sum(
+        1
+        for r in live_rows
+        if r.get("has_on_off")
+        and not _hue_label_is_generic(normalize_hue_label(str(r.get("name") or "")))
+    )
+    flat: list[dict[str, Any]] = []
+    if named_live >= 3 or not allow_rpc:
+        # Prefer the listen dump — free, and correct after Hue ready.
+        flat = live_rows
+    if not flat:
+        node = _matter_node_by_id(target, allow_rpc=allow_rpc)
+        if isinstance(node, dict):
+            flat = flatten_nodes([node])
+    if not flat:
+        flat = live_rows
+    if not flat:
         return None
-    flat = flatten_nodes([node])
     if home_kind == "plug":
         name_map = hue_unique_name_map(flat, target, kinds={"plug"})
     elif home_kind == "switch":
@@ -14197,16 +14232,55 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                 # Never read_hue_child_controls here — that used a 15s CHIP read and
                 # every unready Hue tap toasted PHP "Matter command timed out".
                 cmd_name = name if action != "toggle" else ("On" if on else "Off")
+                # Dual Bridge remaps kept old endpoint numbers. With listening up,
+                # rematch this one id onto the live Bridge name before CHIP try
+                # (memory only — no second get_node that would blow the PHP budget).
+                if is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id):
+                    remapped = rematch_one_hue_device(device_id, allow_rpc=False)
+                    if remapped and remapped != device_id:
+                        device_id = remapped
+                        try:
+                            node_id, endpoint = parse_id(device_id)
+                        except ValueError:
+                            pass
                 rpc = device_command(node_id, endpoint, ON_OFF, cmd_name, {})
                 if (
                     not rpc.get("ok")
                     and matter_command_timed_out(rpc)
                     and (is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id))
                 ):
-                    # Never run a second CHIP try in this same PHP request — 6s+6s
-                    # exceeds the 12s budget and toasts "Matter command timed out".
-                    live = hue_bridge_replacement_fast(node_id) or node_id
-                    if not hue_bridge_ready_in_flight():
+                    # Rematch may have been a no-op before live names loaded; try
+                    # once more from memory. Only one short CHIP retry if the
+                    # endpoint actually changed — stays under PHP's ~12s.
+                    remapped = rematch_one_hue_device(device_id, allow_rpc=False)
+                    if remapped and remapped != device_id:
+                        device_id = remapped
+                        try:
+                            node_id, endpoint = parse_id(device_id)
+                        except ValueError:
+                            pass
+                        else:
+                            begin_command()
+                            try:
+                                rpc = matter_rpc(
+                                    "device_command",
+                                    {
+                                        "node_id": node_id,
+                                        "endpoint_id": endpoint,
+                                        "cluster_id": ON_OFF,
+                                        "command_name": cmd_name,
+                                        "payload": {},
+                                    },
+                                    timeout=3.0,
+                                    retries=1,
+                                    listen=False,
+                                )
+                                if rpc.get("ok"):
+                                    rpc = {"ok": True}
+                            finally:
+                                end_command()
+                    if not rpc.get("ok") and not hue_bridge_ready_in_flight():
+                        live = hue_bridge_replacement_fast(node_id) or node_id
                         start_background_hue_bridge_ready(
                             live,
                             also_from_nodes=[node_id] if node_id != live else [],
