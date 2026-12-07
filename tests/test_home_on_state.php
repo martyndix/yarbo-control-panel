@@ -988,7 +988,9 @@ assert_true(str_contains($agent, 'def adopt_live_hue_bridge'), 'agent can adopt 
 assert_true(str_contains($agent, 'def rematch_home_to_live_hue_node'), 'Hue rematch helper remains available for tests');
 assert_true(str_contains($agent, 'Never read_hue_child_controls here'), 'light taps skip 15s Hue child read');
 assert_true(str_contains($agent, 'start_background_hue_bridge_ready'), 'timeout kicks Hue ready in the background');
-assert_true(!str_contains($agent, 'timeout=3.0'), 'Hue tap timeout does not CHIP retry under PHP 12s');
+assert_true(str_contains($agent, 'timeout=3.0'), 'Hue tap timeout does one short alt CHIP retry');
+assert_true(str_contains($agent, 'Hue On/Off prefer alt endpoint'), 'Hue taps prefer PartsList child before CHIP');
+assert_true(str_contains($agent, 'Hue On/Off retry alt'), 'Hue timeout retries alt endpoint');
 assert_true(str_contains($agent, 'def persist_home_device_kind'), 'Hue plug kind is written back to home.json');
 assert_true(str_contains($agent, 'def _strip_plug_light_controls'), 'plug rows strip light sliders');
 assert_true(str_contains($agent, 'def repair_misclassified_hue_plugs'), 'Home states repairs Hue plugs');
