@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 166
+AGENT_VERSION = 167
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -2564,6 +2564,51 @@ def _arm_hue_subscribe_watch() -> None:
     _unavailable_subscribe_watch_until = time.time() + UNAVAILABLE_SUBSCRIBE_WATCH_S
 
 
+def remove_dead_hue_bridge_nodes(*, keep: int) -> list[int]:
+    """Drop unavailable Signify Hue Bridge fabric nodes after Home remapped onto keep.
+
+    Dual Bridge after a power cut left dead node 12 beside live 13. CHIP then
+    toasted Matter server timed out on light taps even though 13 looked available.
+    Removing the dead Bridge does not rewrite rooms — only fabric cleanup.
+    """
+    if keep <= 0:
+        return []
+    removed: list[int] = []
+    try:
+        bridges = list_hue_bridge_nodes(timeout=8.0, channel=CMD_CHANNEL, allow_disk=True)
+    except Exception as exc:  # noqa: BLE001
+        print(f"matter: list Hue bridges for cleanup failed: {exc}", flush=True)
+        return []
+    for row in bridges:
+        try:
+            nid = int(row.get("node_id") or 0)
+        except (TypeError, ValueError):
+            continue
+        if nid <= 0 or nid == keep or row.get("available"):
+            continue
+        try:
+            rpc = matter_rpc(
+                "remove_node",
+                {"node_id": nid},
+                timeout=20.0,
+                retries=1,
+                listen=False,
+                channel=CMD_CHANNEL,
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"matter: remove dead Hue Bridge {nid} failed: {exc}", flush=True)
+            continue
+        if rpc.get("ok"):
+            removed.append(nid)
+            print(f"matter: removed dead Hue Bridge node {nid} (kept {keep})", flush=True)
+        else:
+            print(
+                f"matter: remove dead Hue Bridge {nid} refused: {rpc.get('error')}",
+                flush=True,
+            )
+    return removed
+
+
 def start_background_hue_bridge_ready(
     live_id: int,
     *,
@@ -2575,6 +2620,10 @@ def start_background_hue_bridge_ready(
     Node 13 can show available=True while get_node/device_command still toast
     Matter server timed out (no secure session / empty attrs). Doing this inline
     blew PHP's adopt budget; light taps only have ~12s.
+
+    Polls pause while this runs (see poll_paused). Interview uses CMD so the
+    CHIP stack is not starved by POLL light reads. Dead dual-Bridge nodes are
+    removed after Home already remapped onto live_id.
     """
     global _hue_bridge_ready_running
     if live_id <= 0:
@@ -2599,9 +2648,18 @@ def start_background_hue_bridge_ready(
                 except Exception:  # noqa: BLE001
                     pass
             try:
+                removed = remove_dead_hue_bridge_nodes(keep=live_id)
+                if removed:
+                    print(
+                        f"matter: Hue ready cleaned dead Bridge node(s) {removed}",
+                        flush=True,
+                    )
+            except Exception as exc:  # noqa: BLE001
+                print(f"matter: Hue dead Bridge cleanup failed: {exc}", flush=True)
+            try:
                 print(f"matter: interviewing live Hue Bridge node {live_id}", flush=True)
-                # POLL channel — never block light taps on CMD.
-                interview_node_ids([live_id], timeout=90.0, channel=POLL_CHANNEL)
+                # CMD while polls are paused — POLL was starved by light reads.
+                interview_node_ids([live_id], timeout=90.0, channel=CMD_CHANNEL)
             except Exception as exc:  # noqa: BLE001
                 print(f"matter: Hue interview failed: {exc}", flush=True)
             match: dict[str, Any] = {"matched": [], "live_names": 0}
@@ -2614,20 +2672,29 @@ def start_background_hue_bridge_ready(
                 )
             except Exception as exc:  # noqa: BLE001
                 print(f"matter: Hue rematch failed: {exc}", flush=True)
-            if int(match.get("live_names") or 0) < 1:
+            needs_restart = int(match.get("live_names") or 0) < 1
+            try:
+                needs_restart = needs_restart or hue_live_bridge_lacks_session()
+            except Exception:  # noqa: BLE001
+                pass
+            if needs_restart:
                 print(
-                    "matter: Hue rematch still empty — restarting Matter for a fresh session",
+                    "matter: Hue session still empty — restarting Matter for a fresh session",
                     flush=True,
                 )
                 try:
                     restart_matter_runtime_for_unavailable(
-                        reason=f"{reason}-empty-rematch",
+                        reason=f"{reason}-empty-session",
                         force=True,
                     )
                 except Exception as exc:  # noqa: BLE001
                     print(f"matter: Hue Matter restart failed: {exc}", flush=True)
                 try:
-                    interview_node_ids([live_id], timeout=90.0, channel=POLL_CHANNEL)
+                    ensure_listening()
+                except Exception:  # noqa: BLE001
+                    kick_listening()
+                try:
+                    interview_node_ids([live_id], timeout=90.0, channel=CMD_CHANNEL)
                 except Exception as exc:  # noqa: BLE001
                     print(f"matter: Hue re-interview failed: {exc}", flush=True)
                 try:
@@ -8113,6 +8180,7 @@ def poll_paused() -> bool:
         or commission_job_is_running()
         or scan_job_is_running()
         or unavailable_recover_in_flight()
+        or hue_bridge_ready_in_flight()
     )
 
 
@@ -10278,10 +10346,10 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
                 "command_name": name,
                 "payload": payload,
             },
-            # PHP Home lights wait ~12s total. Keep one CHIP try under that.
-            timeout=6.0,
+            # Known-good (v148): 8s CHIP try + kick_listening. Skip Hue OnOff
+            # read-back so the whole PHP request still fits under ~12s.
+            timeout=8.0,
             retries=1,
-            listen=False,
         )
         return rpc if not rpc.get("ok") else {"ok": True}
 
@@ -10297,8 +10365,17 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
         return {"ok": False, "error": "Matter server is busy — try again"}
     try:
         result = attempt(node_id)
-        if result.get("ok") or not node_unavailable(result):
+        if result.get("ok"):
             return result
+        # Matter server timed out = no CHIP session / wrong Bridge — same as
+        # unavailable for Hue recovery (do not interview inline; PHP has ~12s).
+        if not node_unavailable(result) and not matter_command_timed_out(result):
+            return result
+        if not (is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id)):
+            if node_unavailable(result):
+                pass  # fall through to generic recover
+            else:
+                return result
     finally:
         _command_slots.release()
 
@@ -10306,7 +10383,15 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
     start_background_recover()
     live = hue_bridge_replacement_fast(node_id) or node_id
     if is_hue_bridge_node(node_id) or is_hue_bridge_node(live):
-        start_background_hue_bridge_ready(live, also_from_nodes=[node_id] if node_id != live else [])
+        start_background_hue_bridge_ready(
+            live,
+            also_from_nodes=[node_id] if node_id != live else [],
+            reason="hue-cmd-timeout",
+        )
+        return {
+            "ok": False,
+            "error": str(result.get("error") or "Matter server timed out"),
+        }
     return {
         "ok": False,
         "error": friendly_unavailable_error(node_id, result.get("error")),

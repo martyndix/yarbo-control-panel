@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.179] - 2026-12-07
+
+### Fixed
+- Home: **Matter server timed out** on Hue taps after a dual Bridge / dead session. Hue ready now pauses light polls, interviews the live Bridge on the CMD channel, removes the dead Hue Bridge fabric node, and restores the known-good 8s command path with listen kick. Matter agent **v167**.
+
 ## [5.0.178] - 2026-12-07
 
 ### Fixed
