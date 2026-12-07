@@ -7991,9 +7991,24 @@ function renderHomeDashboard(data, opts = {}) {
     if (status) {
         const err = data.server?.error;
         const fabric = data.fabric || {};
+        const agentVer = Number(data.server?.agent_version || 0);
+        const hue = data.server?.hue_bridge;
         let line = data.server?.ok
             ? `Matter server: connected · ${devices.length} device${devices.length === 1 ? '' : 's'}`
             : `Matter server: ${err || 'not running'}`;
+        if (agentVer > 0) {
+            line += ` · agent v${agentVer}`;
+        }
+        if (hue && hue.present) {
+            if (hue.available) {
+                line += ' · Hue Bridge ok';
+            } else {
+                const n = Number(hue.unavailable_count || 0);
+                line += n > 0
+                    ? ` · Hue Bridge unavailable (${n})`
+                    : ' · Hue Bridge unavailable';
+            }
+        }
         if (devices.length === 0) {
             const files = fabric.storage_files || [];
             const unread = fabric.unreadable_files || [];
@@ -21355,6 +21370,15 @@ document.getElementById('home-scan')?.addEventListener('click', async () => {
     }
     const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
     try {
+        // If Hue is stuck Unavailable, kick a Matter runtime restart first (returns immediately).
+        try {
+            const recover = await homeApi({ action: 'recover_runtime' }, 8000);
+            if (recover?.ok && recover.started !== false && status) {
+                status.textContent = recover.message || 'Restarting Matter to reconnect Hue, then looking for devices…';
+            }
+        } catch {
+            // Older panels without recover_runtime still run Look for devices.
+        }
         // Background job + short polls — a sync 140s wait trips Cloudflare Funnel 524.
         let started = await homeApi({ action: 'scan_start' }, 20000);
         if (!started.ok) throw new Error(started.error || 'Look for devices failed');

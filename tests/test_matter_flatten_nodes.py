@@ -576,11 +576,10 @@ def main() -> int:
     if calls or interviewed:
         raise SystemExit(f"unavailable refresh must wait before retrying {calls} {interviewed}")
 
-    # Escalate must restart the Matter runtime in-process (subscription recover),
-    # not sync-stop Docker from an HTTP path (Funnel 524).
+    # Hue escalates after one soft fail and restarts Matter runtime (subscription recover).
     agent._unavailable_refresh_at = 0.0
     agent._unavailable_reload_at = 0.0
-    agent._unavailable_fail_counts = {9: agent.UNAVAILABLE_ESCALATE_AFTER}
+    agent._unavailable_fail_counts.clear()
     stuck_bridge = {
         "id": "9:2",
         "node_id": 9,
@@ -595,7 +594,7 @@ def main() -> int:
     }
     agent._live_devices = [dict(stuck_bridge)]
     reloads: list[str] = []
-    restarts: list[str] = []
+    restarts: list[dict] = []
 
     def stuck_rpc(command, args=None, timeout=20.0, channel="cmd", listen=True, retries=2):
         calls.append((command, args, channel))
@@ -610,9 +609,12 @@ def main() -> int:
 
     agent.matter_rpc = stuck_rpc
     agent.persist_node_stubs_and_reload = lambda: reloads.append("reload") or [9]  # type: ignore[method-assign]
-    agent.restart_matter_runtime_for_unavailable = (  # type: ignore[method-assign]
-        lambda reason="": restarts.append(str(reason or "restart")) or True
-    )
+
+    def fake_restart(*, reason="", force=False):
+        restarts.append({"reason": str(reason or "restart"), "force": bool(force)})
+        return True
+
+    agent.restart_matter_runtime_for_unavailable = fake_restart  # type: ignore[method-assign]
     agent.shared_matter_container = lambda: False  # type: ignore[method-assign]
     agent.wait_node_available = lambda node_id, timeout: False  # type: ignore[method-assign]
     calls.clear()
@@ -621,7 +623,27 @@ def main() -> int:
     if reloads:
         raise SystemExit(f"auto escalate must not stub-reload Matter container {reloads}")
     if not restarts:
-        raise SystemExit("auto escalate must restart Matter runtime for stuck Hue Bridge")
+        raise SystemExit("Hue Bridge must escalate to Matter runtime restart after one soft fail")
+    if agent._unavailable_fail_counts.get(9):
+        raise SystemExit(f"successful restart must clear Hue fail counts {agent._unavailable_fail_counts}")
+
+    # Failed restart must keep fail counts so the next cycle escalates again.
+    agent._unavailable_refresh_at = 0.0
+    agent._unavailable_fail_counts.clear()
+    agent._live_devices = [dict(stuck_bridge)]
+    restarts.clear()
+    agent.restart_matter_runtime_for_unavailable = (  # type: ignore[method-assign]
+        lambda reason="", force=False: restarts.append({"reason": reason, "force": force}) or False
+    )
+    agent.maybe_refresh_unavailable_lights(background=False)
+    if not restarts:
+        raise SystemExit("failed restart path must still attempt Matter runtime restart")
+    if agent._unavailable_fail_counts.get(9, 0) < 1:
+        raise SystemExit(f"failed restart must keep Hue fail counts {agent._unavailable_fail_counts}")
+
+    summary = agent.hue_bridge_summary()
+    if not summary.get("present") or summary.get("available") is not False:
+        raise SystemExit(f"hue bridge summary {summary}")
 
     # Stale available=false must not stick when a thinner get_nodes snapshot is available.
     agent._live_devices = [

@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.147] - 2026-12-07
+
+### Fixed
+
+- Hue could stay **Unavailable** after a Matter restart because the agent only waited ~16s for CHIP to re-subscribe a large Hue Bridge, then sat on a 15‑minute cooldown. Hue now escalates after one soft fail, waits up to ~90s after restart, retries sooner if Hue is still down, and **Look for devices** kicks a background Matter restart. Home status shows `agent v…` and `Hue Bridge unavailable (N)`. Matter agent **v136**.
+
 ## [5.0.146] - 2026-12-07
 
 ### Fixed

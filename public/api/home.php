@@ -68,7 +68,7 @@ if ($action === 'sensor_history_sample') {
 }
 
 set_time_limit($action === 'commission' || $action === 'scan' ? 150 : ($action === 'setup' ? 12 : ($action === 'room_command' || $action === 'group_command' || $action === 'scene_run' || $action === 'scene_off' ? 180 : ($action === 'command' ? 100 : (in_array($action, ['tv_discover', 'tv_add', 'tv_pin', 'tv_code', 'tv_refresh'], true) ? 120 : 70)))));
-ignore_user_abort($action === 'setup' || $action === 'commission_start' || $action === 'commission_status' || $action === 'scan_start' || $action === 'scan_status');
+ignore_user_abort($action === 'setup' || $action === 'commission_start' || $action === 'commission_status' || $action === 'scan_start' || $action === 'scan_status' || $action === 'recover_runtime');
 
 try {
     $result = match ($action) {
@@ -79,6 +79,7 @@ try {
         'scan_start' => $home->scanStart(),
         'scan_status' => $home->scanStatus((string) ($input['job_id'] ?? '')),
         'scan' => $home->scanDevices(),
+        'recover_runtime' => $home->recoverRuntime(),
         'tv_discover' => (new \Yarbo\YarboHisense($projectRoot))->discover(),
         'tv_add' => (new \Yarbo\YarboHisense($projectRoot))->add((string) ($input['host'] ?? $input['ip'] ?? '')),
         'tv_pin' => (new \Yarbo\YarboHisense($projectRoot))->submitPin(

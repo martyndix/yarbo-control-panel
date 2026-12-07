@@ -65,6 +65,13 @@ final class YarboHome
      */
     private ?array $devicesLiveCache = null;
 
+    /**
+     * Agent version / Hue Bridge health from the last states() call.
+     *
+     * @var array{version?: int, runtime?: string, hue_bridge?: array<string, mixed>|null}|null
+     */
+    private ?array $matterAgentMeta = null;
+
     public function __construct(private readonly string $projectRoot)
     {
     }
@@ -843,6 +850,11 @@ final class YarboHome
             'server' => [
                 'ok' => (bool) $live['ok'],
                 'error' => (string) $live['error'],
+                'agent_version' => (int) ($this->matterAgentMeta['version'] ?? 0),
+                'runtime' => (string) ($this->matterAgentMeta['runtime'] ?? ''),
+                'hue_bridge' => is_array($this->matterAgentMeta['hue_bridge'] ?? null)
+                    ? $this->matterAgentMeta['hue_bridge']
+                    : null,
             ],
             'devices' => $devices,
             'hidden_devices' => $hiddenDevices,
@@ -4666,16 +4678,53 @@ final class YarboHome
         if ($version > 0 && $version < YarboMatterAgentClient::MIN_VERSION) {
             $agent->ensureStarted();
             $result = $agent->request(['op' => 'states'], 2.5, false);
+            $version = (int) ($result['version'] ?? 0);
         }
         if (($result['ok'] ?? false) !== true) {
             return [];
         }
+        $this->matterAgentMeta = [
+            'version' => $version,
+            'runtime' => (string) ($result['runtime'] ?? ''),
+            'hue_bridge' => is_array($result['hue_bridge'] ?? null) ? $result['hue_bridge'] : null,
+        ];
         $devices = is_array($result['devices'] ?? null) ? $result['devices'] : [];
         if ($devices === [] || self::looksLikeUninterviewedStub($devices)) {
             return [];
         }
 
         return $devices;
+    }
+
+    /**
+     * Kick a background Matter runtime restart so CHIP re-subscribes the Hue Bridge.
+     *
+     * @return array<string, mixed>
+     */
+    public function recoverRuntime(): array
+    {
+        $agent = YarboMatterAgentClient::fromEnv();
+        $result = $agent->request(['op' => 'recover_runtime', 'force' => true, 'reason' => 'home'], 8.0);
+        if (!($result['ok'] ?? false) && YarboMatterAgentClient::isUnknownCommandError($result)) {
+            return [
+                'ok' => false,
+                'error' => 'Update the panel so Matter can restart and reconnect Hue.',
+            ];
+        }
+        if (!($result['ok'] ?? false)) {
+            return [
+                'ok' => false,
+                'error' => (string) ($result['error'] ?? 'Could not restart Matter for Hue'),
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'started' => (bool) ($result['started'] ?? true),
+            'message' => (string) ($result['message'] ?? 'Restarting Matter to reconnect Hue…'),
+            'version' => (int) ($result['version'] ?? 0),
+            'hue_bridge' => is_array($result['hue_bridge'] ?? null) ? $result['hue_bridge'] : null,
+        ];
     }
 
     /**
