@@ -74,10 +74,11 @@ assert_true(str_contains($js, "'rename', 'room_save', 'group_save'"), 'rename pa
 
 $change = (string) file_get_contents(__DIR__ . '/../CHANGELOG.md');
 assert_true(
-    str_contains($change, '## [5.0.199]')
+    str_contains($change, '## [5.0.200]')
+    || str_contains($change, '## [5.0.199]')
     || str_contains($change, '## [5.0.198]')
     || str_contains($change, '## [5.0.197]'),
-    'changelog 5.0.199'
+    'changelog 5.0.200'
 );
 
 echo "ok: home rename/room/group save under lock\n";

@@ -908,6 +908,8 @@ assert_true(YarboMatterFabric::classifyByName('light', 'Hall') === 'light', 'Hal
 assert_true(YarboMatterFabric::nameLooksPlug('GRILLPLATS Plug') === true, 'GRILLPLATS Plug name looks plug');
 assert_true(YarboMatterFabric::nameLooksPlug('INSPELNING') === true, 'INSPELNING product looks plug');
 assert_true(YarboMatterFabric::nameLooksPlug('Fly Killer') === true, 'Fly Killer name looks plug');
+assert_true(YarboMatterFabric::nameLooksPlug('Fountain') === true, 'Fountain name looks plug');
+assert_true(YarboMatterFabric::nameLooksPlug('Pond Wall Light') === false, 'Pond Wall Light is not a plug');
 assert_true(YarboHome::deviceAcceptsCommand('13:200', 'brightness', 'plug') === false, 'plug rejects brightness');
 assert_true(YarboMatterFabric::classifyByName('light', 'GRILLPLATS Plug 2', 'GRILLPLATS Plug') === 'plug', 'GRILLPLATS light type becomes plug');
 $grill = YarboMatterFabric::reclassifyRow([
@@ -966,7 +968,7 @@ assert_true(YarboMatterFabric::switchRowIsLoadRelay([
 assert_true(str_contains($js, 'kind === \'switch\') return true'), 'JS treats switch+On/Off as load relay');
 assert_true(str_contains($js, 'wall\\s*(module|switch)'), 'JS wall module is a load relay not a remote');
 assert_true(str_contains($agent = (string) file_get_contents(dirname(__DIR__) . '/scripts/matter_agent.py'), 'Read OnOff back'), 'On/Off commands read relay state back');
-assert_true(str_contains($agent, 'AGENT_VERSION = 186'), 'Matter agent v185');
+assert_true(str_contains($agent, 'AGENT_VERSION = 187'), 'Matter agent v185');
 assert_true(str_contains($agent, 'def name_looks_plug'), 'agent classifies plugs by name');
 assert_true(str_contains($agent, 'def repair_misclassified_plugs_by_name'), 'agent repairs GRILLPLATS light rows');
 assert_true(str_contains($agent, 'COMMAND_SLOTS = 4'), 'device_command uses concurrent command slots');
@@ -1050,6 +1052,7 @@ assert_true(str_contains($js, 'function homeMembersAllUnavailable'), 'group head
 assert_true(str_contains($js, 'Panel gateway timed out (524)'), '524 Funnel timeout is recognized');
 assert_true(str_contains($homePhp, 'YarboMatterAgentClient::MIN_VERSION'), 'Home recycles a stale Matter agent from states');
 $change = (string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md');
+assert_true(str_contains($change, '## [5.0.200]'), 'changelog 5.0.200');
 assert_true(str_contains($change, '## [5.0.199]'), 'changelog 5.0.199');
 assert_true(str_contains($change, '## [5.0.198]'), 'changelog 5.0.198');
 assert_true(str_contains($change, '## [5.0.196]'), 'changelog 5.0.196');

@@ -44,7 +44,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 186
+AGENT_VERSION = 187
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -1285,7 +1285,21 @@ def rematch_home_to_live_hue_node(
             ),
             None,
         )
+        if rematch_target_collides(device_id, new_id, label):
+            print(
+                f"matter: Hue bulk rematch refused {device_id} -> {new_id} "
+                f"(collides with another Home device) ({label})",
+                flush=True,
+            )
+            return
         n = persist_remapped_endpoint(device_id, new_id)
+        if n is None:
+            print(
+                f"matter: Hue bulk rematch deferred {device_id} -> {new_id} "
+                f"(home.json lock busy) ({label})",
+                flush=True,
+            )
+            return
         remap_live_device_id(device_id, new_id)
         try:
             new_ep = int(new_id.split(":", 1)[1])
@@ -1358,9 +1372,7 @@ def rematch_home_to_live_hue_node(
                     row["kind"] = target_kind
                     row["available"] = True
                 _live_devices.append(row)
-        if n <= 0:
-            n = 1
-        changed += n
+        changed += max(1, int(n or 0))
         matched.append({"from": device_id, "to": new_id, "name": label, "kind": target_kind})
         already.add(device_id)
         if target_kind in ("plug", "relay", "switch"):
@@ -1397,9 +1409,11 @@ def rematch_home_to_live_hue_node(
         elif home_kind == "light":
             pass
         elif home_kind == "plug":
-            # Hue often types plugs as On/Off lights. Prefer plug bucket, then
-            # uniquely named Bridged lights — rematch still forces kind=plug.
-            search_maps = [bucket, live_by_bucket.get("light") or {}]
+            # Plugs may be typed as On/Off lights under the SAME unique name
+            # (Fountain / Fly Killer). Use the plug+light fallback map — never
+            # a second pass over the whole light map (that risked landing a plug
+            # on another bulb when names were confused).
+            search_maps = [hue_plug_rematch_name_map(flat_rows, node_id)]
 
         new_id = None
         used = label
@@ -1545,6 +1559,48 @@ def remap_home_node_id(store: dict[str, Any], old_node: int, new_node: int) -> i
     return changed
 
 
+def rematch_target_collides(old_id: str, new_id: str, label: str) -> bool:
+    """True when new_id already belongs to a differently named Home device.
+
+    Remapping Fountain onto Pond Wall Light's endpoint merged live rows so taps
+    on one tile controlled the other, and room assigns followed the wrong id.
+    """
+    if not new_id or new_id == old_id:
+        return False
+    key = normalize_hue_label(label)
+    if not key or _hue_label_is_generic(key):
+        return False
+
+    def other_name(raw: str) -> bool:
+        held = normalize_hue_label(raw)
+        if not held or _hue_label_is_generic(held) or held == key:
+            return False
+        if key.startswith(held + " ") or held.startswith(key + " "):
+            return False
+        return True
+
+    labels = home_device_labels()
+    if other_name(str(labels.get(new_id) or "")):
+        return True
+    path = ROOT / "data" / "home.json"
+    try:
+        store = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        store = {}
+    if isinstance(store, dict):
+        for row in store.get("last_devices") or []:
+            if not isinstance(row, dict):
+                continue
+            if str(row.get("id") or "") != new_id:
+                continue
+            if other_name(str(row.get("name") or "")):
+                return True
+    live = live_row(new_id) or {}
+    if other_name(str(live.get("name") or "")):
+        return True
+    return False
+
+
 def rematch_one_hue_device(device_id: str, *, allow_rpc: bool = False) -> str | None:
     """Remap a single Home Hue id onto the live Bridge by unique name.
 
@@ -1668,7 +1724,22 @@ def rematch_one_hue_device(device_id: str, *, allow_rpc: bool = False) -> str | 
             }
         )
     if new_id != device_id:
-        persist_remapped_endpoint(device_id, new_id)
+        if rematch_target_collides(device_id, new_id, label):
+            print(
+                f"matter: Hue rematch refused {device_id} -> {new_id} "
+                f"(collides with another Home device) ({label})",
+                flush=True,
+            )
+            return None
+        persisted = persist_remapped_endpoint(device_id, new_id)
+        if persisted is None:
+            # Lock busy: keep the old id so rooms/groups stay addressable.
+            print(
+                f"matter: Hue rematch deferred {device_id} -> {new_id} "
+                f"(home.json lock busy) ({label})",
+                flush=True,
+            )
+            return None
         remap_live_device_id(device_id, new_id)
         patch_live_device(new_id, patch, sticky=True)
         if patch["kind"] in ("plug", "relay", "switch"):
@@ -2062,17 +2133,30 @@ def persist_home_device_kind(device_id: str, kind: str) -> bool:
         return changed
 
 
-def persist_remapped_endpoint(old_id: str, new_id: str) -> int:
-    with home_store_lock() as locked:
-        if not locked:
-            print("matter: home.json lock busy — skip endpoint remap persist", flush=True)
-            return 0
-        store = read_home_store()
-        if store is None:
-            return 0
-        changed = remap_home_endpoint_id(store, old_id, new_id)
-        if changed:
-            write_home_store(store)
+def persist_remapped_endpoint(old_id: str, new_id: str) -> int | None:
+    """Rewrite home.json ids. Returns change count, or None if the lock was busy.
+
+    Callers must NOT remap live rows when this returns None — otherwise Home shows
+    the new id while rooms/groups stay on the old id (assigns look unsaved).
+    """
+    changed = 0
+    locked_ok = False
+    for attempt in range(4):
+        with home_store_lock() as locked:
+            if not locked:
+                time.sleep(0.05 * (attempt + 1))
+                continue
+            locked_ok = True
+            store = read_home_store()
+            if store is None:
+                return 0
+            changed = remap_home_endpoint_id(store, old_id, new_id)
+            if changed:
+                write_home_store(store)
+            break
+    if not locked_ok:
+        print("matter: home.json lock busy — skip endpoint remap persist", flush=True)
+        return None
     autos_path = ROOT / "data" / "home-automations.json"
     try:
         autos = json.loads(autos_path.read_text(encoding="utf-8"))
@@ -2143,8 +2227,12 @@ def remap_device_endpoint(old_id: str, new_endpoint: int) -> str:
     new_id = f"{node_id}:{new_endpoint}"
     if new_id == old_id:
         return old_id
+    if rematch_target_collides(old_id, new_id, str((live_row(old_id) or {}).get("name") or "")):
+        return old_id
+    persisted = persist_remapped_endpoint(old_id, new_id)
+    if persisted is None:
+        return old_id
     remap_live_device_id(old_id, new_id)
-    persist_remapped_endpoint(old_id, new_id)
     return new_id
 
 
@@ -10552,8 +10640,8 @@ def name_looks_plug(text: str) -> bool:
         return True
     if re.search(r"\b(outlet|socket)\b", t):
         return True
-    # Fly Killer is a Hue smart plug whose product/label often omits "plug".
-    return bool(re.search(r"\b(grillplats|inspelning|fly\s*killer)\b", t))
+    # Fly Killer / Fountain omit "plug" in the Hue/Home label; GRILLPLATS/INSPELNING too.
+    return bool(re.search(r"\b(grillplats|inspelning|fly\s*killer|fountain)\b", t))
 
 
 def switch_row_is_load_relay(row: dict[str, Any]) -> bool:

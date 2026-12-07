@@ -19,7 +19,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 186, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 187, agent.AGENT_VERSION
     assert agent.name_looks_plug("GRILLPLATS Plug 2")
     assert agent.name_looks_plug("INSPELNING")
     assert agent.name_looks_plug("Fly Killer")

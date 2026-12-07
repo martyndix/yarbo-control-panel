@@ -890,8 +890,8 @@ final class YarboMatterFabric
             return true;
         }
 
-        // Fly Killer is a Hue smart plug whose product/label often omits "plug".
-        return preg_match('/\b(grillplats|inspelning|fly\s*killer)\b/', $text) === 1;
+        // Fly Killer / Fountain omit "plug" in the Hue/Home label; GRILLPLATS/INSPELNING too.
+        return preg_match('/\b(grillplats|inspelning|fly\s*killer|fountain)\b/', $text) === 1;
     }
 
     /**

@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.200] - 2026-12-08
+
+### Fixed
+- Home: room/group assigns still vanished after Hue rematch when `home.json` was locked — live ids moved while rooms stayed on the old id. Rematch now retries the lock and refuses to move live rows until disk meta follows. Also refuses remapping onto another Home device’s endpoint (Fountain plug vs Pond Wall Light bulb cross-control), treats **Fountain** as a plug by name, and stops bulk plug rematch from scanning the whole light map. Matter agent **v187**.
+
 ## [5.0.199] - 2026-12-08
 
 ### Fixed
