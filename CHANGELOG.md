@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.184] - 2026-12-07
+
+### Fixed
+- Home: Hue Spot taps still toasted PHP **Matter command timed out** when an 8s CHIP try plus Hue ready/interview on the same CMD channel overran the 12s client cut-off. Hue On/Off now uses a 5s CHIP budget, skips listen kick on that path, and only rematches in the background when the Bridge is already listening — no stacked interview/restart on every timeout. Errors include `node:endpoint`. Matter agent **v172**.
+
 ## [5.0.183] - 2026-12-07
 
 ### Fixed

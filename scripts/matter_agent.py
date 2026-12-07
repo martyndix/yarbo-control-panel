@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 171
+AGENT_VERSION = 172
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -10624,7 +10624,15 @@ def color_payload(attributes: dict[str, Any], endpoint: int, type_ids: list[int]
     }
 
 
-def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload: dict[str, Any]) -> dict[str, Any]:
+def device_command(
+    node_id: int,
+    endpoint: int,
+    cluster: int,
+    name: str,
+    payload: dict[str, Any],
+    *,
+    timeout: float | None = None,
+) -> dict[str, Any]:
     """Send a lighting/plug cluster command — same shape as the working v148 path.
 
     python-matter-server expects: device_command(node_id, endpoint_id, cluster 6, On/Off).
@@ -10641,8 +10649,14 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
         print(f"matter: Hue command redirect node {node_id} -> {redirect}", flush=True)
         node_id = redirect
 
+    hue = bool(is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id))
+    # Hue must return under PHP's ~12s. 8s + slot + rematch raced the cut-off and
+    # toasted Matter command timed out (agent never answered). Keep Hue CHIP short.
+    chip_timeout = float(timeout) if timeout is not None else (5.0 if hue else 8.0)
+
     def send(nid: int | None = None) -> dict[str, Any]:
         use = node_id if nid is None else nid
+        started = time.time()
         rpc = matter_rpc(
             "device_command",
             {
@@ -10652,12 +10666,28 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
                 "command_name": name,
                 "payload": payload,
             },
-            # Known-good (v148): 8s CHIP try + kick_listening. Skip Hue OnOff
-            # read-back so the whole PHP request still fits under ~12s.
-            timeout=8.0,
+            timeout=chip_timeout,
             retries=1,
+            listen=not hue,
         )
-        return rpc if not rpc.get("ok") else {"ok": True}
+        elapsed = time.time() - started
+        if not rpc.get("ok"):
+            err = str(rpc.get("error") or "Matter server timed out")
+            print(
+                f"matter: device_command {use}:{endpoint} {name} failed in {elapsed:.1f}s: {err}",
+                flush=True,
+            )
+            if matter_command_timed_out(rpc):
+                return {
+                    "ok": False,
+                    "error": f"Matter server timed out ({use}:{endpoint} {name})",
+                }
+            return rpc
+        print(
+            f"matter: device_command {use}:{endpoint} {name} ok in {elapsed:.1f}s",
+            flush=True,
+        )
+        return {"ok": True}
 
     def attempt(nid: int) -> dict[str, Any]:
         begin_command()
@@ -10667,7 +10697,7 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
             end_command()
 
     # Do not burn the PHP budget waiting for a slot.
-    if not _command_slots.acquire(timeout=2.0):
+    if not _command_slots.acquire(timeout=1.5):
         return {"ok": False, "error": "Matter server is busy — try again"}
     try:
         result = attempt(node_id)
@@ -10677,27 +10707,20 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
         # unavailable for Hue recovery (do not interview inline; PHP has ~12s).
         if not node_unavailable(result) and not matter_command_timed_out(result):
             return result
-        if not (is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id)):
+        if not hue:
             if node_unavailable(result):
                 pass  # fall through to generic recover
             else:
                 return result
+        else:
+            # Listening/available Hue: do not stack interview/restart on CMD —
+            # that made the next taps also miss PHP's 12s window.
+            return result
     finally:
         _command_slots.release()
 
-    # Do not interview inline (blows PHP 12s). Background only.
+    # Non-Hue unavailable only.
     start_background_recover()
-    live = hue_bridge_replacement_fast(node_id) or node_id
-    if is_hue_bridge_node(node_id) or is_hue_bridge_node(live):
-        start_background_hue_bridge_ready(
-            live,
-            also_from_nodes=[node_id] if node_id != live else [],
-            reason="hue-cmd-timeout",
-        )
-        return {
-            "ok": False,
-            "error": str(result.get("error") or "Matter server timed out"),
-        }
     return {
         "ok": False,
         "error": friendly_unavailable_error(node_id, result.get("error")),
@@ -14470,7 +14493,8 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                     and matter_command_timed_out(rpc)
                     and (is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id))
                 ):
-                    # Rematch again in case live names just landed; do not CHIP retry.
+                    # Rematch from memory only. Do not interview/restart here —
+                    # that blocked CMD and the next tap hit PHP Matter command timed out.
                     remapped = rematch_one_hue_device(device_id, allow_rpc=False)
                     if remapped and remapped != device_id:
                         device_id = remapped
@@ -14478,13 +14502,35 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                             node_id, endpoint = parse_id(device_id)
                         except ValueError:
                             pass
-                    if not hue_bridge_ready_in_flight():
+                    hue = hue_bridge_summary()
+                    if (
+                        not _listening
+                        or not hue.get("present")
+                        or not hue.get("available")
+                    ) and not hue_bridge_ready_in_flight():
                         live = hue_bridge_replacement_fast(node_id) or node_id
                         start_background_hue_bridge_ready(
                             live,
                             also_from_nodes=[node_id] if node_id != live else [],
                             reason="hue-tap-timeout",
                         )
+                    else:
+                        live = hue_bridge_replacement_fast(node_id) or node_id
+
+                        def _bg_rematch() -> None:
+                            try:
+                                rematch_home_to_live_hue_node(
+                                    live,
+                                    also_from_nodes=[node_id] if node_id != live else [],
+                                )
+                            except Exception as exc:  # noqa: BLE001
+                                print(f"matter: Hue rematch after tap failed: {exc}", flush=True)
+
+                        threading.Thread(
+                            target=_bg_rematch,
+                            daemon=True,
+                            name="hue-tap-rematch",
+                        ).start()
                 if not rpc.get("ok") and is_unsupported_cluster(rpc):
                     rpc, device_id = retry_lighting_command(
                         node_id,
