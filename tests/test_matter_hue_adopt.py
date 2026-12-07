@@ -33,7 +33,7 @@ def _node(node_id: int, *, available: bool, vendor: str, product: str, is_bridge
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 161, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 162, agent.AGENT_VERSION
     with tempfile.TemporaryDirectory() as tmp:
         _run_adopt(Path(tmp))
 
@@ -118,15 +118,20 @@ def _run_adopt(root: Path) -> None:
     assert row.get("ok") is True, row
     assert row.get("live_node") == 13, row
     assert remaps == [(12, 13)], remaps
-    assert rematch_calls == [1], rematch_calls
     assert elapsed < 2.0, elapsed
     assert any(r.get("id") == "13:10" for r in agent._live_devices), agent._live_devices
     assert "12" in str(row.get("message") or "") and "13" in str(row.get("message") or ""), row
-    assert "Rematched 1" in str(row.get("message") or ""), row
+    assert "background" in str(row.get("message") or "").lower(), row
+    assert row.get("rematch") == "background", row
     assert "Probe On" not in str(row.get("message") or ""), row
-    assert len(row.get("matched") or []) == 1, row
     subscribe_started.wait(1.0)
     assert subscribe_started.is_set()
+    # Rematch runs in the background so Use live Hue Bridge stays under PHP 45s.
+    for _ in range(50):
+        if rematch_calls:
+            break
+        time.sleep(0.02)
+    assert rematch_calls == [1], rematch_calls
 
     agent.primary_interface = lambda: "eth0"  # type: ignore[method-assign]
     agent._host_iface_addrs = lambda iface: {"ipv4": ["192.168.20.253/24"], "ipv6": []}  # type: ignore[method-assign]
@@ -160,7 +165,7 @@ def _run_adopt(root: Path) -> None:
     assert diag.get("can_adopt") is True, diag
     assert "Use live Hue Bridge" in str(diag.get("hint") or ""), diag
 
-    print("ok: adopt_hue_bridge node remap + kind-aware rematch")
+    print("ok: adopt_hue_bridge fast remap + background rematch")
 
 
 if __name__ == "__main__":

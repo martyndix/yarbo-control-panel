@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 161
+AGENT_VERSION = 162
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -2240,9 +2240,9 @@ def remap_live_device_node_ids(old_node: int, new_node: int, *, mark_available: 
 def adopt_live_hue_bridge() -> dict[str, Any]:
     """Remap Home from an unavailable Hue Bridge node onto the live one.
 
-    Rewrite node ids (12→13), then rematch existing Hue Home ids by unique name.
-    Kind-aware (plugs stay plugs). No light probe and no full-fabric flatten into
-    last_devices — that path created vacuum duplicates after a power cut.
+    Rewrite node ids (12→13) immediately, then rematch Hue endpoints in the
+    background (kind-aware). Inline rematch blocked on get_node and toasted
+    Matter command timed out under PHP's 45s adopt budget.
     """
     bridges = list_hue_bridge_nodes(timeout=8.0, channel=POLL_CHANNEL, allow_disk=True)
     live = [row for row in bridges if row.get("available")]
@@ -2286,17 +2286,22 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
         print(f"matter: adopted Hue Bridge node {old_node} -> {new_node} ({n} ids)", flush=True)
 
     dead_ids = [int(row["node_id"]) for row in dead]
-    name_match: dict[str, Any] = {"matched": [], "changed": 0, "live_names": 0}
-    try:
-        # Rematch only existing Hue Home ids by unique name (kind-aware). No probe,
-        # no full-fabric flatten into last_devices — that path made vacuum dups.
-        name_match = rematch_home_to_live_hue_node(new_node, also_from_nodes=dead_ids)
-        changed += int(name_match.get("changed") or 0)
-    except Exception as exc:  # noqa: BLE001
-        print(f"matter: Hue adopt rematch failed: {exc}", flush=True)
-        name_match = {"matched": [], "changed": 0, "error": str(exc), "live_names": 0}
 
-    def _bg_hue_ready(live_id: int = new_node) -> None:
+    def _bg_hue_ready(
+        live_id: int = new_node,
+        from_nodes: list[int] = list(dead_ids),
+    ) -> None:
+        # get_node + rematch of a full Hue Bridge routinely exceeds PHP's 45s
+        # adopt budget ("Matter command timed out" on Use live Hue Bridge).
+        try:
+            match = rematch_home_to_live_hue_node(live_id, also_from_nodes=from_nodes)
+            print(
+                f"matter: Hue adopt rematch matched={len(match.get('matched') or [])} "
+                f"live_names={match.get('live_names') or 0}",
+                flush=True,
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"matter: Hue adopt rematch failed: {exc}", flush=True)
         try:
             kick_listening()
         except Exception as exc:  # noqa: BLE001
@@ -2305,14 +2310,13 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
         print(f"matter: Hue adopt subscribe watch armed for node {live_id}", flush=True)
 
     threading.Thread(target=_bg_hue_ready, name="hue-adopt-subscribe", daemon=True).start()
-    matched = name_match.get("matched") if isinstance(name_match.get("matched"), list) else []
+    matched: list[dict[str, Any]] = []
     if adopted:
         msg = (
             f"Moved Home from Hue Bridge node(s) "
             f"{', '.join(str(item['from']) for item in adopted)} onto live node {new_node}. "
-            f"Rematched {len(matched)} Hue device(s) by name "
-            f"(live_names={name_match.get('live_names') or 0}). "
-            "Plugs stay plugs; vacuums/heaters were not touched."
+            "Endpoint rematch is running in the background — try a light in a moment. "
+            "Plugs stay plugs; vacuums/heaters are not touched."
         )
     else:
         msg = f"Nothing to remap onto live Hue Bridge node {new_node}."
@@ -2331,8 +2335,9 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
     return {
         "ok": True,
         "adopted": adopted,
-        "matched": matched if adopted else [],
-        "live_names": int(name_match.get("live_names") or 0) if adopted else 0,
+        "matched": [],
+        "live_names": 0,
+        "rematch": "background",
         "live_node": new_node,
         "changed": changed,
         "message": msg,

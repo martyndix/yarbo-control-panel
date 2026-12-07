@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.174] - 2026-12-07
+
+### Fixed
+- Home: **Use live Hue Bridge** no longer waits on a live Hue `get_node` rematch (that toasted **Matter command timed out** under the 45s budget). Node remap returns immediately; endpoint rematch + listen run in the background. Matter agent **v162**.
+
 ## [5.0.173] - 2026-12-07
 
 ### Fixed
