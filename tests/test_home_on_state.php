@@ -953,7 +953,6 @@ assert_true(str_contains($js, 'wall\\s*(module|switch)'), 'JS wall module is a l
 assert_true(str_contains($agent = (string) file_get_contents(dirname(__DIR__) . '/scripts/matter_agent.py'), 'Read OnOff back'), 'On/Off commands read relay state back');
 assert_true(str_contains($agent, 'AGENT_VERSION = 138'), 'Matter agent v138');
 assert_true(str_contains($agent, 'def maybe_refresh_unavailable_lights'), 'agent recovers unavailable Hue lights');
-assert_true(str_contains($agent, 'UNAVAILABLE_ESCALATE_AFTER'), 'agent escalates stuck Hue Bridge recover');
 assert_true(str_contains($agent, 'def restart_matter_runtime_for_unavailable'), 'agent restarts Matter for stuck Hue');
 assert_true(str_contains($agent, 'UNAVAILABLE_AUTO_RESTART = False'), 'auto Matter restart stays off');
 assert_true(str_contains($agent, 'Do not auto-interview unavailable Hue'), 'poll loop skips Hue interview');

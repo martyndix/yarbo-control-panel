@@ -1574,7 +1574,7 @@ def restart_matter_runtime_for_unavailable(
     ]
     watch = [nid for nid in watch if nid > 0]
     if watch:
-        interview_node_ids(watch[:SCAN_NODE_CAP], timeout=UNAVAILABLE_INTERVIEW_TIMEOUT_S)
+        interview_node_ids(watch[:SCAN_NODE_CAP], timeout=45.0)
         wait_any_node_available(watch[:SCAN_NODE_CAP], UNAVAILABLE_POST_RESTART_WAIT_S)
         refresh_live_from_nodes()
     leftover = unavailable_light_node_ids()
