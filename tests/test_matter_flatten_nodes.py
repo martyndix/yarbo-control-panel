@@ -491,6 +491,55 @@ def main() -> int:
     if any(item[0] == "read_attribute" for item in calls):
         raise SystemExit(f"node must cool down after a poll timeout {calls}")
 
+    # Unavailable Hue lights must be re-checked even while other Matter devices poll.
+    calls.clear()
+    interviewed: list[int] = []
+    agent._unavailable_refresh_at = 0.0
+    agent._live_devices = [
+        {"id": "9:2", "node_id": 9, "endpoint": 2, "kind": "light", "on": True, "available": False, "name": "Bathroom 1"},
+        {"id": "9:3", "node_id": 9, "endpoint": 3, "kind": "light", "on": True, "available": False, "name": "Bathroom 2"},
+        {"id": "2:1", "node_id": 2, "endpoint": 1, "kind": "heater", "available": True},
+    ]
+    if agent.unavailable_light_node_ids() != [9]:
+        raise SystemExit(f"unavailable light nodes {agent.unavailable_light_node_ids()}")
+    if agent.light_poll_groups():
+        raise SystemExit(f"unavailable lights must not enter poll groups {agent.light_poll_groups()}")
+
+    recovered_bridge = hue_bridge(2)
+    recovered_bridge["node_id"] = 9
+
+    def fake_recover(command, args=None, timeout=20.0, channel="cmd", listen=True, retries=2):
+        calls.append((command, args, channel))
+        if command == "get_nodes":
+            # First get_nodes still reports unavailable; interview then brings it back.
+            if not interviewed:
+                stuck = dict(recovered_bridge)
+                stuck["available"] = False
+                return {"ok": True, "result": [stuck]}
+            return {"ok": True, "result": [recovered_bridge]}
+        if command == "interview_node":
+            interviewed.append(int((args or {}).get("node_id") or 0))
+            return {"ok": True, "result": None}
+        return {"ok": False, "error": "no"}
+
+    agent.matter_rpc = fake_recover
+    agent.maybe_refresh_unavailable_lights()
+    if not any(command == "get_nodes" for command, _args, _ch in calls):
+        raise SystemExit(f"unavailable refresh must get_nodes {calls}")
+    if interviewed != [9]:
+        raise SystemExit(f"unavailable Hue node must be interviewed {interviewed}")
+    recovered = agent.current_live_devices()
+    if not any(
+        row.get("available") is not False and str(row.get("id") or "").startswith("9:")
+        for row in recovered
+    ):
+        raise SystemExit(f"unavailable refresh did not bring Hue lights back {recovered}")
+    calls.clear()
+    interviewed.clear()
+    agent.maybe_refresh_unavailable_lights()
+    if calls or interviewed:
+        raise SystemExit(f"unavailable refresh must wait before retrying {calls} {interviewed}")
+
     calls.clear()
     agent._poll_node_backoff.clear()
     agent._poll_color_at = 0.0

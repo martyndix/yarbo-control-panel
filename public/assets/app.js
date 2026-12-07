@@ -6050,6 +6050,11 @@ function syncHomeAlertsForDevice(id) {
     syncHomeHeadingActive(groupHeading, groupMembers);
 }
 
+function homeMembersAllUnavailable(members) {
+    const lights = (members || []).filter((d) => homeIsLight(d));
+    return lights.length > 0 && lights.every((d) => d && d.available === false);
+}
+
 function homeMembersHaveLight(members) {
     return (members || []).some((d) => homeIsLight(d));
 }
@@ -7194,22 +7199,25 @@ function homeGroupSelectHtml(d, rooms) {
 function homeRoomHeadingHtml(room, members) {
     const on = Boolean(room.on);
     const active = room.has_active != null ? Boolean(room.has_active) : homeHeadingHasActive(members, on);
-    const switchable = homeMembersHaveLight(members) || homeRoomSwitchable(room);
+    const allUnavailable = homeMembersAllUnavailable(members);
+    const switchable = !allUnavailable && (homeMembersHaveLight(members) || homeRoomSwitchable(room));
     const dimmable = homeMembersDimmable(members) || Boolean(room.dimmable);
     const expanded = homeExpandedRooms.has(room.id);
     const bright = switchable && dimmable
         ? homeBrightControlHtml(`data-home-room-bright="${escapeHtml(room.id)}"`, room.brightness ?? (on ? 100 : 0))
         : '';
-    const tod = homeClusterAdaptiveHtml(`data-home-room-adaptive="${escapeHtml(room.id)}"`, members);
-    const toggle = switchable
-        ? `<button type="button" class="btn btn-secondary btn-compact" data-home-room-toggle="${escapeHtml(room.id)}">${on ? 'Off' : 'On'}</button>`
-        : '';
+    const tod = allUnavailable ? '' : homeClusterAdaptiveHtml(`data-home-room-adaptive="${escapeHtml(room.id)}"`, members);
+    const toggle = allUnavailable
+        ? `<span class="home-device-meta">Unavailable</span>`
+        : (switchable
+            ? `<button type="button" class="btn btn-secondary btn-compact" data-home-room-toggle="${escapeHtml(room.id)}">${on ? 'Off' : 'On'}</button>`
+            : '');
     const name = homeManageOpen
         ? `<input type="text" class="home-device-name-input" data-home-room-name="${escapeHtml(room.id)}" value="${escapeHtml(room.name)}" maxlength="32" aria-label="Room name">`
         : `<h3 class="home-room-title">${escapeHtml(room.name)}</h3>`;
     const count = Number(room.count || 0);
     return `<div class="home-room-group${expanded ? ' is-open' : ''}" data-home-room-group="${escapeHtml(room.id)}">
-        <div class="home-room${on ? ' is-on' : ''}${active ? ' has-active' : ''}" data-home-room="${escapeHtml(room.id)}">
+        <div class="home-room${on && !allUnavailable ? ' is-on' : ''}${active && !allUnavailable ? ' has-active' : ''}${allUnavailable ? ' home-device--unavailable' : ''}" data-home-room="${escapeHtml(room.id)}">
         ${homeReorderHandleHtml()}
         <button type="button" class="home-room-expand" data-home-room-expand="${escapeHtml(room.id)}" aria-expanded="${expanded ? 'true' : 'false'}" title="${expanded ? 'Hide lights in this room' : 'Show lights in this room'}" aria-label="${expanded ? 'Hide lights in this room' : 'Show lights in this room'}">${expanded ? '−' : '+'}</button>
         <div class="home-device-label">
@@ -7232,22 +7240,25 @@ function homeRoomHeadingHtml(room, members) {
 function homeGroupHeadingHtml(group, members) {
     const on = Boolean(group.on);
     const active = group.has_active != null ? Boolean(group.has_active) : homeHeadingHasActive(members, on);
-    const switchable = homeMembersHaveLight(members) || homeGroupSwitchable(group);
+    const allUnavailable = homeMembersAllUnavailable(members);
+    const switchable = !allUnavailable && (homeMembersHaveLight(members) || homeGroupSwitchable(group));
     const dimmable = homeMembersDimmable(members) || Boolean(group.dimmable);
     const expanded = homeExpandedGroups.has(group.id);
     const bright = switchable && dimmable
         ? homeBrightControlHtml(`data-home-group-bright="${escapeHtml(group.id)}"`, group.brightness ?? (on ? 100 : 0))
         : '';
-    const tod = homeClusterAdaptiveHtml(`data-home-group-adaptive="${escapeHtml(group.id)}"`, members);
-    const toggle = switchable
-        ? `<button type="button" class="btn btn-secondary btn-compact" data-home-group-toggle="${escapeHtml(group.id)}">${on ? 'Off' : 'On'}</button>`
-        : '';
+    const tod = allUnavailable ? '' : homeClusterAdaptiveHtml(`data-home-group-adaptive="${escapeHtml(group.id)}"`, members);
+    const toggle = allUnavailable
+        ? `<span class="home-device-meta">Unavailable</span>`
+        : (switchable
+            ? `<button type="button" class="btn btn-secondary btn-compact" data-home-group-toggle="${escapeHtml(group.id)}">${on ? 'Off' : 'On'}</button>`
+            : '');
     const name = homeManageOpen
         ? `<input type="text" class="home-device-name-input" data-home-group-name="${escapeHtml(group.id)}" value="${escapeHtml(group.name)}" maxlength="32" aria-label="Group name">`
         : `<h3 class="home-room-title">${escapeHtml(group.name)}</h3>`;
     const count = Number(group.count || 0);
     return `<div class="home-group${expanded ? ' is-open' : ''}" data-home-group="${escapeHtml(group.id)}">
-        <div class="home-room home-group-heading${on ? ' is-on' : ''}${active ? ' has-active' : ''}">
+        <div class="home-room home-group-heading${on && !allUnavailable ? ' is-on' : ''}${active && !allUnavailable ? ' has-active' : ''}${allUnavailable ? ' home-device--unavailable' : ''}">
         ${homeReorderHandleHtml()}
         <button type="button" class="home-room-expand" data-home-group-expand="${escapeHtml(group.id)}" aria-expanded="${expanded ? 'true' : 'false'}" title="${expanded ? 'Hide lights in this group' : 'Show lights in this group'}" aria-label="${expanded ? 'Hide lights in this group' : 'Show lights in this group'}">${expanded ? '−' : '+'}</button>
         <div class="home-device-label">

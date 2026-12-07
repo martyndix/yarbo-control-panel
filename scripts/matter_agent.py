@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 131
+AGENT_VERSION = 132
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -223,6 +223,11 @@ FIRST_SCAN_DELAY_S = 90.0
 SCAN_NODE_CAP = 2
 SCAN_POST_INTERVIEW_S = 6.0
 SCAN_RETRY_WAIT_S = 10.0
+# Light poll skips available=false nodes so they do not block the CHIP stack.
+# Re-check them often enough that a Hue Bridge that comes back (or needs a
+# short interview) does not stay Unavailable until the 15-minute scan.
+UNAVAILABLE_REFRESH_S = 45.0
+_unavailable_refresh_at = 0.0
 # Background reads share the Matter server with light commands. Keep each one
 # short, and leave a node alone after it fails to answer so the next tap is
 # not queued behind another full-bridge colour read.
@@ -6160,6 +6165,60 @@ def light_poll_groups() -> dict[int, list[int]]:
     return groups
 
 
+def unavailable_light_node_ids() -> list[int]:
+    """Matter node ids for lights/groups the server currently marks unavailable."""
+    found: list[int] = []
+    seen: set[int] = set()
+    for row in current_live_devices():
+        if not isinstance(row, dict) or row.get("available") is not False:
+            continue
+        kind = str(row.get("kind") or "")
+        if kind in ("switch", "vacuum", "plug", "heater", "sensor", "camera", "door", "hub"):
+            continue
+        try:
+            node_id = int(row.get("node_id") or 0)
+        except (TypeError, ValueError):
+            node_id = 0
+        if node_id <= 0:
+            try:
+                node_id = int(str(row.get("id") or "").split(":", 1)[0])
+            except (TypeError, ValueError):
+                node_id = 0
+        if node_id <= 0 or node_id in seen:
+            continue
+        seen.add(node_id)
+        found.append(node_id)
+    return found
+
+
+def maybe_refresh_unavailable_lights() -> None:
+    """Bring Hue Bridge (and other) lights back when poll skips them as unavailable.
+
+    Poll correctly avoids reading available=false nodes. Without this, a Hue
+    Bridge that later becomes reachable can stay Unavailable while other Matter
+    devices still poll successfully — Hue/Apple apps keep working on other
+    fabrics, which is what the screenshot looked like.
+    """
+    global _unavailable_refresh_at
+    if poll_paused():
+        return
+    now = time.time()
+    if now < _unavailable_refresh_at:
+        return
+    stuck = unavailable_light_node_ids()
+    if not stuck:
+        return
+    _unavailable_refresh_at = now + UNAVAILABLE_REFRESH_S
+    refresh_live_from_nodes()
+    still = unavailable_light_node_ids()
+    if not still or poll_paused():
+        return
+    interview_node_ids(still[:SCAN_NODE_CAP])
+    if poll_paused():
+        return
+    refresh_live_from_nodes()
+
+
 def refresh_live_from_nodes() -> bool:
     rpc = matter_rpc(
         "get_nodes",
@@ -6659,6 +6718,7 @@ def start_state_poll() -> None:
                     poll_climate_attributes()
                     _climate_poll_at = time.time() + CLIMATE_POLL_INTERVAL_S
                 expire_stale_motion()
+                maybe_refresh_unavailable_lights()
                 maybe_scan_new_endpoints()
             except Exception as exc:  # noqa: BLE001
                 print(f"matter state poll failed: {exc}", flush=True)

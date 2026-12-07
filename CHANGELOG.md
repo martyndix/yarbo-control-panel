@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.143] - 2026-12-07
+
+### Fixed
+
+- Hue lights that say **Unavailable** while still working in the Hue and Apple Home apps recover faster. This panel talks to the Hue Bridge over Matter; when that Bridge node was marked unavailable, light polls skipped it and it could stay stuck until the 15‑minute scan. The agent now re-checks and briefly interviews those nodes about every 45 seconds (Matter agent **v132**). Room and group headers also show **Unavailable** when every member light is unavailable, instead of a misleading On/Off control.
+
 ## [5.0.142] - 2026-12-01
 
 ### Changed
