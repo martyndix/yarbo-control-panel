@@ -19,7 +19,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 182, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 183, agent.AGENT_VERSION
     src = (ROOT / "scripts" / "matter_agent.py").read_text(encoding="utf-8")
     assert "deadline=hue_cmd_deadline" in src or "deadline=bright_deadline" in src
     assert "hue_cmd_deadline" in src
@@ -42,8 +42,10 @@ def main() -> None:
         13, 49, agent.ON_OFF, "On", {}, timeout=3.0, deadline=shared
     )
     assert not r1.get("ok") and not r2.get("ok")
-    assert deadlines[0] == shared
-    assert deadlines[1] == shared
+    # After the Hue Bridge gate, CHIP gets a fresh try capped by the caller ceiling.
+    assert deadlines[0] is not None and deadlines[0] <= shared + 0.01, deadlines
+    assert deadlines[1] is not None and deadlines[1] <= shared + 0.01, deadlines
+    assert deadlines[0] <= time.time() + agent.HUE_CMD_CHIP_TRY_S + 0.5, deadlines
     assert f"[matter v{agent.AGENT_VERSION}]" in str(r1.get("error") or "")
 
     print("ok: Hue shared CMD deadline")

@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.196] - 2026-12-08
+
+### Fixed
+- Home: tapping several Hue lights quickly backed up and toasted **Matter server timed out (13:152 Off)** — the browser chains single-device commands, and the Matter agent runs one CHIP On/Off at a time per Hue Bridge (fresh try after queue, still under PHP’s ~12s). Matter agent **v183**.
+
 ## [5.0.195] - 2026-12-07
 
 ### Fixed

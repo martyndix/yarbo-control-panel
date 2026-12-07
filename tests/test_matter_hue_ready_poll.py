@@ -18,7 +18,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 182, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 183, agent.AGENT_VERSION
     src = (ROOT / "scripts" / "matter_agent.py").read_text(encoding="utf-8")
     assert "never hold CMD for 90s" in src.lower() or "never hold CMD for 90s" in src
     assert "channel=POLL_CHANNEL)" in src or "channel=POLL_CHANNEL," in src

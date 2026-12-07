@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 182
+AGENT_VERSION = 183
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -331,6 +331,14 @@ _occupancy_idle: set[str] = set()
 COMMAND_SLOTS = 4
 COMMAND_SLOT_WAIT_S = 12.0
 _command_slots = threading.BoundedSemaphore(COMMAND_SLOTS)
+# Hue Bridge CHIP cannot run several Bridged-child On/Offs at once — rapid taps
+# toasted Matter server timed out (13:152 Off). One gate per Bridge node; waiters
+# still get a fresh CHIP try under PHP's ~12s after the queue.
+_hue_bridge_cmd_gates: dict[int, threading.Lock] = {}
+_hue_bridge_cmd_gates_mu = threading.Lock()
+HUE_CMD_PHP_BUDGET_S = 10.5
+HUE_CMD_CHIP_RESERVE_S = 3.5
+HUE_CMD_CHIP_TRY_S = 5.0
 _commission_job_lock = threading.Lock()
 _commission_job: dict[str, Any] | None = None
 _command_busy = 0
@@ -339,6 +347,20 @@ _listen_starting = False
 _listen_start_lock = threading.Lock()
 _listen_fail_streak = 0
 _listen_backoff_until = 0.0
+
+
+def hue_bridge_cmd_gate(node_id: int) -> threading.Lock:
+    """Serialize CHIP commands to one Hue Bridge node (not a generic node lock)."""
+    try:
+        nid = int(node_id)
+    except (TypeError, ValueError):
+        nid = 0
+    with _hue_bridge_cmd_gates_mu:
+        gate = _hue_bridge_cmd_gates.get(nid)
+        if gate is None:
+            gate = threading.Lock()
+            _hue_bridge_cmd_gates[nid] = gate
+        return gate
 
 
 def attr_key(endpoint: int, cluster: int, attr: int) -> str:
@@ -10909,6 +10931,7 @@ def device_command(
     python-matter-server expects: device_command(node_id, endpoint_id, cluster 6, On/Off).
     Hue lights are Bridged Device child endpoints on the Bridge node. Keep that simple.
     """
+    request_start = time.time()
     # Dual Bridge after a re-pair: Home may still address the dead node id.
     redirect = hue_bridge_replacement_fast(node_id)
     if redirect and redirect != node_id:
@@ -10921,101 +10944,125 @@ def device_command(
         node_id = redirect
 
     hue = bool(is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id))
-    # Hue must answer under PHP's ~12s even when CMD is wedged (send lock /
-    # reconnect). One wall clock for the whole tap (primary + alt + level);
-    # nested calls must share `deadline` or each retry starts a fresh 9s and
-    # PHP toasts Matter command timed out. Tag agent version so the toast
-    # proves recycle.
-    if deadline is not None:
-        hue_deadline = float(deadline)
-    else:
-        hue_deadline = (time.time() + 9.0) if hue else None
-    chip_timeout = float(timeout) if timeout is not None else (4.0 if hue else 8.0)
+    # Hue must answer under PHP's ~12s. Parallel Bridged-child taps used to all
+    # hit CHIP at once and toast Matter server timed out (13:152 Off). Take the
+    # Bridge gate first, then give this tap a fresh CHIP window under the PHP
+    # budget (caller's `deadline` is a ceiling, not a pre-queue burn).
+    php_end = request_start + HUE_CMD_PHP_BUDGET_S
+    hue_gate: threading.Lock | None = None
+    if hue:
+        hue_gate = hue_bridge_cmd_gate(node_id)
+        wait_for = max(0.05, php_end - time.time() - HUE_CMD_CHIP_RESERVE_S)
+        if not hue_gate.acquire(timeout=wait_for):
+            return {
+                "ok": False,
+                "error": (
+                    f"Hue Bridge is busy — try again shortly "
+                    f"({node_id}:{endpoint} {name}) [matter v{AGENT_VERSION}]"
+                ),
+            }
 
-    def tag(err: str, use: int | None = None) -> str:
-        base = str(err or "Matter server timed out")
-        if use is not None and ":" not in base.split(" ", 1)[0]:
-            if matter_command_timed_out({"error": base}) or "busy" in base.lower():
-                base = f"{base} ({use}:{endpoint} {name})"
-        if f"[matter v{AGENT_VERSION}]" not in base:
-            base = f"{base} [matter v{AGENT_VERSION}]"
-        return base
+    try:
+        if hue:
+            hue_deadline = min(time.time() + HUE_CMD_CHIP_TRY_S, php_end)
+            if deadline is not None:
+                hue_deadline = min(hue_deadline, float(deadline))
+        elif deadline is not None:
+            hue_deadline = float(deadline)
+        else:
+            hue_deadline = None
+        chip_timeout = float(timeout) if timeout is not None else (4.0 if hue else 8.0)
 
-    def send(nid: int | None = None) -> dict[str, Any]:
-        use = node_id if nid is None else nid
-        if hue_deadline is not None and time.time() >= hue_deadline:
-            return {"ok": False, "error": tag("Matter server timed out", use)}
-        started = time.time()
-        remain = chip_timeout
-        if hue_deadline is not None:
-            remain = min(remain, max(0.2, hue_deadline - started))
-        rpc = matter_rpc(
-            "device_command",
-            {
-                "node_id": use,
-                "endpoint_id": endpoint,
-                "cluster_id": cluster,
-                "command_name": name,
-                "payload": payload,
-            },
-            timeout=remain,
-            retries=1,
-            listen=not hue,
-            deadline=hue_deadline,
-        )
-        elapsed = time.time() - started
-        if not rpc.get("ok"):
-            err = str(rpc.get("error") or "Matter server timed out")
+        def tag(err: str, use: int | None = None) -> str:
+            base = str(err or "Matter server timed out")
+            if use is not None and ":" not in base.split(" ", 1)[0]:
+                if matter_command_timed_out({"error": base}) or "busy" in base.lower():
+                    base = f"{base} ({use}:{endpoint} {name})"
+            if f"[matter v{AGENT_VERSION}]" not in base:
+                base = f"{base} [matter v{AGENT_VERSION}]"
+            return base
+
+        def send(nid: int | None = None) -> dict[str, Any]:
+            use = node_id if nid is None else nid
+            if hue_deadline is not None and time.time() >= hue_deadline:
+                return {"ok": False, "error": tag("Matter server timed out", use)}
+            started = time.time()
+            remain = chip_timeout
+            if hue_deadline is not None:
+                remain = min(remain, max(0.2, hue_deadline - started))
+            rpc = matter_rpc(
+                "device_command",
+                {
+                    "node_id": use,
+                    "endpoint_id": endpoint,
+                    "cluster_id": cluster,
+                    "command_name": name,
+                    "payload": payload,
+                },
+                timeout=remain,
+                retries=1,
+                listen=not hue,
+                deadline=hue_deadline,
+            )
+            elapsed = time.time() - started
+            if not rpc.get("ok"):
+                err = str(rpc.get("error") or "Matter server timed out")
+                print(
+                    f"matter: device_command {use}:{endpoint} {name} failed in {elapsed:.1f}s: {err}",
+                    flush=True,
+                )
+                return {"ok": False, "error": tag(err, use)}
             print(
-                f"matter: device_command {use}:{endpoint} {name} failed in {elapsed:.1f}s: {err}",
+                f"matter: device_command {use}:{endpoint} {name} ok in {elapsed:.1f}s",
                 flush=True,
             )
-            return {"ok": False, "error": tag(err, use)}
-        print(
-            f"matter: device_command {use}:{endpoint} {name} ok in {elapsed:.1f}s",
-            flush=True,
-        )
-        return {"ok": True}
+            return {"ok": True}
 
-    def attempt(nid: int) -> dict[str, Any]:
-        begin_command()
+        def attempt(nid: int) -> dict[str, Any]:
+            begin_command()
+            try:
+                return _invoke_send(send, nid)
+            finally:
+                end_command()
+
+        slot_wait = 0.8 if hue else 1.5
+        if hue_deadline is not None:
+            slot_wait = min(slot_wait, max(0.05, hue_deadline - time.time()))
+        # Do not burn the PHP budget waiting for a slot.
+        if not _command_slots.acquire(timeout=slot_wait):
+            return {"ok": False, "error": tag("Matter server is busy — try again", node_id)}
         try:
-            return _invoke_send(send, nid)
-        finally:
-            end_command()
-
-    slot_wait = 0.8 if hue else 1.5
-    if hue_deadline is not None:
-        slot_wait = min(slot_wait, max(0.05, hue_deadline - time.time()))
-    # Do not burn the PHP budget waiting for a slot.
-    if not _command_slots.acquire(timeout=slot_wait):
-        return {"ok": False, "error": tag("Matter server is busy — try again", node_id)}
-    try:
-        result = attempt(node_id)
-        if result.get("ok"):
-            return result
-        # Matter server timed out = no CHIP session / wrong Bridge — same as
-        # unavailable for Hue recovery (do not interview inline; PHP has ~12s).
-        if not node_unavailable(result) and not matter_command_timed_out(result):
-            return result
-        if not hue:
-            if node_unavailable(result):
-                pass  # fall through to generic recover
-            else:
+            result = attempt(node_id)
+            if result.get("ok"):
                 return result
-        else:
-            # Listening/available Hue: do not stack interview/restart on CMD —
-            # that made the next taps also miss PHP's 12s window.
-            return result
-    finally:
-        _command_slots.release()
+            # Matter server timed out = no CHIP session / wrong Bridge — same as
+            # unavailable for Hue recovery (do not interview inline; PHP has ~12s).
+            if not node_unavailable(result) and not matter_command_timed_out(result):
+                return result
+            if not hue:
+                if node_unavailable(result):
+                    pass  # fall through to generic recover
+                else:
+                    return result
+            else:
+                # Listening/available Hue: do not stack interview/restart on CMD —
+                # that made the next taps also miss PHP's 12s window.
+                return result
+        finally:
+            _command_slots.release()
 
-    # Non-Hue unavailable only.
-    start_background_recover()
-    return {
-        "ok": False,
-        "error": tag(friendly_unavailable_error(node_id, result.get("error"))),
-    }
+        # Non-Hue unavailable only.
+        start_background_recover()
+        return {
+            "ok": False,
+            "error": tag(friendly_unavailable_error(node_id, result.get("error"))),
+        }
+    finally:
+        if hue_gate is not None:
+            try:
+                hue_gate.release()
+            except RuntimeError:
+                pass
 
 
 def _endpoint_has_on_off(attributes: dict[str, Any], endpoint: int) -> bool:

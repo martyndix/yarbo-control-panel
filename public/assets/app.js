@@ -6205,6 +6205,16 @@ let homeDashEpoch = 0;
 let homeAbort = null;
 let homeControlBusy = 0;
 const homeSticky = new Map();
+// Rapid Hue taps used to fire parallel Matter commands at one Bridge and toast
+// Matter server timed out (13:152 Off). Chain single-device commands so each
+// gets a full agent budget; the agent also serializes per Hue Bridge.
+let homeMatterCommandChain = Promise.resolve();
+
+function enqueueHomeMatterCommand(task) {
+    const run = homeMatterCommandChain.then(() => task(), () => task());
+    homeMatterCommandChain = run.catch(() => {});
+    return run;
+}
 const homeHeaterSetpointTimers = new Map();
 const homeHeaterPending = new Map();
 const homeHeaterBusy = new Set();
@@ -8471,43 +8481,45 @@ async function sendHomeDeviceToggle(id, button, forceOn) {
         setHomeDeviceOn(id, nextOn);
     }
     if (button) button.disabled = true;
-    try {
-        const data = await homeApi({
-            action: 'command',
-            id,
-            command: nextOn ? 'on' : 'off',
-            kind: device?.kind || '',
-            ...(heater && nextOn
-                ? {
-                    mode: 'heat',
-                    ...(device?.heating_setpoint != null
-                        ? { celsius: Number(device.heating_setpoint) }
-                        : {}),
-                }
-                : {}),
-        }, heater ? HOME_HEATER_TIMEOUT_MS : 25000);
-        if (!data.ok) throw new Error(data.error || 'Failed');
-        if (device) device.motor_pending_off = Boolean(data.motor_pending_off);
-        if (typeof data.on === 'boolean') setHomeDeviceOn(id, data.on);
-        else if (!heater) setHomeDeviceOn(id, nextOn);
-        const onNow = typeof data.on === 'boolean' ? data.on : nextOn;
-        if (device && (device.kind === 'plug' || device.kind === 'relay')) {
-            const sec = Number(device.auto_off_sec) || 0;
-            device.auto_off_at = onNow && sec > 0 ? Math.floor(Date.now() / 1000) + sec : 0;
-            device.on = onNow;
+    return enqueueHomeMatterCommand(async () => {
+        try {
+            const data = await homeApi({
+                action: 'command',
+                id,
+                command: nextOn ? 'on' : 'off',
+                kind: device?.kind || '',
+                ...(heater && nextOn
+                    ? {
+                        mode: 'heat',
+                        ...(device?.heating_setpoint != null
+                            ? { celsius: Number(device.heating_setpoint) }
+                            : {}),
+                    }
+                    : {}),
+            }, heater ? HOME_HEATER_TIMEOUT_MS : 25000);
+            if (!data.ok) throw new Error(data.error || 'Failed');
+            if (device) device.motor_pending_off = Boolean(data.motor_pending_off);
+            if (typeof data.on === 'boolean') setHomeDeviceOn(id, data.on);
+            else if (!heater) setHomeDeviceOn(id, nextOn);
+            const onNow = typeof data.on === 'boolean' ? data.on : nextOn;
+            if (device && (device.kind === 'plug' || device.kind === 'relay')) {
+                const sec = Number(device.auto_off_sec) || 0;
+                device.auto_off_at = onNow && sec > 0 ? Math.floor(Date.now() / 1000) + sec : 0;
+                device.on = onNow;
+            }
+            if (data.motor_pending_off) {
+                showToast('Off queued until load drops', 'success');
+                renderHomeDashboard(homeDash);
+            } else if (device?.kind === 'plug' || device?.kind === 'relay') {
+                renderHomeDashboard(homeDash);
+            }
+        } catch (err) {
+            if (!heater) setHomeDeviceOn(id, currentlyOn);
+            showToast(homeCommandErrorMessage(err, 'Home command failed', heater), 'error');
+        } finally {
+            if (button) button.disabled = false;
         }
-        if (data.motor_pending_off) {
-            showToast('Off queued until load drops', 'success');
-            renderHomeDashboard(homeDash);
-        } else if (device?.kind === 'plug' || device?.kind === 'relay') {
-            renderHomeDashboard(homeDash);
-        }
-    } catch (err) {
-        if (!heater) setHomeDeviceOn(id, currentlyOn);
-        showToast(homeCommandErrorMessage(err, 'Home command failed', heater), 'error');
-    } finally {
-        if (button) button.disabled = false;
-    }
+    });
 }
 
 function queueHomeHeaterSetpoint(id, celsius, input) {
@@ -9208,17 +9220,21 @@ function bindHomeDashboard() {
         }
         const input = event.target.closest('[data-home-bright]');
         if (input) {
-            try {
-                const data = await homeApi({
-                    action: 'command',
-                    id: input.getAttribute('data-home-bright'),
-                    command: 'brightness',
-                    brightness: Number(input.value),
-                });
-                if (!data.ok) throw new Error(data.error || 'Failed');
-            } catch (err) {
-                showToast(err.message || 'Brightness failed', 'error');
-            }
+            const brightId = input.getAttribute('data-home-bright') || '';
+            const brightVal = Number(input.value);
+            await enqueueHomeMatterCommand(async () => {
+                try {
+                    const data = await homeApi({
+                        action: 'command',
+                        id: brightId,
+                        command: 'brightness',
+                        brightness: brightVal,
+                    });
+                    if (!data.ok) throw new Error(data.error || 'Failed');
+                } catch (err) {
+                    showToast(err.message || 'Brightness failed', 'error');
+                }
+            });
             return;
         }
         const setpoint = event.target.closest('[data-home-setpoint]');
