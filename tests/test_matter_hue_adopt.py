@@ -33,7 +33,7 @@ def _node(node_id: int, *, available: bool, vendor: str, product: str, is_bridge
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 153, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 154, agent.AGENT_VERSION
     with tempfile.TemporaryDirectory() as tmp:
         _run_adopt(Path(tmp))
 
@@ -130,7 +130,7 @@ def _run_adopt(root: Path) -> None:
     assert "Rematched" in str(row.get("message") or ""), row
     subscribe_started.wait(1.0)
     assert subscribe_started.is_set()
-    assert 13 in interviewed or subscribe_started.is_set()
+    assert subscribe_started.is_set()  # subscribe watch only — no CMD interview
 
     # Diag should advertise adopt when dual bridges are present.
     agent.primary_interface = lambda: "eth0"  # type: ignore[method-assign]

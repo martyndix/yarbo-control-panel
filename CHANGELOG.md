@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.166] - 2026-12-07
+
+### Fixed
+- Home: Hue rematch now uses Bridged Node parent names (not leftover `BSB003 N` child labels), so far more than a handful of lights get real endpoints after adopt. Post-adopt no longer runs `interview_node` on the command channel (that starved taps with **Matter server timed out**). Matter agent **v154**.
+
 ## [5.0.165] - 2026-12-07
 
 ### Fixed

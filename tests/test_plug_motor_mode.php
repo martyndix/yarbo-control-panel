@@ -160,7 +160,7 @@ assert_true(str_contains($agent, 'Do not dispatch Off from the meter attribute p
 assert_true(str_contains($agent, 'prefer_snapshot'), 'aged sticky meter prefers lower watts');
 assert_true(str_contains($agent, 'def effective_motor_watts'), 'agent treats idle amps as low watts');
 assert_true(str_contains($agent, 'def reconcile_plug_meter_fields'), 'agent clears sticky watts when amps drop');
-assert_true(str_contains($agent, 'AGENT_VERSION = 153'), 'agent v153');
+assert_true(str_contains($agent, 'AGENT_VERSION = 154'), 'agent v154');
 assert_true(str_contains($agent, 'COMMAND_SLOTS = 4'), 'lighting commands use concurrent slots');
 assert_true(str_contains($agent, 'motor_mode_w'), 'agent reads motor_mode_w');
 assert_true(str_contains($homePhp, 'MOTOR_PENDING_LOW_S'), 'Home debounces low watts before Off');

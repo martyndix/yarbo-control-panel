@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 153
+AGENT_VERSION = 154
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -727,14 +727,26 @@ def _hue_skip_endpoint_label(name: str) -> bool:
 
 
 def hue_named_endpoints_from_attributes(node_id: int, attributes: dict[str, Any]) -> dict[str, str]:
-    """normalized light name -> device id from a Matter node attribute dump."""
+    """normalized light name -> device id from a Matter node attribute dump.
+
+    Hue puts the bulb name on the Bridged Node parent and On/Off on a child that
+    is often still labeled "BSB003 96". Use parent names the same way flatten does.
+    """
     out: dict[str, str] = {}
     if node_id <= 0 or not isinstance(attributes, dict):
         return out
     vendor = attr_str(attributes, 0, DEVICE_INFO, ATTR_VENDOR_NAME)
     product = attr_str(attributes, 0, DEVICE_INFO, ATTR_PRODUCT_NAME)
+    source = attr_str(attributes, 0, DEVICE_INFO, ATTR_NODE_LABEL) or product or vendor
+    parent_names = bridged_parent_names(attributes, vendor, product, source)
     for endpoint in sorted(endpoint_ids(attributes)):
         if endpoint <= 0:
+            continue
+        type_ids = device_type_ids(attr_raw(attributes, endpoint, DESCRIPTOR, ATTR_DEVICE_TYPES))
+        if DEVTYPE_AGGREGATOR in type_ids:
+            continue
+        parts = parts_list(attributes, endpoint)
+        if is_composed_parent(type_ids, parts):
             continue
         if not (
             attr_raw(attributes, endpoint, ON_OFF, ATTR_ON_OFF) is not None
@@ -742,11 +754,38 @@ def hue_named_endpoints_from_attributes(node_id: int, attributes: dict[str, Any]
         ):
             continue
         name = endpoint_name(attributes, endpoint, vendor, product)
-        if _hue_skip_endpoint_label(name):
+        inherited = parent_names.get(endpoint) or ""
+        if inherited and (
+            not name
+            or _hue_skip_endpoint_label(name)
+            or looks_like_leftover_hue_endpoint(name, product, source, endpoint)
+        ):
+            name = inherited
+        if _hue_skip_endpoint_label(name) or looks_like_leftover_hue_endpoint(
+            name, product, source, endpoint
+        ):
             continue
         key = normalize_hue_label(name)
+        if not key:
+            continue
         out[key] = f"{node_id}:{endpoint}"
     return out
+
+
+def hue_endpoint_labels_from_attributes(attributes: dict[str, Any]) -> dict[int, str]:
+    """endpoint -> normalized light name (Bridged Node parent aware)."""
+    labels: dict[int, str] = {}
+    if not isinstance(attributes, dict):
+        return labels
+    # Reuse name->id map with a throwaway node id, then invert.
+    named = hue_named_endpoints_from_attributes(1, attributes)
+    for name, device_id in named.items():
+        try:
+            ep = int(str(device_id).split(":", 1)[1])
+        except (IndexError, ValueError):
+            continue
+        labels[ep] = name
+    return labels
 
 
 def _matter_node_by_id(node_id: int) -> dict[str, Any] | None:
@@ -867,7 +906,9 @@ def rematch_home_to_live_hue_node(
     """Rewrite Home ids onto live Matter endpoints matched by light name.
 
     Blind node remaps (12:ep -> 13:ep) fail when a second Hue Bridge pairing uses
-    different endpoint numbers. Apple Home/Hue app still work; panel taps time out.
+    different endpoint numbers. Prefer live Bridge attributes (with Bridged Node
+    parent names). Also map stale endpoint numbers via the *old* Bridge disk dump
+    so rooms rematch even when home.json only renamed a few lights.
     """
     live_by_name = hue_named_endpoints(node_id, prefer_attributes=True)
     if not live_by_name:
@@ -880,6 +921,33 @@ def rematch_home_to_live_hue_node(
             "node_id": node_id,
         }
     labels = home_device_labels()
+    # Old Bridge fabric still knows which bulb lived at each endpoint number.
+    old_ep_name: dict[int, str] = {}
+    for extra in also_from_nodes or []:
+        try:
+            old_nid = int(extra)
+        except (TypeError, ValueError):
+            continue
+        if old_nid <= 0 or old_nid == node_id:
+            continue
+        # Dead Bridge: do not get_node (times out). Disk fabric still has labels.
+        old_node = None
+        for row in nodes_from_disk():
+            if not isinstance(row, dict):
+                continue
+            try:
+                nid = int(row.get("node_id") or row.get("nodeId") or 0)
+            except (TypeError, ValueError):
+                nid = 0
+            if nid == old_nid:
+                old_node = row
+                break
+        if not isinstance(old_node, dict):
+            continue
+        old_attrs = old_node.get("attributes") if isinstance(old_node.get("attributes"), dict) else {}
+        for ep, name in hue_endpoint_labels_from_attributes(old_attrs).items():
+            old_ep_name.setdefault(ep, name)
+
     matched: list[dict[str, str]] = []
     changed = 0
     accept_nodes = {node_id}
@@ -888,35 +956,88 @@ def rematch_home_to_live_hue_node(
             accept_nodes.add(int(extra))
         except (TypeError, ValueError):
             pass
-    candidates: list[str] = []
+
+    # Candidates: every Home / live id on these nodes (not only renamed ones).
+    candidates: set[str] = set()
     for device_id in list(labels.keys()):
         try:
             nid = int(device_id.split(":", 1)[0])
         except ValueError:
             continue
         if nid in accept_nodes:
-            candidates.append(device_id)
-    for device_id in candidates:
-        label = labels.get(device_id) or ""
+            candidates.add(device_id)
+    path = ROOT / "data" / "home.json"
+    try:
+        store = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        store = {}
+    if isinstance(store, dict):
+        for key in ("names", "rooms", "groups"):
+            block = store.get(key)
+            if isinstance(block, dict):
+                for kid in block.keys():
+                    kid_s = str(kid or "")
+                    if looks_like_matter_device_id(kid_s):
+                        try:
+                            if int(kid_s.split(":", 1)[0]) in accept_nodes:
+                                candidates.add(kid_s)
+                        except ValueError:
+                            pass
+        for row in store.get("last_devices") or []:
+            if not isinstance(row, dict):
+                continue
+            kid_s = str(row.get("id") or "")
+            if looks_like_matter_device_id(kid_s):
+                try:
+                    if int(kid_s.split(":", 1)[0]) in accept_nodes:
+                        candidates.add(kid_s)
+                except ValueError:
+                    pass
+    for row in current_live_devices():
+        if not isinstance(row, dict):
+            continue
+        kid_s = str(row.get("id") or "")
+        if not looks_like_matter_device_id(kid_s):
+            continue
+        try:
+            if int(kid_s.split(":", 1)[0]) in accept_nodes:
+                candidates.add(kid_s)
+        except ValueError:
+            pass
+
+    already = {m["from"] for m in matched}
+
+    def apply_remap(device_id: str, new_id: str, label: str) -> None:
+        nonlocal changed
+        if device_id in already or not new_id or new_id == device_id:
+            return
+        n = persist_remapped_endpoint(device_id, new_id)
+        remap_live_device_id(device_id, new_id)
+        if n <= 0:
+            n = 1
+        changed += n
+        matched.append({"from": device_id, "to": new_id, "name": label})
+        already.add(device_id)
+
+    for device_id in sorted(candidates):
+        try:
+            ep = int(device_id.split(":", 1)[1])
+        except (IndexError, ValueError):
+            continue
+        label = labels.get(device_id) or old_ep_name.get(ep) or ""
+        if not label:
+            # Live row name as last resort.
+            for row in current_live_devices():
+                if isinstance(row, dict) and str(row.get("id") or "") == device_id:
+                    label = normalize_hue_label(str(row.get("name") or ""))
+                    break
+        if not label or _hue_skip_endpoint_label(label):
+            continue
         new_id = live_by_name.get(label)
         if not new_id or new_id == device_id:
             continue
-        n = persist_remapped_endpoint(device_id, new_id)
-        if n:
-            changed += n
-            matched.append({"from": device_id, "to": new_id, "name": label})
-            with _live_lock:
-                for row in _live_devices:
-                    if not isinstance(row, dict):
-                        continue
-                    if str(row.get("id") or "") == device_id:
-                        row["id"] = new_id
-                        try:
-                            row["endpoint"] = int(new_id.split(":", 1)[1])
-                        except (IndexError, ValueError):
-                            pass
-                        row["node_id"] = node_id
-                        row["available"] = True
+        apply_remap(device_id, new_id, label)
+
     return {
         "ok": True,
         "changed": changed,
@@ -1792,23 +1913,17 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
         }
 
     def _bg_hue_ready(live_id: int = new_node) -> None:
-        """Re-subscribe the live Hue Bridge without a full-fabric flatten.
+        """Re-subscribe the live Hue Bridge without starving light taps.
 
-        A post-adopt get_nodes+flatten of ~160 Hue endpoints starved device_command
-        and toasted Matter server timed out while lights were remapped correctly.
+        Do not interview_node on CMD here — Hue Bridge interviews take tens of
+        seconds and every Home tap then toasts Matter server timed out.
         """
         try:
             kick_listening()
         except Exception as exc:  # noqa: BLE001
             print(f"matter: listen after Hue adopt failed: {exc}", flush=True)
         try:
-            # One interview on the live Bridge only — avoid a CMD poll loop that
-            # would starve light taps with Matter server timed out.
-            interview_node_ids([live_id], timeout=25.0)
-        except Exception as exc:  # noqa: BLE001
-            print(f"matter: interview live Hue {live_id} after adopt failed: {exc}", flush=True)
-        try:
-            # One POLL get_nodes only — do not flatten every endpoint here.
+            # Soft availability check only, on POLL — never interview on CMD.
             rpc = matter_rpc(
                 "get_nodes",
                 timeout=10.0,
@@ -13372,20 +13487,44 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                     read_hue_child_controls(node_id, [endpoint])
                 cmd_name = name if action != "toggle" else ("On" if on else "Off")
                 rpc = device_command(node_id, endpoint, ON_OFF, cmd_name, {})
-                if not rpc.get("ok") and is_unsupported_cluster(rpc):
-                    rpc, device_id = retry_lighting_command(
-                        node_id,
-                        endpoint,
-                        device_id,
-                        ON_OFF,
-                        cmd_name,
-                        {},
-                        on=on,
-                    )
-                    try:
-                        _, endpoint = parse_id(device_id)
-                    except ValueError:
-                        pass
+                if not rpc.get("ok") and (
+                    is_unsupported_cluster(rpc) or is_transport_error(rpc)
+                ):
+                    # Wrong Hue endpoint after re-pair times out. Rematch once from
+                    # Bridge labels (disk/get_node), then try alt PartsList sibling.
+                    if is_transport_error(rpc) and is_hue_bridge_node(node_id):
+                        try:
+                            before = device_id
+                            rematch_home_to_live_hue_node(node_id)
+                            live_map = hue_named_endpoints(node_id, prefer_attributes=True)
+                            label = normalize_hue_label(
+                                str(
+                                    (live_row(before) or {}).get("name")
+                                    or home_device_labels().get(before)
+                                    or ""
+                                )
+                            )
+                            mapped = live_map.get(label) if label else None
+                            if mapped and mapped != before:
+                                device_id = mapped
+                                node_id, endpoint = parse_id(device_id)
+                                rpc = device_command(node_id, endpoint, ON_OFF, cmd_name, {})
+                        except Exception as exc:  # noqa: BLE001
+                            print(f"matter: on-demand Hue rematch failed: {exc}", flush=True)
+                    if not rpc.get("ok"):
+                        rpc, device_id = retry_lighting_command(
+                            node_id,
+                            endpoint,
+                            device_id,
+                            ON_OFF,
+                            cmd_name,
+                            {},
+                            on=on,
+                        )
+                        try:
+                            _, endpoint = parse_id(device_id)
+                        except ValueError:
+                            pass
             if not rpc.get("ok"):
                 return rpc
             # Hue wall-module relays often accept On/Off without echoing state.

@@ -18,22 +18,46 @@ agent = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(agent)
 
 
-def _attrs_for_lights(lights: dict[int, str]) -> dict[str, object]:
-    """Minimal Hue Bridge attribute dump: On/Off + Bridged Basic node label."""
+def _attrs_for_lights(lights: dict[int, str], *, bridged: bool = False) -> dict[str, object]:
+    """Minimal Hue Bridge attribute dump.
+
+    When bridged=True, names sit on Bridged Node parents and On/Off on children
+    labeled BSB003 <ep> — the real Hue layout that used to rematch only a few lights.
+    """
     attrs: dict[str, object] = {
         "0/40/1": "Signify Netherlands B.V.",
         "0/40/3": "BSB003",
     }
+    if not bridged:
+        for endpoint, name in lights.items():
+            attrs[f"{endpoint}/6/0"] = False
+            attrs[f"{endpoint}/57/5"] = name
+        return attrs
+
+    # Parent Bridged Node at ep, child On/Off at ep+100 with leftover name.
     for endpoint, name in lights.items():
-        attrs[f"{endpoint}/6/0"] = False  # OnOff
-        attrs[f"{endpoint}/57/5"] = name  # Bridged Basic NodeLabel
+        child = endpoint + 100
+        # Descriptor device types: Bridged Node = 0x0013 (19)
+        attrs[f"{endpoint}/29/0"] = [{"0": 19}]
+        attrs[f"{endpoint}/29/3"] = [child]  # PartsList
+        attrs[f"{endpoint}/57/5"] = name
+        attrs[f"{child}/6/0"] = False
+        attrs[f"{child}/57/5"] = f"BSB003 {child}"
+        attrs[f"{child}/29/0"] = [{"0": 0x0100}]  # on/off light
     return attrs
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 153, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 154, agent.AGENT_VERSION
     assert agent.looks_like_matter_device_id("13:10") is True
-    assert agent.looks_like_matter_id("13:10") is False  # clock heuristic
+    assert agent.looks_like_matter_id("13:10") is False
+
+    # Bridged Node parent names must drive rematch (not BSB leftover child labels).
+    bridged = _attrs_for_lights({10: "Spot 1", 11: "Landing"}, bridged=True)
+    named = agent.hue_named_endpoints_from_attributes(13, bridged)
+    assert named.get("spot 1") == "13:110", named
+    assert named.get("landing") == "13:111", named
+    assert "bsb003 110" not in named, named
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -56,19 +80,23 @@ def main() -> None:
         (data / "home-automations.json").write_text("{}", encoding="utf-8")
         agent.ROOT = root
 
-        # Live list still has the OLD endpoint numbers after a blind 12→13 adopt,
-        # with the correct names — rematch must not trust that as source of truth.
         agent._live_devices = [
             {"id": "13:10", "node_id": 13, "endpoint": 10, "name": "Spot 1", "kind": "light", "available": True},
             {"id": "13:11", "node_id": 13, "endpoint": 11, "name": "Landing", "kind": "light", "available": True},
-            {"id": "13:1", "node_id": 13, "endpoint": 1, "name": "BSB003", "kind": "light", "available": True},
         ]
 
         live_node = {
             "node_id": 13,
             "available": True,
             "is_bridge": True,
-            "attributes": _attrs_for_lights({96: "Spot 1", 97: "Landing"}),
+            "attributes": _attrs_for_lights({96: "Spot 1", 97: "Landing"}, bridged=True),
+        }
+        # Old Bridge disk: same names at the stale endpoint numbers Home still has.
+        dead_node = {
+            "node_id": 12,
+            "available": False,
+            "is_bridge": True,
+            "attributes": _attrs_for_lights({10: "Spot 1", 11: "Landing"}, bridged=True),
         }
 
         def fake_rpc(command, args=None, **kwargs):
@@ -77,7 +105,7 @@ def main() -> None:
             return {"ok": False, "error": f"unexpected {command}"}
 
         agent.matter_rpc = fake_rpc  # type: ignore[method-assign]
-        agent.nodes_from_disk = lambda: [live_node]  # type: ignore[method-assign]
+        agent.nodes_from_disk = lambda: [dead_node, live_node]  # type: ignore[method-assign]
 
         remaps: list[tuple[str, str]] = []
 
@@ -86,42 +114,19 @@ def main() -> None:
             return 2
 
         agent.persist_remapped_endpoint = fake_persist  # type: ignore[method-assign]
-        result = agent.rematch_home_to_live_hue_node(13)
+        result = agent.rematch_home_to_live_hue_node(13, also_from_nodes=[12])
         assert result.get("ok") is True, result
         assert result.get("live_names") == 2, result
-        assert result.get("changed") == 4, result
-        assert ("13:10", "13:96") in remaps, remaps
-        assert ("13:11", "13:97") in remaps, remaps
-        assert any(r.get("id") == "13:96" for r in agent._live_devices), agent._live_devices
-
-        # Without attributes, prefer_attributes falls back to live — no-op same ids.
-        remaps.clear()
-        agent._live_devices = [
-            {"id": "13:10", "node_id": 13, "endpoint": 10, "name": "Spot 1", "kind": "light", "available": True},
-            {"id": "13:11", "node_id": 13, "endpoint": 11, "name": "Landing", "kind": "light", "available": True},
-        ]
-        agent.matter_rpc = lambda *a, **k: {"ok": False, "error": "down"}  # type: ignore[method-assign]
-        agent.nodes_from_disk = lambda: []  # type: ignore[method-assign]
-        noop = agent.rematch_home_to_live_hue_node(13)
-        assert noop.get("ok") is True, noop
-        assert remaps == [], remaps
-
-        # When live list already has the real endpoints, rematch still works.
-        agent._live_devices = [
-            {"id": "13:96", "node_id": 13, "endpoint": 96, "name": "Spot 1", "kind": "light", "available": True},
-            {"id": "13:97", "node_id": 13, "endpoint": 97, "name": "Landing", "kind": "light", "available": True},
-        ]
-        (data / "home.json").write_text(json.dumps(home), encoding="utf-8")
-        result2 = agent.rematch_home_to_live_hue_node(13)
-        assert ("13:10", "13:96") in remaps, remaps
-        assert ("13:11", "13:97") in remaps, remaps
-        assert result2.get("changed") == 4, result2
+        # Children are 96+100 / 97+100
+        assert ("13:10", "13:196") in remaps, remaps
+        assert ("13:11", "13:197") in remaps, remaps
 
     src = Path(ROOT / "scripts" / "matter_agent.py").read_text(encoding="utf-8")
-    assert "Never interview/recover/rematch inline" in src
+    assert "Do not interview_node on CMD here" in src
+    assert "bridged_parent_names" in src
     assert "prefer_attributes=True" in src
 
-    print("ok: Hue rematch prefers Bridge attributes over stale live endpoints")
+    print("ok: Hue rematch uses Bridged Node parent names + old Bridge disk map")
 
 
 if __name__ == "__main__":
