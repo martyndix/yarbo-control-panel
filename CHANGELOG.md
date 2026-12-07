@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.145] - 2026-12-07
+
+### Fixed
+
+- Tesla / Funnel **gateway 524** while Hue lights said **Unavailable**: auto Hue Bridge recover no longer stops the Matter container or runs long interviews on the request path, and **Look for devices** now starts a background job and polls (like Add device) so Cloudflare’s ~100s origin timeout is not hit. Matter agent **v134**.
+
 ## [5.0.144] - 2026-12-07
 
 ### Fixed

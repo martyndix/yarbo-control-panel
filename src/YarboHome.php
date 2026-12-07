@@ -1198,7 +1198,78 @@ final class YarboHome
     }
 
     /**
-     * Re-interview paired bridges so Hue lights added in the Hue / Apple Home app appear.
+     * Start a background Hue Bridge interview (returns quickly for Funnel/524).
+     *
+     * @return array<string, mixed>
+     */
+    public function scanStart(): array
+    {
+        $agent = YarboMatterAgentClient::fromEnv();
+        $result = $agent->request(['op' => 'scan_start'], 8.0);
+        if (!($result['ok'] ?? false) && YarboMatterAgentClient::isUnknownCommandError($result)) {
+            // Older agent: fall back to sync scan (LAN only — Funnel will 524).
+            return $this->scanDevices();
+        }
+        if (!($result['ok'] ?? false)) {
+            return [
+                'ok' => false,
+                'error' => (string) ($result['error'] ?? 'Could not start Look for devices'),
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'job_id' => (string) ($result['job_id'] ?? ''),
+            'status' => (string) ($result['status'] ?? 'pending'),
+            'message' => (string) ($result['message'] ?? 'Looking for devices…'),
+        ];
+    }
+
+    /**
+     * Poll a background Look for devices job. Merges devices into Home on success.
+     *
+     * @return array<string, mixed>
+     */
+    public function scanStatus(string $jobId): array
+    {
+        $jobId = trim($jobId);
+        $agent = YarboMatterAgentClient::fromEnv();
+        $payload = ['op' => 'scan_status'];
+        if ($jobId !== '') {
+            $payload['job_id'] = $jobId;
+        }
+        $result = $agent->request($payload, 5.0);
+        if (!($result['ok'] ?? true) && YarboMatterAgentClient::isUnknownCommandError($result)) {
+            return [
+                'ok' => false,
+                'error' => 'Update the panel so Look for devices can finish over Funnel.',
+                'status' => 'error',
+                'job_id' => $jobId,
+            ];
+        }
+        $status = (string) ($result['status'] ?? 'idle');
+        if ($status === 'error' || (($result['ok'] ?? true) === false && $status !== 'pending' && $status !== 'running' && $status !== 'idle')) {
+            return [
+                'ok' => false,
+                'job_id' => (string) ($result['job_id'] ?? $jobId),
+                'status' => $status === '' ? 'error' : $status,
+                'error' => (string) ($result['error'] ?? 'Look for devices failed'),
+            ];
+        }
+        if ($status !== 'ok') {
+            return [
+                'ok' => true,
+                'job_id' => (string) ($result['job_id'] ?? $jobId),
+                'status' => $status === '' ? 'idle' : $status,
+                'message' => (string) ($result['message'] ?? 'Looking for devices…'),
+            ];
+        }
+
+        return $this->finishScanResult($result);
+    }
+
+    /**
+     * Sync Look for devices (scripts / legacy). Prefer scanStart + scanStatus from the UI.
      *
      * @return array<string, mixed>
      */
@@ -1216,6 +1287,17 @@ final class YarboHome
             ];
         }
 
+        return $this->finishScanResult($result);
+    }
+
+    /**
+     * Merge a finished Matter scan into Home cache and return the UI message.
+     *
+     * @param array<string, mixed> $result
+     * @return array<string, mixed>
+     */
+    private function finishScanResult(array $result): array
+    {
         $incoming = [];
         foreach (is_array($result['devices'] ?? null) ? $result['devices'] : [] as $row) {
             if (!is_array($row) || self::looksLikeLeftoverHueEndpoint($row) || self::looksLikeUnreadyHueLight($row)) {
@@ -1290,7 +1372,13 @@ final class YarboHome
             ? 'No new devices. Look for devices only finds Hue lights on a paired Bridge — for an IKEA/Matter plug already in Apple Home, use Add device with Turn On Pairing Mode. Check Hidden, then try again. Do not pair the Hue Bridge a second time.'
             : ($added === 1 ? 'Found 1 new device.' : 'Found ' . $added . ' new devices.');
 
-        return ['ok' => true, 'message' => $message, 'added' => $added];
+        return [
+            'ok' => true,
+            'status' => 'ok',
+            'job_id' => (string) ($result['job_id'] ?? ''),
+            'message' => $message,
+            'added' => $added,
+        ];
     }
 
     /**

@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 133
+AGENT_VERSION = 134
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -218,6 +218,8 @@ MOTOR_MODE_STICKY_S = 8.0
 _state_poll_started = False
 _scan_lock = threading.Lock()
 _scan_due_at = 0.0
+_scan_job_lock = threading.Lock()
+_scan_job: dict[str, Any] | None = None
 SCAN_INTERVAL_S = 15 * 60
 FIRST_SCAN_DELAY_S = 90.0
 SCAN_NODE_CAP = 2
@@ -228,8 +230,15 @@ SCAN_RETRY_WAIT_S = 10.0
 # short interview) does not stay Unavailable until the 15-minute scan.
 UNAVAILABLE_REFRESH_S = 45.0
 UNAVAILABLE_ESCALATE_AFTER = 2
+# Keep auto recover short so Funnel/Cloudflare (~100s origin) is never blocked
+# by interviews that used to run inline on the poll / HTTP path.
+UNAVAILABLE_INTERVIEW_TIMEOUT_S = 20.0
+UNAVAILABLE_WAIT_S = 8.0
+UNAVAILABLE_ESCALATE_WAIT_S = 12.0
 _unavailable_refresh_at = 0.0
 _unavailable_fail_counts: dict[int, int] = {}
+_unavailable_recover_lock = threading.Lock()
+_unavailable_recovering = False
 # Background reads share the Matter server with light commands. Keep each one
 # short, and leave a node alone after it fails to answer so the next tap is
 # not queued behind another full-bridge colour read.
@@ -1271,15 +1280,24 @@ def replacement_node_id(
     return None
 
 
-def recover_unavailable_node(node_id: int) -> int:
+def recover_unavailable_node(
+    node_id: int,
+    *,
+    interview_timeout: float | None = None,
+    wait_s: float | None = None,
+) -> int:
     """Interview the saved node, or remap Home + automations onto the live Hue node."""
+    interview_timeout = (
+        UNAVAILABLE_INTERVIEW_TIMEOUT_S if interview_timeout is None else float(interview_timeout)
+    )
+    wait_s = UNAVAILABLE_WAIT_S if wait_s is None else float(wait_s)
     replacement = replacement_node_id(node_id)
     if replacement:
         persist_remapped_node(node_id, replacement)
         print(f"matter: remapped node {node_id} -> {replacement} (live fabric)", flush=True)
         return replacement
-    interview_node_ids([node_id])
-    if wait_node_available(node_id, 15.0):
+    interview_node_ids([node_id], timeout=interview_timeout)
+    if wait_node_available(node_id, wait_s):
         return node_id
     replacement = replacement_node_id(node_id)
     if replacement:
@@ -1469,9 +1487,9 @@ def reload_matter_server() -> bool:
     return start_matter_container()
 
 
-def interview_node_ids(node_ids: list[int]) -> None:
+def interview_node_ids(node_ids: list[int], *, timeout: float = 45.0) -> None:
     for node_id in node_ids:
-        matter_rpc("interview_node", {"node_id": node_id}, timeout=45.0, channel=CMD_CHANNEL)
+        matter_rpc("interview_node", {"node_id": node_id}, timeout=timeout, channel=CMD_CHANNEL)
 
 
 def live_node_ids() -> list[int]:
@@ -1956,6 +1974,19 @@ def commission_job_is_running() -> bool:
         if not job:
             return False
         return str(job.get("status") or "") in ("queued", "running", "starting")
+
+
+def scan_job_is_running() -> bool:
+    with _scan_job_lock:
+        job = _scan_job
+        if not job:
+            return False
+        return str(job.get("status") or "") in ("pending", "running")
+
+
+def unavailable_recover_in_flight() -> bool:
+    with _unavailable_recover_lock:
+        return _unavailable_recovering
 
 
 def _run_matter_setup_cmd(*args: str, timeout: float = 25.0) -> bool:
@@ -6208,16 +6239,16 @@ def unavailable_light_node_ids() -> list[int]:
     return [node_id for _, node_id in scored]
 
 
-def maybe_refresh_unavailable_lights() -> None:
+def maybe_refresh_unavailable_lights(*, background: bool = True) -> None:
     """Bring Hue Bridge (and other) lights back when poll skips them as unavailable.
 
     Poll correctly avoids reading available=false nodes. A cheap get_nodes is
     not enough when CHIP still marks the Hue Bridge unavailable — interview and
-    wait like a tap would, then escalate to a fabric reload (or forced scan on a
-    shared HA matter-server) after a couple of failures.
+    wait like a tap would. Runs in a background thread by default so Home/status
+    HTTP handlers (and Cloudflare Funnel) are never held for the interview.
     """
     global _unavailable_refresh_at
-    if poll_paused():
+    if poll_paused() or unavailable_recover_in_flight() or scan_job_is_running():
         return
     now = time.time()
     if now < _unavailable_refresh_at:
@@ -6228,50 +6259,86 @@ def maybe_refresh_unavailable_lights() -> None:
             _unavailable_fail_counts.pop(node_id, None)
         return
     _unavailable_refresh_at = now + UNAVAILABLE_REFRESH_S
-    refresh_live_from_nodes()
-    still = unavailable_light_node_ids()
-    if not still or poll_paused():
-        for node_id in list(_unavailable_fail_counts):
-            if node_id not in still:
-                _unavailable_fail_counts.pop(node_id, None)
+    if background:
+        threading.Thread(
+            target=refresh_unavailable_lights_now,
+            daemon=True,
+            name="matter-unavailable-recover",
+        ).start()
         return
-    for node_id in still[:SCAN_NODE_CAP]:
-        if poll_paused():
+    refresh_unavailable_lights_now()
+
+
+def refresh_unavailable_lights_now() -> None:
+    """Interview stuck light nodes. Never stops the Matter container.
+
+    Stopping Docker (persist_node_stubs_and_reload) used to freeze every Home
+    request for ~1–2 minutes and trip Cloudflare 524 on Tesla/Funnel. Soft
+    re-interview is enough when the Hue Bridge node is merely marked unavailable.
+    """
+    global _unavailable_recovering
+    with _unavailable_recover_lock:
+        if _unavailable_recovering:
             return
-        recover_unavailable_node(node_id)
-    if poll_paused():
-        return
-    refresh_live_from_nodes()
-    leftover = set(unavailable_light_node_ids())
-    for node_id in still:
-        if node_id in leftover:
-            _unavailable_fail_counts[node_id] = _unavailable_fail_counts.get(node_id, 0) + 1
+        _unavailable_recovering = True
+    try:
+        if command_in_flight() or commission_job_is_running() or scan_job_is_running():
+            return
+        refresh_live_from_nodes()
+        still = unavailable_light_node_ids()
+        if not still:
+            for node_id in list(_unavailable_fail_counts):
+                _unavailable_fail_counts.pop(node_id, None)
+            return
+        for node_id in still[:SCAN_NODE_CAP]:
+            if command_in_flight() or commission_job_is_running():
+                return
+            recover_unavailable_node(
+                node_id,
+                interview_timeout=UNAVAILABLE_INTERVIEW_TIMEOUT_S,
+                wait_s=UNAVAILABLE_WAIT_S,
+            )
+        if command_in_flight() or commission_job_is_running():
+            return
+        refresh_live_from_nodes()
+        leftover = set(unavailable_light_node_ids())
+        for node_id in still:
+            if node_id in leftover:
+                _unavailable_fail_counts[node_id] = _unavailable_fail_counts.get(node_id, 0) + 1
+            else:
+                _unavailable_fail_counts.pop(node_id, None)
+        escalate = [
+            node_id
+            for node_id in still
+            if node_id in leftover
+            and _unavailable_fail_counts.get(node_id, 0) >= UNAVAILABLE_ESCALATE_AFTER
+        ]
+        if not escalate or command_in_flight() or commission_job_is_running():
+            return
+        print(
+            f"matter: escalating unavailable light recover for node(s) {escalate} "
+            "(interview only — not reloading Matter container)",
+            flush=True,
+        )
+        # Forced soft scan interviews the Hue Bridge again. Do not call
+        # persist_node_stubs_and_reload here: stopping Docker blocks Home API
+        # long enough for Cloudflare Funnel to return 524.
+        if shared_matter_container():
+            scan_existing_nodes(force=True)
         else:
-            _unavailable_fail_counts.pop(node_id, None)
-    escalate = [
-        node_id
-        for node_id in still
-        if node_id in leftover and _unavailable_fail_counts.get(node_id, 0) >= UNAVAILABLE_ESCALATE_AFTER
-    ]
-    if not escalate or poll_paused():
-        return
-    print(
-        f"matter: escalating unavailable light recover for node(s) {escalate}",
-        flush=True,
-    )
-    if shared_matter_container():
-        scan_existing_nodes(force=True)
-    else:
-        restored = persist_node_stubs_and_reload()
-        if restored:
-            wait_any_node_available(escalate, 35.0)
-            interview_node_ids(escalate)
-            wait_any_node_available(escalate, 20.0)
-    if poll_paused():
-        return
-    refresh_live_from_nodes()
-    for node_id in escalate:
-        _unavailable_fail_counts[node_id] = 0
+            for node_id in escalate[:SCAN_NODE_CAP]:
+                if command_in_flight() or commission_job_is_running():
+                    return
+                interview_node_ids([node_id], timeout=UNAVAILABLE_INTERVIEW_TIMEOUT_S)
+                wait_node_available(node_id, UNAVAILABLE_ESCALATE_WAIT_S)
+        if command_in_flight() or commission_job_is_running():
+            return
+        refresh_live_from_nodes()
+        for node_id in escalate:
+            _unavailable_fail_counts[node_id] = 0
+    finally:
+        with _unavailable_recover_lock:
+            _unavailable_recovering = False
 
 
 def refresh_live_from_nodes() -> bool:
@@ -6292,8 +6359,13 @@ def refresh_live_from_nodes() -> bool:
 
 
 def poll_paused() -> bool:
-    """True when a light command or a pairing job should have the Matter server."""
-    return command_in_flight() or commission_job_is_running()
+    """True when a light command, pairing, scan, or Hue recover should own Matter."""
+    return (
+        command_in_flight()
+        or commission_job_is_running()
+        or scan_job_is_running()
+        or unavailable_recover_in_flight()
+    )
 
 
 def _poll_node_cooling(node_id: int, now: float) -> bool:
@@ -6717,6 +6789,115 @@ def scan_existing_nodes(*, force: bool = False) -> dict[str, Any]:
         }
     finally:
         _scan_lock.release()
+
+
+def scan_job_snapshot(job: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Public status payload for scan_start / scan_status (Look for devices)."""
+    with _scan_job_lock:
+        row = dict(job if job is not None else (_scan_job or {}))
+    if not row:
+        return {"ok": True, "status": "idle", "job_id": ""}
+    status = str(row.get("status") or "idle")
+    out: dict[str, Any] = {
+        "ok": True,
+        "job_id": str(row.get("id") or ""),
+        "status": status,
+        "started_at": row.get("started_at"),
+        "finished_at": row.get("finished_at"),
+    }
+    if status == "ok":
+        out["devices"] = list(row.get("devices") or [])
+        out["interviewed"] = list(row.get("interviewed") or [])
+        out["message"] = str(row.get("message") or "Looked for devices.")
+    elif status == "error":
+        out["ok"] = False
+        out["error"] = str(row.get("error") or "Look for devices failed")
+    elif status in ("pending", "running"):
+        out["message"] = str(row.get("message") or "Looking for devices…")
+    return out
+
+
+def _set_scan_job(**fields: Any) -> None:
+    global _scan_job
+    with _scan_job_lock:
+        if _scan_job is None:
+            return
+        _scan_job.update(fields)
+
+
+def _scan_worker(job_id: str) -> None:
+    _set_scan_job(status="running", message="Looking for new Hue lights…")
+    print(f"matter: scan job {job_id} running", flush=True)
+    try:
+        outcome = scan_existing_nodes(force=True)
+    except Exception as exc:  # noqa: BLE001
+        outcome = {"ok": False, "error": str(exc)}
+    finished = time.time()
+    if outcome.get("ok") and not outcome.get("busy"):
+        _set_scan_job(
+            status="ok",
+            finished_at=finished,
+            devices=list(outcome.get("devices") or current_live_devices()),
+            interviewed=list(outcome.get("interviewed") or []),
+            message="Looked for devices.",
+            error=None,
+        )
+        print(f"matter: scan job {job_id} ok", flush=True)
+        return
+    if outcome.get("busy"):
+        _set_scan_job(
+            status="error",
+            finished_at=finished,
+            error="Another Look for devices is already running. Try again in a moment.",
+            devices=[],
+            interviewed=[],
+        )
+        return
+    _set_scan_job(
+        status="error",
+        finished_at=finished,
+        error=str(outcome.get("error") or "Look for devices failed"),
+        devices=[],
+        interviewed=[],
+    )
+    print(f"matter: scan job {job_id} error: {outcome.get('error')}", flush=True)
+
+
+def start_scan_job() -> dict[str, Any]:
+    """Start a background Hue Bridge interview (returns quickly for Funnel/524)."""
+    global _scan_job
+    with _scan_job_lock:
+        current = _scan_job
+        if current and str(current.get("status") or "") in ("pending", "running"):
+            return {
+                "ok": True,
+                "job_id": str(current.get("id") or ""),
+                "status": str(current.get("status") or "running"),
+                "message": "Look for devices is already running.",
+            }
+        job_id = uuid.uuid4().hex[:12]
+        _scan_job = {
+            "id": job_id,
+            "status": "pending",
+            "started_at": time.time(),
+            "finished_at": None,
+            "error": None,
+            "devices": [],
+            "interviewed": [],
+            "message": "Looking for devices…",
+        }
+    threading.Thread(
+        target=_scan_worker,
+        args=(job_id,),
+        daemon=True,
+        name=f"matter-scan-{job_id}",
+    ).start()
+    return {
+        "ok": True,
+        "job_id": job_id,
+        "status": "pending",
+        "message": "Looking for devices…",
+    }
 
 
 def maybe_scan_new_endpoints() -> None:
@@ -11870,7 +12051,22 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
             "version": AGENT_VERSION,
         }
     if op == "scan":
+        # Sync path for scripts/tests. UI uses scan_start + scan_status so
+        # Cloudflare Funnel never waits ~100s+ for the Hue Bridge interview.
         return scan_existing_nodes(force=True)
+    if op == "scan_start":
+        return start_scan_job()
+    if op == "scan_status":
+        want = str(body.get("job_id") or "").strip()
+        snap = scan_job_snapshot()
+        if want and snap.get("job_id") and want != snap.get("job_id"):
+            return {
+                "ok": False,
+                "error": "That Look for devices job is no longer active.",
+                "job_id": want,
+                "status": "error",
+            }
+        return snap
     if op == "restore_nodes":
         restored = persist_node_stubs_and_reload()
         if restored:

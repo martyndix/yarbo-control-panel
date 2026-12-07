@@ -810,7 +810,10 @@ assert_true(str_contains($js, "throw new Error('The panel is busy — try again'
 assert_true(str_contains($homePhp, "['op' => 'states'], 2.5, false)"), 'live mill list waits long enough for states');
 assert_true(str_contains($homePhp, 'unionDeviceLists'), 'pairing merges the new node into last_devices');
 assert_true(str_contains($homePhp, 'function scanDevices'), 'Look for devices re-interviews the Hue Bridge');
-assert_true(str_contains($homePhp, "['op' => 'scan'], 130.0"), 'Look for devices waits for Hue Bridge child lights');
+assert_true(str_contains($homePhp, 'function scanStart'), 'Look for devices starts a background job');
+assert_true(str_contains($homePhp, 'function scanStatus'), 'Look for devices polls status');
+assert_true(str_contains($homePhp, "['op' => 'scan_start'], 8.0"), 'Look for devices start returns quickly for Funnel');
+assert_true(str_contains($homePhp, "['op' => 'scan'], 130.0"), 'legacy sync scan still waits for Hue Bridge child lights');
 assert_true(str_contains($homePhp, 'Check Hidden, then try again. Do not pair the Hue Bridge a second time.'), 'scan tells you to check Hidden and not re-pair');
 assert_true(str_contains($homePhp, 'function looksLikeUnreadyHueLight'), 'name-only Hue rows are marked unready');
 assert_true(YarboHome::looksLikeUnreadyHueLight([
@@ -888,8 +891,9 @@ assert_true(str_contains($js, 'data-home-group-adaptive'), 'group heading has Ti
 assert_true(str_contains($js, 'd.group_id === id && homeIsLight(d)'), 'group On only paints lights');
 assert_true(str_contains($js, 'd.room_id === id && homeIsLight(d)'), 'room On only paints lights');
 assert_true(str_contains($js, "btn.textContent = 'Adding…'"), 'Add device shows Adding while pairing');
-assert_true(str_contains($js, "action: 'scan'"), 'Look for devices calls scan');
-assert_true(str_contains($js, "homeApi({ action: 'scan' }, 140000)"), 'Look for devices waits for the Hue Bridge interview');
+assert_true(str_contains($js, "action: 'scan_start'"), 'Look for devices starts async scan');
+assert_true(str_contains($js, "action: 'scan_status'"), 'Look for devices polls scan status');
+assert_true(!str_contains($js, "homeApi({ action: 'scan' }, 140000)"), 'Look for devices must not sync-wait 140s over Funnel');
 assert_true(str_contains($js, 'Reading…'), 'unready Hue lights say Reading instead of On');
 assert_true(str_contains($js, "kind !== 'switch'"), 'Hue switches are not On/Off lights');
 assert_true(str_contains($js, 'function homeSwitchIsLoadRelay'), 'wall-switch load relays detected in JS');
@@ -947,12 +951,17 @@ assert_true(YarboMatterFabric::switchRowIsLoadRelay([
 assert_true(str_contains($js, 'kind === \'switch\') return true'), 'JS treats switch+On/Off as load relay');
 assert_true(str_contains($js, 'wall\\s*(module|switch)'), 'JS wall module is a load relay not a remote');
 assert_true(str_contains($agent = (string) file_get_contents(dirname(__DIR__) . '/scripts/matter_agent.py'), 'Read OnOff back'), 'On/Off commands read relay state back');
-assert_true(str_contains($agent, 'AGENT_VERSION = 133'), 'Matter agent v133');
+assert_true(str_contains($agent, 'AGENT_VERSION = 134'), 'Matter agent v134');
 assert_true(str_contains($agent, 'def maybe_refresh_unavailable_lights'), 'agent recovers unavailable Hue lights');
 assert_true(str_contains($agent, 'UNAVAILABLE_ESCALATE_AFTER'), 'agent escalates stuck Hue Bridge recover');
+assert_true(str_contains($agent, 'interview only — not reloading Matter container'), 'auto escalate skips container reload');
+assert_true(str_contains($agent, 'def start_scan_job'), 'agent has async Look for devices');
+assert_true(str_contains($agent, 'persist_node_stubs_and_reload here'), 'auto path documents no Docker reload');
 assert_true(str_contains($js, 'function homeMembersAllUnavailable'), 'group headers notice all-unavailable members');
+assert_true(str_contains($js, 'Panel gateway timed out (524)'), '524 Funnel timeout is recognized');
 assert_true(str_contains($homePhp, 'YarboMatterAgentClient::MIN_VERSION'), 'Home recycles a stale Matter agent from states');
 $change = (string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md');
+assert_true(str_contains($change, '## [5.0.145]'), 'changelog 5.0.145');
 assert_true(str_contains($change, '## [5.0.144]'), 'changelog 5.0.144');
 assert_true(str_contains($change, '## [5.0.143]'), 'changelog 5.0.143');
 $index = (string) file_get_contents(dirname(__DIR__) . '/public/index.php');

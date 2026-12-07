@@ -559,7 +559,7 @@ def main() -> int:
         return {"ok": False, "error": "no"}
 
     agent.matter_rpc = fake_recover
-    agent.maybe_refresh_unavailable_lights()
+    agent.maybe_refresh_unavailable_lights(background=False)
     if not any(command == "get_nodes" for command, _args, _ch in calls):
         raise SystemExit(f"unavailable refresh must get_nodes {calls}")
     if 9 not in interviewed:
@@ -572,9 +572,50 @@ def main() -> int:
         raise SystemExit(f"unavailable refresh did not bring Hue lights back {recovered}")
     calls.clear()
     interviewed.clear()
-    agent.maybe_refresh_unavailable_lights()
+    agent.maybe_refresh_unavailable_lights(background=False)
     if calls or interviewed:
         raise SystemExit(f"unavailable refresh must wait before retrying {calls} {interviewed}")
+
+    # Escalate must re-interview without stopping the Matter container (Funnel 524).
+    agent._unavailable_refresh_at = 0.0
+    agent._unavailable_fail_counts = {9: agent.UNAVAILABLE_ESCALATE_AFTER}
+    stuck_bridge = {
+        "id": "9:2",
+        "node_id": 9,
+        "endpoint": 2,
+        "kind": "light",
+        "on": True,
+        "available": False,
+        "name": "Bathroom 1",
+        "vendor": "Signify Netherlands B.V.",
+        "product": "Hue Bridge",
+        "bridge": True,
+    }
+    agent._live_devices = [dict(stuck_bridge)]
+    reloads: list[str] = []
+
+    def stuck_rpc(command, args=None, timeout=20.0, channel="cmd", listen=True, retries=2):
+        calls.append((command, args, channel))
+        if command in ("get_nodes", "get_node"):
+            node = dict(stuck_bridge)
+            node["available"] = False
+            return {"ok": True, "result": [node] if command == "get_nodes" else node}
+        if command == "interview_node":
+            interviewed.append(int((args or {}).get("node_id") or 0))
+            return {"ok": True, "result": None}
+        return {"ok": False, "error": "no"}
+
+    agent.matter_rpc = stuck_rpc
+    agent.persist_node_stubs_and_reload = lambda: reloads.append("reload") or [9]  # type: ignore[method-assign]
+    agent.shared_matter_container = lambda: False  # type: ignore[method-assign]
+    agent.wait_node_available = lambda node_id, timeout: False  # type: ignore[method-assign]
+    calls.clear()
+    interviewed.clear()
+    agent.maybe_refresh_unavailable_lights(background=False)
+    if reloads:
+        raise SystemExit(f"auto escalate must not reload Matter container {reloads}")
+    if interviewed.count(9) < 2:
+        raise SystemExit(f"auto escalate must re-interview stuck Hue node {interviewed}")
 
     # Stale available=false must not stick when a thinner get_nodes snapshot is available.
     agent._live_devices = [

@@ -2977,6 +2977,9 @@ function gatewayHtmlError(status, text) {
     if (!looksHtml && status < 500) {
         return null;
     }
+    if (status === 524 || lower.includes('524') || lower.includes('a timeout occurred')) {
+        return 'Panel gateway timed out (524). Retrying…';
+    }
     if (status === 504 || lower.includes('504') || lower.includes('gateway time-out')
         || lower.includes('gateway timeout')) {
         return 'Panel gateway timed out (504). Retrying…';
@@ -2998,6 +3001,7 @@ function isGatewayTimeoutError(message) {
     return lower.includes('panel gateway timed out')
         || lower.includes('gateway time-out')
         || lower.includes('gateway timeout')
+        || (lower.includes('524') && (lower.includes('gateway') || lower.includes('timeout') || lower.includes('non-json') || lower.includes('<!doctype')))
         || (lower.includes('504') && (lower.includes('gateway') || lower.includes('non-json') || lower.includes('<!doctype')))
         || (lower.includes('502') && lower.includes('gateway'))
         || (lower.includes('503') && lower.includes('unavailable'));
@@ -21349,14 +21353,64 @@ document.getElementById('home-scan')?.addEventListener('click', async () => {
         status.textContent = 'Looking for new Hue lights on the paired Bridge (not IKEA/Matter plugs — those need Add device). This can take a couple of minutes.';
         status.classList.remove('hidden');
     }
+    const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
     try {
-        const data = await homeApi({ action: 'scan' }, 140000);
-        if (!data.ok) throw new Error(data.error || 'Look for devices failed');
-        const message = data.message || 'Looked for devices';
-        if (status) status.textContent = message;
-        showToast(message, 'success');
-        await loadHomeDashboard({ force: true });
-        window.setTimeout(() => loadHomeDashboard({ force: true }), 3000);
+        // Background job + short polls — a sync 140s wait trips Cloudflare Funnel 524.
+        let started = await homeApi({ action: 'scan_start' }, 20000);
+        if (!started.ok) throw new Error(started.error || 'Look for devices failed');
+        // Older agent falls back to a finished sync scan inside scan_start.
+        if (String(started.status || '') === 'ok' || Number.isFinite(Number(started.added))) {
+            const message = started.message || 'Looked for devices';
+            if (status) status.textContent = message;
+            showToast(message, 'success');
+            await loadHomeDashboard({ force: true });
+            window.setTimeout(() => loadHomeDashboard({ force: true }), 3000);
+            return;
+        }
+        const jobId = String(started.job_id || '');
+        const startedAt = Date.now();
+        const deadline = startedAt + 180000;
+        let pollFails = 0;
+        let lastErr = '';
+        while (Date.now() < deadline) {
+            await sleep(2000);
+            let data;
+            try {
+                data = await homeApi({ action: 'scan_status', job_id: jobId }, 15000);
+                pollFails = 0;
+            } catch (pollErr) {
+                pollFails += 1;
+                lastErr = isAbortError(pollErr)
+                    ? 'Still looking… the status check was interrupted'
+                    : (pollErr.message || 'Look for devices status check failed');
+                if (status) {
+                    status.textContent = pollFails < 3
+                        ? 'Still looking… (connection blip, retrying)'
+                        : lastErr;
+                }
+                if (pollFails >= 8) throw new Error(lastErr);
+                continue;
+            }
+            const jobStatus = String(data.status || '');
+            if (jobStatus === 'ok') {
+                const message = data.message || 'Looked for devices';
+                if (status) status.textContent = message;
+                showToast(message, 'success');
+                await loadHomeDashboard({ force: true });
+                window.setTimeout(() => loadHomeDashboard({ force: true }), 3000);
+                return;
+            }
+            if (jobStatus === 'error' || data.ok === false) {
+                throw new Error(data.error || 'Look for devices failed');
+            }
+            if (status) {
+                const elapsed = Math.round((Date.now() - startedAt) / 1000);
+                status.textContent = elapsed > 60
+                    ? 'Still looking for Hue lights (the Bridge interview can take a couple of minutes)…'
+                    : 'Looking for new Hue lights on the paired Bridge…';
+            }
+        }
+        throw new Error(lastErr || 'Look for devices timed out. Try again.');
     } catch (err) {
         showToast(err.message || 'Look for devices failed', 'error');
         if (status) {
