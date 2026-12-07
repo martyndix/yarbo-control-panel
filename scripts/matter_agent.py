@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 148
+AGENT_VERSION = 149
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -113,6 +113,7 @@ VACUUM_MODE_SETTLE_S = 0.4
 VACUUM_START_SETTLE_S = 2.0
 DESCRIPTOR = 29
 BASIC_INFO = 40
+DEVICE_INFO = BASIC_INFO  # Basic Information cluster (0x0028)
 BRIDGED_BASIC = 57
 FIXED_LABEL = 64
 USER_LABEL = 65
@@ -1302,20 +1303,30 @@ def replacement_node_id(
     return None
 
 
+def _node_vendor_product_blob(node: dict[str, Any]) -> str:
+    attributes = node.get("attributes") if isinstance(node.get("attributes"), dict) else {}
+    vendor = attr_str(attributes, 0, BASIC_INFO, ATTR_VENDOR_NAME).lower()
+    product = attr_str(attributes, 0, DEVICE_INFO, ATTR_PRODUCT_NAME).lower()
+    return f"{vendor} {product}".strip()
+
+
+def _blob_looks_signify_hue(blob: str) -> bool:
+    return "hue" in blob or "signify" in blob or "philips" in blob or "bsb00" in blob
+
+
 def _node_looks_hue_bridge_row(node: dict[str, Any]) -> bool:
+    """True only for a Signify/Philips Hue Bridge Matter node.
+
+    Do not fall back to live-device ``bridge=True`` — vacuums and multi-endpoint
+    robots also get that flag, which made adopt see live=3 (SwitchBot + Hue + K11).
+    """
+    blob = _node_vendor_product_blob(node)
+    if not _blob_looks_signify_hue(blob):
+        return False
     if bool(node.get("is_bridge") or node.get("isBridge") or False):
-        attributes = node.get("attributes") if isinstance(node.get("attributes"), dict) else {}
-        vendor = attr_str(attributes, 0, BASIC_INFO, ATTR_VENDOR_NAME).lower()
-        product = attr_str(attributes, 0, BASIC_INFO, ATTR_PRODUCT_NAME).lower()
-        blob = f"{vendor} {product}"
-        if "hue" in blob or "signify" in blob or "philips" in blob or "bsb00" in blob:
-            return True
-        # Generic Matter Bridge without vendor still counts if live devices say Hue.
-    try:
-        node_id = int(node.get("node_id") or node.get("nodeId") or 0)
-    except (TypeError, ValueError):
-        node_id = 0
-    return node_id > 0 and node_id_looks_hue(node_id)
+        return True
+    # Some CHIP builds omit is_bridge; BSB00x / "bridge" product still counts.
+    return "bsb00" in blob or "bridge" in blob
 
 
 def list_hue_bridge_nodes() -> list[dict[str, Any]]:

@@ -951,7 +951,7 @@ assert_true(YarboMatterFabric::switchRowIsLoadRelay([
 assert_true(str_contains($js, 'kind === \'switch\') return true'), 'JS treats switch+On/Off as load relay');
 assert_true(str_contains($js, 'wall\\s*(module|switch)'), 'JS wall module is a load relay not a remote');
 assert_true(str_contains($agent = (string) file_get_contents(dirname(__DIR__) . '/scripts/matter_agent.py'), 'Read OnOff back'), 'On/Off commands read relay state back');
-assert_true(str_contains($agent, 'AGENT_VERSION = 148'), 'Matter agent v148');
+assert_true(str_contains($agent, 'AGENT_VERSION = 149'), 'Matter agent v149');
 assert_true(str_contains($agent, 'COMMAND_SLOTS = 4'), 'device_command uses concurrent command slots');
 assert_true(str_contains($agent, 'COMMAND_SLOT_WAIT_S = 12.0'), 'command slots wait briefly for a free slot');
 assert_true(!str_contains($agent, 'def node_command_lock'), 'device_command has no per-Bridge lock');
@@ -979,6 +979,8 @@ assert_true(str_contains($js, "action: 'hue_diag'"), 'Updates page runs Hue Matt
 assert_true(str_contains((string) file_get_contents(dirname(__DIR__) . '/public/index.php'), 'settings-hue-diag'), 'Updates page has Hue Matter diag button');
 assert_true(str_contains($agent, 'def hue_matter_diag'), 'agent has hue_matter_diag');
 assert_true(str_contains($agent, 'def adopt_live_hue_bridge'), 'agent can adopt live Hue Bridge');
+assert_true(str_contains($agent, 'Do not fall back to live-device'), 'adopt ignores vacuum bridge rows');
+assert_true(str_contains($agent, 'DEVICE_INFO = BASIC_INFO'), 'vendor/product reads Basic Information cluster');
 assert_true(str_contains($js, "action: 'adopt_hue_bridge'"), 'Updates page can adopt live Hue Bridge');
 assert_true(str_contains((string) file_get_contents(dirname(__DIR__) . '/public/index.php'), 'settings-hue-adopt'), 'Updates page has Use live Hue Bridge');
 assert_true(str_contains($agent, 'look-for-devices'), 'Look for devices may restart Matter once');
@@ -990,6 +992,7 @@ assert_true(str_contains($js, 'function homeMembersAllUnavailable'), 'group head
 assert_true(str_contains($js, 'Panel gateway timed out (524)'), '524 Funnel timeout is recognized');
 assert_true(str_contains($homePhp, 'YarboMatterAgentClient::MIN_VERSION'), 'Home recycles a stale Matter agent from states');
 $change = (string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md');
+assert_true(str_contains($change, '## [5.0.161]'), 'changelog 5.0.161');
 assert_true(str_contains($change, '## [5.0.160]'), 'changelog 5.0.160');
 assert_true(str_contains($change, '## [5.0.159]'), 'changelog 5.0.159');
 assert_true(str_contains($change, '## [5.0.158]'), 'changelog 5.0.158');

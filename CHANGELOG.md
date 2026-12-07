@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.161] - 2026-12-07
+
+### Fixed
+
+- **Use live Hue Bridge** failed with **Need exactly one live Hue Bridge (live=3, dead=1)** after a power cut: SwitchBot / vacuum Matter nodes were counted as Hue Bridges because adopt fell back to any live `bridge=True` row. Adopt now matches Signify/Philips Hue Bridge nodes only (e.g. BSB003), so dead node 12 remaps onto live node 13. Matter agent **v149**.
+
 ## [5.0.160] - 2026-12-07
 
 ### Fixed

@@ -16,22 +16,55 @@ agent = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(agent)
 
 
+def _node(node_id: int, *, available: bool, vendor: str, product: str, is_bridge: bool = True) -> dict:
+    return {
+        "node_id": node_id,
+        "available": available,
+        "is_bridge": is_bridge,
+        "attributes": {
+            "0/40/1": vendor,
+            "0/40/3": product,
+        },
+    }
+
+
 def main() -> None:
-    assert agent.AGENT_VERSION == 148, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 149, agent.AGENT_VERSION
 
-    bridges = [
-        {"node_id": 12, "available": False, "vendor": "Signify", "product": "BSB003"},
-        {"node_id": 13, "available": True, "vendor": "Signify", "product": "BSB003"},
+    # Vacuums / robots often have is_bridge or multi-endpoint bridge=True live rows.
+    # They must not count as Hue Bridges for adopt (that caused live=3, dead=1).
+    fabric = [
+        _node(11, available=True, vendor="SwitchBot", product="Floor Cleaning Robot S10"),
+        _node(12, available=False, vendor="Signify Netherlands B.V.", product="BSB003"),
+        _node(13, available=True, vendor="Signify Netherlands B.V.", product="BSB003"),
+        _node(23, available=True, vendor="Roborock", product="K11+"),
     ]
-    remaps: list[tuple[int, int]] = []
 
-    agent.list_hue_bridge_nodes = lambda: list(bridges)  # type: ignore[method-assign]
+    def fake_rpc(command, args=None, **kwargs):
+        if command == "get_nodes":
+            return {"ok": True, "result": fabric}
+        return {"ok": False, "error": f"unexpected {command}"}
+
+    agent.matter_rpc = fake_rpc  # type: ignore[method-assign]
+    agent.node_id_looks_hue = lambda node_id: True  # type: ignore[method-assign]
+    agent.current_live_devices = lambda: [  # type: ignore[method-assign]
+        {"id": "11:1", "node_id": 11, "bridge": True, "name": "S10"},
+        {"id": "23:1", "node_id": 23, "bridge": True, "name": "K11+"},
+    ]
+
+    bridges = agent.list_hue_bridge_nodes()
+    assert [row["node_id"] for row in bridges] == [12, 13], bridges
+    assert agent._node_looks_hue_bridge_row(fabric[0]) is False
+    assert agent._node_looks_hue_bridge_row(fabric[3]) is False
+    assert agent._node_looks_hue_bridge_row(fabric[1]) is True
+    assert agent._node_looks_hue_bridge_row(fabric[2]) is True
+
+    remaps: list[tuple[int, int]] = []
     agent.persist_remapped_node = (  # type: ignore[method-assign]
         lambda old, new: remaps.append((old, new)) or 17
     )
     agent.refresh_live_from_nodes = lambda: True  # type: ignore[method-assign]
     agent.hue_bridge_summary = lambda: {"present": True, "available": True}  # type: ignore[method-assign]
-    agent.current_live_devices = lambda: []  # type: ignore[method-assign]
 
     assert agent.hue_bridge_replacement(12) == 13
     assert agent.hue_bridge_replacement(13) is None
@@ -69,11 +102,16 @@ def main() -> None:
         "tailscale_up": True,
     }
     agent.format_discovery_diag = lambda diag=None: "[diag test]"  # type: ignore[method-assign]
-    agent.matter_rpc = lambda *a, **k: {"ok": True, "result": []}  # type: ignore[method-assign]
     agent._listening = True
     diag = agent.dispatch({"op": "hue_diag"})
     assert diag.get("can_adopt") is True, diag
     assert "Use live Hue Bridge" in str(diag.get("hint") or ""), diag
+    text = str(diag.get("text") or "")
+    assert "node 12" in text and "node 13" in text, text
+    bridge_line = next((ln for ln in text.splitlines() if ln.startswith("hue_bridges ")), "")
+    assert "BSB003" in bridge_line, bridge_line
+    assert "Floor Cleaning Robot" not in bridge_line, bridge_line
+    assert "K11" not in bridge_line, bridge_line
 
     print("ok: adopt_hue_bridge remaps dead Bridge onto live node")
 
