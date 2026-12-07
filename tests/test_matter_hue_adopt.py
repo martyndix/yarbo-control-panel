@@ -17,7 +17,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 146, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 147, agent.AGENT_VERSION
 
     bridges = [
         {"node_id": 12, "available": False, "vendor": "Signify", "product": "BSB003"},

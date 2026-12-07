@@ -800,7 +800,7 @@ $homePhp = (string) file_get_contents(dirname(__DIR__) . '/src/YarboHome.php');
 assert_true(str_contains($homePhp, "\$body['kind'] = \$kind"), 'PHP Home command must pass kind to the Matter agent');
 assert_true(str_contains($homePhp, "\$input['kind'] ?? \$input['device_kind']"), 'PHP Home command reads kind from the page');
 assert_true(str_contains($homePhp, 'cachedDeviceSetpoint'), 'heater On uses the last heating temperature');
-assert_true(str_contains($homePhp, '$timeout = 42.0'), 'Home waits long enough for a Matter command retry');
+assert_true(str_contains($homePhp, '$timeout = 70.0'), 'Home waits long enough for a queued Hue command');
 assert_true(
     preg_match('/function beginHomeControl\(\) \{.*?\n\}/s', $js, $beginHome) === 1
         && !str_contains($beginHome[0], 'abortPanelGets'),
@@ -951,17 +951,20 @@ assert_true(YarboMatterFabric::switchRowIsLoadRelay([
 assert_true(str_contains($js, 'kind === \'switch\') return true'), 'JS treats switch+On/Off as load relay');
 assert_true(str_contains($js, 'wall\\s*(module|switch)'), 'JS wall module is a load relay not a remote');
 assert_true(str_contains($agent = (string) file_get_contents(dirname(__DIR__) . '/scripts/matter_agent.py'), 'Read OnOff back'), 'On/Off commands read relay state back');
-assert_true(str_contains($agent, 'AGENT_VERSION = 146'), 'Matter agent v146');
-assert_true(str_contains($agent, 'DEVICE_COMMAND_TIMEOUT_S = 8.0'), 'device_command waits under Hue load');
-assert_true(str_contains($agent, 'DEVICE_COMMAND_ATTEMPTS = 2'), 'device_command retries once after timeout');
-assert_true(str_contains($agent, 'NODE_COMMAND_WAIT_S = 15.0'), 'Hue Bridge taps queue on the node lock');
-assert_true(str_contains($agent, 'Node lock first'), 'slots are not taken before the Bridge lock');
+assert_true(str_contains($agent, 'AGENT_VERSION = 147'), 'Matter agent v147');
+assert_true(str_contains($agent, 'DEVICE_COMMAND_TIMEOUT_S = 10.0'), 'device_command waits under Hue load');
+assert_true(str_contains($agent, 'DEVICE_COMMAND_ATTEMPTS = 1'), 'device_command uses one CHIP try once queued');
+assert_true(str_contains($agent, 'NODE_COMMAND_WAIT_S = 55.0'), 'Hue Bridge taps queue on the node lock');
+assert_true(str_contains($agent, 'Do not also take a global command slot'), 'Bridge lock is not paired with a global slot');
 assert_true(str_contains($agent, 'def node_command_lock'), 'Hue Bridge endpoints share one command lock');
-assert_true(str_contains($homePhp, '$timeout = 42.0'), 'Home gives agent time to queue behind Hue');
-assert_true(str_contains($js, 'HOME_COMMAND_TIMEOUT_MS = 50000'), 'browser waits for queued Hue commands');
+assert_true(!str_contains($agent, 'COMMAND_SLOTS ='), 'device_command no longer uses global command slots');
+assert_true(str_contains($homePhp, '$timeout = 70.0'), 'Home gives agent time to queue behind Hue');
+assert_true(str_contains($homePhp, "['room', 'group', 'scene']"), 'room On skips per-light adaptive follow-up');
+assert_true(str_contains($js, 'HOME_COMMAND_TIMEOUT_MS = 80000'), 'browser waits for queued Hue commands');
+assert_true(str_contains($js, 'HOME_ROOM_COMMAND_TIMEOUT_MS = 180000'), 'room toggle waits for every Landing light');
 assert_true(str_contains($js, 'matter (command timed out|server is busy)'), 'On/Off quietly retries Matter timeout/busy');
 assert_true(str_contains($js, 'Hue is busy — try that light again'), 'Matter command timeout toast is softened');
-assert_true(str_contains($agent, 'under the PHP Home command timeout'), 'agent documents PHP timeout budget');
+assert_true(str_contains($homePhp, 'usleep(400000)'), 'room/group retries a busy member once');
 assert_true(str_contains($agent, 'def maybe_refresh_unavailable_lights'), 'agent recovers unavailable Hue lights');
 assert_true(str_contains($agent, 'def restart_matter_runtime_for_unavailable'), 'agent restarts Matter for stuck Hue');
 assert_true(str_contains($agent, 'UNAVAILABLE_AUTO_RESTART = False'), 'auto Matter restart stays off');
@@ -989,6 +992,7 @@ assert_true(str_contains($js, 'function homeMembersAllUnavailable'), 'group head
 assert_true(str_contains($js, 'Panel gateway timed out (524)'), '524 Funnel timeout is recognized');
 assert_true(str_contains($homePhp, 'YarboMatterAgentClient::MIN_VERSION'), 'Home recycles a stale Matter agent from states');
 $change = (string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md');
+assert_true(str_contains($change, '## [5.0.159]'), 'changelog 5.0.159');
 assert_true(str_contains($change, '## [5.0.158]'), 'changelog 5.0.158');
 assert_true(str_contains($change, '## [5.0.157]'), 'changelog 5.0.157');
 assert_true(str_contains($change, '## [5.0.156]'), 'changelog 5.0.156');

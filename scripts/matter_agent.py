@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 146
+AGENT_VERSION = 147
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -313,19 +313,14 @@ _plug_power_off_at = 0.0
 _plug_power_cursor = 0
 _reading_poll = False
 _occupancy_idle: set[str] = set()
-# Parallel light taps / room commands share these. Keep a few free so one stuck
-# recover cannot toast "Matter server is busy" for every other control.
-COMMAND_SLOTS = 4
-COMMAND_SLOT_WAIT_S = 8.0
 # Hue Bridge is one CHIP node with many endpoints — pile-on On/Off all hit the
-# same session and used to toast "Matter server timed out" under subscribe load.
-# Wait on the per-node lock first so taps queue instead of busy. Keep
-# node-wait + RPC attempts under the PHP Home command timeout (~40s).
-NODE_COMMAND_WAIT_S = 15.0
-DEVICE_COMMAND_TIMEOUT_S = 8.0
-DEVICE_COMMAND_ATTEMPTS = 2
-# Worst case: 15s queue + 8s slot + 16s RPC ≈ 39s (PHP allows 40s).
-_command_slots = threading.BoundedSemaphore(COMMAND_SLOTS)
+# same session. Serialize per node_id and wait long enough that a room toggle
+# (several endpoints) ahead of this tap does not toast "busy".
+# Do not also take a global command slot while holding the node lock — that
+# parked other Bridge taps and made Landing On fail for everyone else.
+NODE_COMMAND_WAIT_S = 55.0
+DEVICE_COMMAND_TIMEOUT_S = 10.0
+DEVICE_COMMAND_ATTEMPTS = 1
 _node_command_locks: dict[int, threading.Lock] = {}
 _node_command_locks_guard = threading.Lock()
 _commission_job_lock = threading.Lock()
@@ -9088,13 +9083,11 @@ def color_payload(attributes: dict[str, Any], endpoint: int, type_ids: list[int]
 
 
 def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Send a lighting/plug cluster command with a short queue of concurrent slots.
+    """Send a lighting/plug cluster command, serialized per Matter node.
 
-    Wait for a free slot instead of failing after a fraction of a second — room
-    toggles and back-to-back taps used to toast "Matter server is busy" while a
-    recover still held both slots. The slot is released before a long recover
-    wait so other lights stay controllable. Commands for the same node_id are
-    also serialized so a Hue Bridge is not flooded with parallel CHIP writes.
+    Hue Bridge endpoints share one CHIP session. Queue on that node lock so a
+    Landing room toggle and a single Spot tap do not race into "busy". Recover
+    wait does not hold the lock so other nodes stay controllable.
     """
 
     def send(nid: int | None = None) -> dict[str, Any]:
@@ -9121,22 +9114,16 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
         finally:
             end_command()
 
-    def with_slot_and_node(nid: int, run) -> dict[str, Any]:
-        # Node lock first. Taking a global slot before the Hue Bridge lock left
-        # three slots parked behind one Bridge write — every other tap toasted busy.
+    def with_node(nid: int, run) -> dict[str, Any]:
         lock = node_command_lock(nid)
         if not lock.acquire(timeout=NODE_COMMAND_WAIT_S):
-            return {"ok": False, "error": "Matter server is busy — try again"}
-        if not _command_slots.acquire(timeout=COMMAND_SLOT_WAIT_S):
-            lock.release()
             return {"ok": False, "error": "Matter server is busy — try again"}
         try:
             return run(nid)
         finally:
-            _command_slots.release()
             lock.release()
 
-    result = with_slot_and_node(node_id, attempt)
+    result = with_node(node_id, attempt)
     if result.get("ok") or not node_unavailable(result):
         return result
 
@@ -9145,7 +9132,7 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
     _recover_done.wait(timeout=20.0)
     wait_node_available(use_id, 8.0)
 
-    result = with_slot_and_node(use_id, attempt)
+    result = with_node(use_id, attempt)
     if result.get("ok") or not node_unavailable(result):
         return result
     return {

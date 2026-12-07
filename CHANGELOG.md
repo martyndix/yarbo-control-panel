@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.159] - 2026-12-07
+
+### Fixed
+
+- Landing / Hue taps still toasted **Matter server is busy** and the light did not change: a global command slot was held while waiting on the Bridge lock (starving other taps), room On also fired a follow-up colour write per light, and the queue wait was shorter than a Bridge write ahead of it. Commands now queue only on the Bridge node (up to ~55s), room/group/scene skip the per-light colour follow-up, and room toggles wait/retry longer. Matter agent **v147**.
+
 ## [5.0.158] - 2026-12-07
 
 ### Fixed
