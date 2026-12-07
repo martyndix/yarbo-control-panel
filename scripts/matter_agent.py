@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 176
+AGENT_VERSION = 177
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -10739,6 +10739,7 @@ def device_command(
     payload: dict[str, Any],
     *,
     timeout: float | None = None,
+    deadline: float | None = None,
 ) -> dict[str, Any]:
     """Send a lighting/plug cluster command — same shape as the working v148 path.
 
@@ -10758,9 +10759,14 @@ def device_command(
 
     hue = bool(is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id))
     # Hue must answer under PHP's ~12s even when CMD is wedged (send lock /
-    # reconnect). Hard wall clock + short CHIP try; tag agent version so the
-    # toast proves recycle.
-    hue_deadline = (time.time() + 9.0) if hue else None
+    # reconnect). One wall clock for the whole tap (primary + alt + level);
+    # nested calls must share `deadline` or each retry starts a fresh 9s and
+    # PHP toasts Matter command timed out. Tag agent version so the toast
+    # proves recycle.
+    if deadline is not None:
+        hue_deadline = float(deadline)
+    else:
+        hue_deadline = (time.time() + 9.0) if hue else None
     chip_timeout = float(timeout) if timeout is not None else (4.0 if hue else 8.0)
 
     def tag(err: str, use: int | None = None) -> str:
@@ -10973,20 +10979,35 @@ def retry_lighting_command(
     payload: dict[str, Any],
     *,
     on: bool | None = None,
+    deadline: float | None = None,
 ) -> tuple[dict[str, Any], str]:
     alt = lighting_alt_endpoint(node_id, endpoint, device_id)
     if alt is not None:
-        rpc = device_command(node_id, alt, cluster, name, payload)
+        rpc = device_command(node_id, alt, cluster, name, payload, deadline=deadline)
         if rpc.get("ok"):
             return rpc, remap_device_endpoint(device_id, alt)
     if cluster == ON_OFF:
         level = 254 if (on is True or name == "On") else 0
         level_payload = {"level": level, **LEVEL_ONOFF_PAYLOAD}
-        rpc = device_command(node_id, endpoint, LEVEL_CONTROL, "MoveToLevelWithOnOff", level_payload)
+        rpc = device_command(
+            node_id,
+            endpoint,
+            LEVEL_CONTROL,
+            "MoveToLevelWithOnOff",
+            level_payload,
+            deadline=deadline,
+        )
         if rpc.get("ok"):
             return rpc, device_id
         if alt is not None:
-            rpc = device_command(node_id, alt, LEVEL_CONTROL, "MoveToLevelWithOnOff", level_payload)
+            rpc = device_command(
+                node_id,
+                alt,
+                LEVEL_CONTROL,
+                "MoveToLevelWithOnOff",
+                level_payload,
+                deadline=deadline,
+            )
             if rpc.get("ok"):
                 return rpc, remap_device_endpoint(device_id, alt)
     return (
@@ -14647,6 +14668,9 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                 hue_tap = bool(
                     is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id)
                 )
+                # One wall clock for primary + alt + level. Fresh 9s per nested
+                # device_command used to stack past PHP's 12s → empty body toast.
+                hue_cmd_deadline = (time.time() + 9.0) if hue_tap else None
                 tap_kind = live_kind(device_id, kind_hint)
                 hue_light = hue_tap and tap_kind == "light"
                 if hue_tap:
@@ -14691,8 +14715,15 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                                     f"— waiting for rematch [matter v{AGENT_VERSION}]"
                                 ),
                             }
-                # Primary try — Hue device_command already has a 9s wall clock.
-                rpc = device_command(node_id, endpoint, ON_OFF, cmd_name, {})
+                # Primary try — shares hue_cmd_deadline with any alt/level retry.
+                rpc = device_command(
+                    node_id,
+                    endpoint,
+                    ON_OFF,
+                    cmd_name,
+                    {},
+                    deadline=hue_cmd_deadline,
+                )
                 if (
                     not rpc.get("ok")
                     and matter_command_timed_out(rpc)
@@ -14711,7 +14742,10 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                         tap_kind = live_kind(device_id, kind_hint)
                         hue_light = hue_tap and tap_kind == "light"
                     level = 254 if (on is True or cmd_name == "On") else 0
-                    if hue_light:
+                    remain = (
+                        (hue_cmd_deadline - time.time()) if hue_cmd_deadline else 0.0
+                    )
+                    if hue_light and remain >= 1.0:
                         alt = lighting_alt_endpoint(node_id, endpoint, device_id)
                         retry_ep = alt if (alt is not None and alt != failed_ep) else endpoint
                         if retry_ep != failed_ep:
@@ -14720,25 +14754,42 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                                 flush=True,
                             )
                             retry = device_command(
-                                node_id, retry_ep, ON_OFF, cmd_name, {}, timeout=3.0
+                                node_id,
+                                retry_ep,
+                                ON_OFF,
+                                cmd_name,
+                                {},
+                                timeout=min(3.0, remain),
+                                deadline=hue_cmd_deadline,
                             )
                             if retry.get("ok"):
                                 rpc = retry
                                 device_id = remap_device_endpoint(device_id, retry_ep)
                                 endpoint = retry_ep
                             else:
-                                level_rpc = device_command(
-                                    node_id,
-                                    retry_ep,
-                                    LEVEL_CONTROL,
-                                    "MoveToLevelWithOnOff",
-                                    {"level": level, **LEVEL_ONOFF_PAYLOAD},
-                                    timeout=2.5,
+                                remain = (
+                                    (hue_cmd_deadline - time.time())
+                                    if hue_cmd_deadline
+                                    else 0.0
                                 )
-                                if level_rpc.get("ok"):
-                                    rpc = level_rpc
-                                    device_id = remap_device_endpoint(device_id, retry_ep)
-                                    endpoint = retry_ep
+                                if remain >= 0.8:
+                                    level_rpc = device_command(
+                                        node_id,
+                                        retry_ep,
+                                        LEVEL_CONTROL,
+                                        "MoveToLevelWithOnOff",
+                                        {"level": level, **LEVEL_ONOFF_PAYLOAD},
+                                        timeout=min(2.5, remain),
+                                        deadline=hue_cmd_deadline,
+                                    )
+                                    if level_rpc.get("ok"):
+                                        rpc = level_rpc
+                                        device_id = remap_device_endpoint(
+                                            device_id, retry_ep
+                                        )
+                                        endpoint = retry_ep
+                                    else:
+                                        rpc = retry
                                 else:
                                     rpc = retry
                         else:
@@ -14752,7 +14803,8 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                                 LEVEL_CONTROL,
                                 "MoveToLevelWithOnOff",
                                 {"level": level, **LEVEL_ONOFF_PAYLOAD},
-                                timeout=2.5,
+                                timeout=min(2.5, remain),
+                                deadline=hue_cmd_deadline,
                             )
                             if level_rpc.get("ok"):
                                 rpc = level_rpc
@@ -14784,6 +14836,7 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                         cmd_name,
                         {},
                         on=on,
+                        deadline=hue_cmd_deadline,
                     )
                     try:
                         _, endpoint = parse_id(device_id)
@@ -14873,14 +14926,26 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                 "level": level,
                 **LEVEL_ONOFF_PAYLOAD,
             }
+            hue_bright = bool(
+                is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id)
+            )
+            bright_deadline = (time.time() + 9.0) if hue_bright else None
             if on:
-                device_command(node_id, endpoint, ON_OFF, "On", {})
+                device_command(
+                    node_id,
+                    endpoint,
+                    ON_OFF,
+                    "On",
+                    {},
+                    deadline=bright_deadline,
+                )
             rpc = device_command(
                 node_id,
                 endpoint,
                 LEVEL_CONTROL,
                 "MoveToLevelWithOnOff",
                 level_payload,
+                deadline=bright_deadline,
             )
             if not rpc.get("ok"):
                 rpc = device_command(
@@ -14889,6 +14954,7 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                     LEVEL_CONTROL,
                     "MoveToLevel",
                     level_payload,
+                    deadline=bright_deadline,
                 )
             if rpc.get("ok"):
                 bright_patch: dict[str, Any] = {"on": on, "brightness": pct}
@@ -14906,6 +14972,7 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                     "MoveToLevelWithOnOff",
                     level_payload,
                     on=on,
+                    deadline=bright_deadline,
                 )
                 if rpc.get("ok"):
                     bright_patch = {"on": on, "brightness": pct}
@@ -14914,7 +14981,14 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                     patch_live_device(device_id, bright_patch, sticky=True)
                     return {**rpc, "id": device_id, "on": on, "brightness": pct}
                 name = "On" if on else "Off"
-                onoff = device_command(node_id, endpoint, ON_OFF, name, {})
+                onoff = device_command(
+                    node_id,
+                    endpoint,
+                    ON_OFF,
+                    name,
+                    {},
+                    deadline=bright_deadline,
+                )
                 if onoff.get("ok"):
                     patch_live_device(device_id, {"on": on}, sticky=True)
                     return {"ok": True, "id": device_id, "on": on}

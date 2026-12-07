@@ -28,7 +28,7 @@ def wait_job(job_id: str, timeout: float = 2.0) -> dict:
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 176, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 177, agent.AGENT_VERSION
 
     gate = {"hold": True}
     interviews: list[int] = []

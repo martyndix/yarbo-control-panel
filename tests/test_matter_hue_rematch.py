@@ -48,7 +48,7 @@ def _attrs_for_lights(lights: dict[int, str], *, bridged: bool = False) -> dict[
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 176, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 177, agent.AGENT_VERSION
     assert agent.looks_like_matter_device_id("13:10") is True
     assert agent.looks_like_matter_id("13:10") is False
     assert agent.match_hue_live_id("Spot 2 Vestaboard", {"spot 2": "13:111"}) == "13:111"
@@ -204,7 +204,7 @@ def main() -> None:
 
     src = Path(ROOT / "scripts" / "matter_agent.py").read_text(encoding="utf-8")
     assert "def rematch_one_hue_device" in src
-    assert "No light probe" in src
+    assert "allow_rpc" in src
     assert "bridged_parent_names" in src
     assert "Never search light map for plugs" in src
 

@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.189] - 2026-12-07
+
+### Fixed
+- Home: Hue On/Off / brightness still toasted PHP **Matter command timed out [matter v176]** when primary CHIP timed out and alt/Level retries each started a fresh **9s** wall clock (stacked past PHP’s 12s empty-body cut-off). One shared deadline now covers the whole tap; retries only run while budget remains. Matter agent **v177**.
+
 ## [5.0.188] - 2026-12-07
 
 ### Fixed
