@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.178] - 2026-12-07
+
+### Fixed
+- Home: **Matter command timed out** was PHP’s 12s cut-off while the agent stacked an 8s CHIP try, a second retry, and/or a Hue interview on the same CMD channel. Light taps now use one 6s try, skip Hue OnOff read-back, and Hue interview runs on the POLL channel so taps are not blocked. Matter agent **v166**.
+
 ## [5.0.177] - 2026-12-07
 
 ### Fixed

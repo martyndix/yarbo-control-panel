@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 165
+AGENT_VERSION = 166
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -2600,7 +2600,8 @@ def start_background_hue_bridge_ready(
                     pass
             try:
                 print(f"matter: interviewing live Hue Bridge node {live_id}", flush=True)
-                interview_node_ids([live_id], timeout=90.0)
+                # POLL channel — never block light taps on CMD.
+                interview_node_ids([live_id], timeout=90.0, channel=POLL_CHANNEL)
             except Exception as exc:  # noqa: BLE001
                 print(f"matter: Hue interview failed: {exc}", flush=True)
             match: dict[str, Any] = {"matched": [], "live_names": 0}
@@ -2626,7 +2627,7 @@ def start_background_hue_bridge_ready(
                 except Exception as exc:  # noqa: BLE001
                     print(f"matter: Hue Matter restart failed: {exc}", flush=True)
                 try:
-                    interview_node_ids([live_id], timeout=90.0)
+                    interview_node_ids([live_id], timeout=90.0, channel=POLL_CHANNEL)
                 except Exception as exc:  # noqa: BLE001
                     print(f"matter: Hue re-interview failed: {exc}", flush=True)
                 try:
@@ -2941,9 +2942,20 @@ def start_recover_runtime_job(*, reason: str = "manual", force: bool = False) ->
     }
 
 
-def interview_node_ids(node_ids: list[int], *, timeout: float = 45.0) -> None:
+def interview_node_ids(
+    node_ids: list[int],
+    *,
+    timeout: float = 45.0,
+    channel: str = CMD_CHANNEL,
+) -> None:
     for node_id in node_ids:
-        matter_rpc("interview_node", {"node_id": node_id}, timeout=timeout, channel=CMD_CHANNEL)
+        matter_rpc(
+            "interview_node",
+            {"node_id": node_id},
+            timeout=timeout,
+            channel=channel,
+            listen=False,
+        )
 
 
 def live_node_ids() -> list[int]:
@@ -10266,9 +10278,10 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
                 "command_name": name,
                 "payload": payload,
             },
-            # Known-good (v148): 8s CHIP try. 5s was too short for a large Hue Bridge.
-            timeout=8.0,
+            # PHP Home lights wait ~12s total. Keep one CHIP try under that.
+            timeout=6.0,
             retries=1,
+            listen=False,
         )
         return rpc if not rpc.get("ok") else {"ok": True}
 
@@ -10279,7 +10292,8 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
         finally:
             end_command()
 
-    if not _command_slots.acquire(timeout=COMMAND_SLOT_WAIT_S):
+    # Do not burn the PHP budget waiting for a slot.
+    if not _command_slots.acquire(timeout=2.0):
         return {"ok": False, "error": "Matter server is busy — try again"}
     try:
         result = attempt(node_id)
@@ -14051,30 +14065,15 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                     and matter_command_timed_out(rpc)
                     and (is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id))
                 ):
-                    # One quiet rematch+retry for wrong endpoints after re-pair.
-                    # Do not rewrite the toast to "reconnecting" on every tap — that
-                    # hid the real Matter error and felt like endless failure.
-                    try:
-                        remapped = rematch_one_hue_device(device_id, allow_rpc=False)
-                    except Exception as exc:  # noqa: BLE001
-                        print(f"matter: one-device Hue rematch failed: {exc}", flush=True)
-                        remapped = None
-                    if remapped:
-                        device_id = remapped
-                        try:
-                            node_id, endpoint = parse_id(device_id)
-                        except ValueError:
-                            pass
-                        else:
-                            rpc = device_command(node_id, endpoint, ON_OFF, cmd_name, {})
-                    if not rpc.get("ok") and matter_command_timed_out(rpc):
-                        live = hue_bridge_replacement_fast(node_id) or node_id
-                        if not hue_bridge_ready_in_flight():
-                            start_background_hue_bridge_ready(
-                                live,
-                                also_from_nodes=[node_id] if node_id != live else [],
-                                reason="hue-tap-timeout",
-                            )
+                    # Never run a second CHIP try in this same PHP request — 6s+6s
+                    # exceeds the 12s budget and toasts "Matter command timed out".
+                    live = hue_bridge_replacement_fast(node_id) or node_id
+                    if not hue_bridge_ready_in_flight():
+                        start_background_hue_bridge_ready(
+                            live,
+                            also_from_nodes=[node_id] if node_id != live else [],
+                            reason="hue-tap-timeout",
+                        )
                 if not rpc.get("ok") and is_unsupported_cluster(rpc):
                     rpc, device_id = retry_lighting_command(
                         node_id,
@@ -14093,7 +14092,13 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                 return rpc
             # Hue wall-module relays often accept On/Off without echoing state.
             # Read OnOff back so the Home tile follows the hardware, not the tap guess.
-            if not heater and on is not None:
+            # Skip for Hue Bridge children — that extra 4s read after a slow On
+            # pushed past PHP's 12s and toasted Matter command timed out.
+            if (
+                not heater
+                and on is not None
+                and not is_hue_bridge_node(node_id)
+            ):
                 time.sleep(0.2)
                 read = matter_rpc(
                     "read_attribute",
