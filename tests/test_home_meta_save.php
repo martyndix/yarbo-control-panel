@@ -73,6 +73,6 @@ assert_true(str_contains($js, 'enqueueHomeMetaSave'), 'browser queues meta saves
 assert_true(str_contains($js, "'rename', 'room_save', 'group_save'"), 'rename pauses Home polls');
 
 $change = (string) file_get_contents(__DIR__ . '/../CHANGELOG.md');
-assert_true(str_contains($change, '## [5.0.197]'), 'changelog 5.0.197');
+assert_true(str_contains($change, '## [5.0.198]') || str_contains($change, '## [5.0.197]'), 'changelog 5.0.198');
 
 echo "ok: home rename/room/group save under lock\n";

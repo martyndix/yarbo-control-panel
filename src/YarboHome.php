@@ -108,7 +108,9 @@ final class YarboHome
             // Mutators take &$store so room/name edits persist into write().
             $result = $mutator($store);
             if ($result !== false) {
-                $this->write($store);
+                if (!$this->write($store)) {
+                    return false;
+                }
             }
 
             return $result;
@@ -3899,6 +3901,10 @@ final class YarboHome
         }
         if ($kind === self::KIND_LIGHT) {
             return in_array($action, ['on', 'off', 'toggle', 'brightness', 'color', 'color_temp', 'pulse', 'adaptive'], true);
+        }
+        // Plugs/relays: On/Off only — Hue often types them as lights; never accept dim/colour.
+        if (in_array($kind, [self::KIND_PLUG, 'relay'], true)) {
+            return in_array($action, ['on', 'off', 'toggle'], true);
         }
 
         return in_array($action, ['on', 'off', 'toggle', 'brightness', 'color', 'color_temp'], true);
@@ -8830,7 +8836,14 @@ final class YarboHome
      */
     private function recoverUserMeta(array $store): ?array
     {
+        // Only rebuild room structure when it is completely gone. A "tiny" home
+        // (few rooms / assigns while the user is still organizing) must NOT be
+        // replaced from a richer bak — that wiped fresh room/group moves and renames
+        // on the next Home load after Manage.
         $needRooms = ($store['room_defs'] ?? []) === [] && ($store['rooms'] ?? []) === [];
+        $needScenes = ($store['scenes'] ?? []) === [];
+        $needNames = ($store['names'] ?? []) === [];
+        $needPaper = ($store['paper'] ?? []) === [];
         $tinyCurrent = count($store['room_defs'] ?? []) <= 3
             && count($store['rooms'] ?? []) < 8
             && count($store['scenes'] ?? []) === 0;
@@ -8842,9 +8855,6 @@ final class YarboHome
         if ($best === null || $this->storeMetaScore($best) <= $this->storeMetaScore($store)) {
             return null;
         }
-        $needScenes = ($store['scenes'] ?? []) === [];
-        $needNames = ($store['names'] ?? []) === [];
-        $needPaper = ($store['paper'] ?? []) === [];
         $richBackup = count($best['room_defs'] ?? []) >= 8
             || count($best['rooms'] ?? []) >= 10
             || count($best['scenes'] ?? []) >= 2;
@@ -8852,10 +8862,11 @@ final class YarboHome
             return null;
         }
         if ($tinyCurrent && $richBackup) {
-            $needRooms = true;
-            $needScenes = true;
-            $needNames = $needNames || count($store['names'] ?? []) < 8;
-            $needPaper = true;
+            // Fill only missing buckets. Never clobber live room_defs / rooms /
+            // groups / names — Manage assigns and renames live there.
+            if (($store['paper'] ?? []) === []) {
+                $needPaper = true;
+            }
         }
         $changed = false;
         if ($needRooms && ($best['room_defs'] ?? []) !== []) {

@@ -44,7 +44,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 184
+AGENT_VERSION = 185
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -10530,7 +10530,8 @@ def name_looks_plug(text: str) -> bool:
         return True
     if re.search(r"\b(outlet|socket)\b", t):
         return True
-    return bool(re.search(r"\b(grillplats|inspelning)\b", t))
+    # Fly Killer is a Hue smart plug whose product/label often omits "plug".
+    return bool(re.search(r"\b(grillplats|inspelning|fly\s*killer)\b", t))
 
 
 def switch_row_is_load_relay(row: dict[str, Any]) -> bool:
@@ -15151,9 +15152,18 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                 rpc = {**rpc, "id": device_id}
             return rpc
         if action == "brightness":
+            bright_kind = live_kind(
+                device_id, str(body.get("kind") or body.get("device_kind") or "")
+            )
+            if bright_kind in ("plug", "relay", "switch"):
+                return {
+                    "ok": False,
+                    "error": f"{bright_kind.title()} does not support brightness",
+                    "id": device_id,
+                }
             pct = max(0, min(100, int(body.get("brightness") or 0)))
             on = pct > 0
-            if live_kind(device_id, str(body.get("kind") or body.get("device_kind") or "")) == "heater":
+            if bright_kind == "heater":
                 rpc = set_heater_power(node_id, endpoint, on, device_id=device_id)
                 if rpc.get("ok"):
                     patch = {"on": bool(rpc.get("on", on))}
@@ -15240,6 +15250,14 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                     return {"ok": True, "id": device_id, "on": on}
                 return rpc
             return rpc
+        if action in COLOR_ACTIONS or action in COLOR_TEMP_ACTIONS:
+            color_kind = live_kind(device_id, kind_hint)
+            if color_kind in ("plug", "relay", "switch"):
+                return {
+                    "ok": False,
+                    "error": f"{color_kind.title()} does not support colour",
+                    "id": device_id,
+                }
         if action in COLOR_ACTIONS:
             rpc = set_color(node_id, endpoint, body)
             if not rpc.get("ok") and is_unsupported_cluster(rpc):

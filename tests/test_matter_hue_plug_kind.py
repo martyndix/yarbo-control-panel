@@ -19,9 +19,11 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 184, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 185, agent.AGENT_VERSION
     assert agent.name_looks_plug("GRILLPLATS Plug 2")
     assert agent.name_looks_plug("INSPELNING")
+    assert agent.name_looks_plug("Fly Killer")
+    assert not agent.name_looks_plug("Spot Vestaboard")
     assert agent.classify_by_name("light", "GRILLPLATS Plug 2", "GRILLPLATS Plug") == "plug"
 
     # Richer light row must not beat a plug on the same id.

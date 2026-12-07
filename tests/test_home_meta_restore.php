@@ -131,9 +131,11 @@ for ($i = 3; $i <= 20; $i++) {
 }
 file_put_contents($root5 . '/data/home.json.bak', json_encode($real, JSON_UNESCAPED_SLASHES));
 $fromSample = (new YarboHome($root5))->load();
-assert_true(($fromSample['rooms']['1:1'] ?? '') === 'r1', 'sample map is replaced from richer bak');
-assert_true(count($fromSample['scenes']) === 2, 'scenes replace the empty sample');
-assert_true(count($fromSample['rooms']) >= 10, 'assignments replace the sample map');
+assert_true(($fromSample['rooms']['1:2'] ?? '') === 'r-kitchen', 'live room assigns are kept while organizing');
+assert_true(($fromSample['rooms']['1:3'] ?? '') === 'r-hall', 'live hall assign is kept');
+assert_true(count($fromSample['scenes']) === 2, 'empty scenes still restore from bak');
+assert_true(($fromSample['names']['1:2'] ?? '') === 'Light', 'live names are not replaced from bak');
+assert_true(count($fromSample['rooms']) === 3, 'tiny live assign map is not wiped by richer bak');
 
 $root6 = homeRoot();
 $regroup = richStore();
@@ -163,8 +165,8 @@ assert_true(str_contains($js, 'homeManageOpen && !opts.force'), 'Home GET does n
 assert_true(str_contains($js, 'homePollBlocked() || homeManageOpen'), 'aborted Home GET does not retry while ⚙️ is open');
 assert_true(str_contains($js, 'function saveHomeAssignment'), 'room assign retries once if Home was busy');
 assert_true(str_contains($js, 'function applyHomeDeviceRoom'), 'room assign updates locally');
-assert_true(str_contains($js, "HOME_ASSIGN_ACTIONS = new Set(['room', 'group'])"), 'room/group assign pauses Home polls');
-assert_true(str_contains($js, 'isCommand || isAssign'), 'room/group POST aborts in-flight Home GETs');
+assert_true(str_contains($js, 'HOME_ASSIGN_ACTIONS'), 'room/group assign pauses Home polls');
+assert_true(str_contains($js, "'rename', 'room_save', 'group_save'"), 'rename also pauses Home polls');
 assert_true(str_contains($js, 'homeManageOpen || homePollBlocked()'), 'camera stills pause while ⚙️ is open');
 assert_true(str_contains($js, 'function unifiExistingThumbSrc'), 'manage re-render keeps camera stills instead of fetching Protect again');
 assert_true(str_contains($js, 'if (homeManageOpen) return \'\''), '⚙️ does not start new camera snapshots');

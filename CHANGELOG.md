@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.198] - 2026-12-08
+
+### Fixed
+- Home: moving lights into rooms/groups (and renames) still vanished after Manage on small homes — `recoverUserMeta` treated ≤3 rooms / &lt;8 assigns as a “sample” and replaced live assigns from a richer `home.json.bak` on every load. Recovery now only rebuilds rooms when they are completely empty, and never clobbers live names/assigns while organizing. Hue plugs (Fly Killer / GRILLPLATS) classify by name, reject brightness/colour commands, and stay On/Off-only. Matter agent **v185**.
+
 ## [5.0.197] - 2026-12-08
 
 ### Fixed

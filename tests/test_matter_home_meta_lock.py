@@ -19,7 +19,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 184, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 185, agent.AGENT_VERSION
     assert hasattr(agent, "home_store_lock")
     assert hasattr(agent, "write_home_store")
 
