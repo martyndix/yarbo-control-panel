@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 167
+AGENT_VERSION = 168
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -6387,20 +6387,70 @@ def hue_matter_diag() -> dict[str, Any]:
             + (f"live={','.join(str(n) for n in home_on_live) or 'none'} ")
             + (f"dead={','.join(str(n) for n in home_on_dead) or 'none'}")
         )
-    if len(live_bridges) >= 1 and len(dead_bridges) >= 1:
-        lines.append(
-            "DUAL HUE BRIDGE: Home is likely still pointing at the unavailable node. "
-            "Update to 5.0.172+ so light taps redirect to the live node automatically, "
-            "or tap Use live Hue Bridge once (node remap only — no name rematch)."
+
+    # Diag is the recovery button users actually press. Dual Bridge + listening=False
+    # meant Hue ready never ran after Update — kick it here (background only).
+    ready_note = "idle"
+    live_id = int(live_bridges[0]["node_id"]) if len(live_bridges) == 1 else 0
+    needs_ready = bool(
+        live_id > 0
+        and (
+            dead_bridges
+            or not _listening
+            or not hue.get("present")
+            or home_on_dead
         )
+    )
+    if needs_ready:
+        try:
+            kick_listening()
+        except Exception as exc:  # noqa: BLE001
+            lines.append(f"listen_kick failed: {exc}")
+        also = [int(row["node_id"]) for row in dead_bridges]
+        also.extend(n for n in home_on_dead if n not in also)
+        started = start_background_hue_bridge_ready(
+            live_id,
+            also_from_nodes=also,
+            reason="hue-diag",
+        )
+        ready_note = "started" if started else "already-running"
+        lines.append(
+            f"hue_ready={ready_note} live={live_id} "
+            f"dead={','.join(str(n) for n in also) or 'none'} "
+            "(removing dead Bridge + interviewing in background — wait ~1 min, then tap a light)"
+        )
+    else:
+        lines.append(f"hue_ready={ready_note}")
+
+    if len(live_bridges) >= 1 and len(dead_bridges) >= 1:
+        if home_on_dead:
+            lines.append(
+                "DUAL HUE BRIDGE: Home still references the dead Bridge node. "
+                "Light taps redirect to the live node; Hue ready is cleaning the fabric."
+            )
+        elif home_on_live:
+            lines.append(
+                "DUAL HUE BRIDGE: Home already targets the live Bridge. "
+                "Dead fabric node remains — Hue ready is removing it and restoring the CHIP session."
+            )
+        else:
+            lines.append(
+                "DUAL HUE BRIDGE: live and dead Bridge nodes both present. "
+                "Hue ready is cleaning the dead node and interviewing the live one."
+            )
 
     hint = ""
-    if len(live_bridges) == 1 and dead_bridges:
+    if ready_note in ("started", "already-running"):
+        hint = (
+            f"Hue ready {ready_note} for live Bridge node {live_id}. "
+            "Wait about one minute (listening should become True, dead Bridge gone), "
+            "then tap one light. Do not pair again."
+        )
+    elif len(live_bridges) == 1 and dead_bridges:
         hint = (
             f"Two Hue Bridge Matter nodes: live={live_bridges[0].get('node_id')} "
             f"dead={','.join(str(r.get('node_id')) for r in dead_bridges)}. "
-            "Light taps now redirect to the live node (node id only). "
-            "Or tap Use live Hue Bridge once. Do not pair again."
+            "Run Hue Matter diag again to start cleanup, or tap a light once."
         )
     elif hue.get("present") and not hue.get("available"):
         if not port_up:
@@ -6422,7 +6472,10 @@ def hue_matter_diag() -> dict[str, Any]:
                 "Restart panel, tap Look for devices once, wait for subscribe. Do not re-pair."
             )
     elif not hue.get("present"):
-        hint = "No Hue Bridge lights in the live list — fabric may not have the Bridge node."
+        hint = (
+            "No Hue Bridge lights in the live list yet (listening was off). "
+            "If hue_ready just started, wait ~1 min and Run Hue Matter diag again."
+        )
     else:
         hint = "Hue Bridge reports available."
     lines.append("hint: " + hint)

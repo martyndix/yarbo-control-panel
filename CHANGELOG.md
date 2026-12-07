@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.180] - 2026-12-07
+
+### Fixed
+- Home: Hue Matter diag showed dual Bridge + `listening=False` after Update because cleanup only ran on a light tap. **Run Hue Matter diag** now starts Hue ready (remove dead Bridge, interview live, restore listen). Matter agent **v168**.
+
 ## [5.0.179] - 2026-12-07
 
 ### Fixed

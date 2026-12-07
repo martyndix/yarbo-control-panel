@@ -17,7 +17,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 167, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 168, agent.AGENT_VERSION
 
     agent.primary_interface = lambda: "eth0"  # type: ignore[method-assign]
     agent._host_iface_addrs = lambda iface: {  # type: ignore[method-assign]
@@ -89,18 +89,45 @@ def main() -> None:
 
     agent.matter_rpc = fake_rpc  # type: ignore[method-assign]
 
+    kicked: list[tuple[int, list[int], str]] = []
+
+    def fake_ready(live_id, *, also_from_nodes=None, reason="hue-ready"):
+        kicked.append((int(live_id), list(also_from_nodes or []), str(reason)))
+        return True
+
+    agent.start_background_hue_bridge_ready = fake_ready  # type: ignore[method-assign]
+    agent.kick_listening = lambda: None  # type: ignore[method-assign]
+    agent.list_hue_bridge_nodes = lambda *a, **k: [  # type: ignore[method-assign]
+        {
+            "node_id": 12,
+            "available": False,
+            "product": "BSB003",
+            "attributes": {"0/40/1": "Signify Netherlands B.V.", "0/40/3": "BSB003"},
+        },
+        {
+            "node_id": 13,
+            "available": True,
+            "product": "BSB003",
+            "attributes": {"0/40/1": "Signify Netherlands B.V.", "0/40/3": "BSB003"},
+        },
+    ]
+    agent.home_matter_node_ids = lambda: [13]  # type: ignore[method-assign]
+    agent._listening = False
+
     row = agent.dispatch({"op": "hue_diag"})
     assert row.get("ok") is True, row
     text = str(row.get("text") or "")
-    assert "matter agent v167" in text, text
+    assert "matter agent v168" in text, text
     assert "192.168.1.10/24" in text, text
     assert "hue " in text and "node 9" in text, text
     assert "subnet_hit" in text and "192.168.1.50" in text, text
     assert "hint:" in text, text
-    assert "home_matter_nodes" in agent.hue_matter_diag.__doc__ or True
+    assert "hue_ready=started" in text, text
+    assert "Home already targets the live Bridge" in text, text
+    assert kicked and kicked[0][0] == 13 and kicked[0][2] == "hue-diag", kicked
     assert hasattr(agent, "home_matter_node_ids")
     assert hasattr(agent, "hue_bridge_replacement_fast")
-    print("ok: hue_diag reports subnets and Hue Bridge node")
+    print("ok: hue_diag reports subnets and kicks Hue ready")
 
 
 if __name__ == "__main__":
