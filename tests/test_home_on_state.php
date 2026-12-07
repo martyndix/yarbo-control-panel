@@ -951,7 +951,7 @@ assert_true(YarboMatterFabric::switchRowIsLoadRelay([
 assert_true(str_contains($js, 'kind === \'switch\') return true'), 'JS treats switch+On/Off as load relay');
 assert_true(str_contains($js, 'wall\\s*(module|switch)'), 'JS wall module is a load relay not a remote');
 assert_true(str_contains($agent = (string) file_get_contents(dirname(__DIR__) . '/scripts/matter_agent.py'), 'Read OnOff back'), 'On/Off commands read relay state back');
-assert_true(str_contains($agent, 'AGENT_VERSION = 163'), 'Matter agent v163');
+assert_true(str_contains($agent, 'AGENT_VERSION = 164'), 'Matter agent v164');
 assert_true(str_contains($agent, 'COMMAND_SLOTS = 4'), 'device_command uses concurrent command slots');
 assert_true(str_contains($agent, 'COMMAND_SLOT_WAIT_S = 12.0'), 'command slots wait briefly for a free slot');
 assert_true(!str_contains($agent, 'def node_command_lock'), 'device_command has no per-Bridge lock');
@@ -983,8 +983,10 @@ assert_true(str_contains($agent, 'def rematch_home_to_live_hue_node'), 'Hue rema
 assert_true(str_contains($agent, 'Never read_hue_child_controls here'), 'light taps skip 15s Hue child read');
 assert_true(str_contains($agent, 'rematch_one_hue_device(device_id, allow_rpc=False)'), 'timeout rematches one Hue id then retries');
 assert_true(str_contains($agent, 'looks_like_matter_device_id'), 'Hue endpoints that look like times still remap');
-assert_true(str_contains($agent, 'do not Docker-restart'), 'Look for devices skips restart when Hue is live');
+assert_true(str_contains($agent, 'available=True with no IPs'), 'Look for devices restarts when Hue session is dead');
 assert_true(str_contains($agent, 'Look for devices timed out'), 'hung Looking job expires');
+assert_true(str_contains($agent, 'def hue_live_bridge_lacks_session'), 'Look for devices detects Hue with no session');
+assert_true(str_contains($agent, 'Waiting for Hue Bridge reconnect'), 'Look for devices waits on Hue ready');
 
 assert_true(str_contains($agent, 'Do not fall back to live-device'), 'adopt ignores vacuum bridge rows');
 assert_true(str_contains($agent, 'DEVICE_INFO = BASIC_INFO'), 'vendor/product reads Basic Information cluster');
@@ -1012,6 +1014,7 @@ assert_true(str_contains($js, 'function homeMembersAllUnavailable'), 'group head
 assert_true(str_contains($js, 'Panel gateway timed out (524)'), '524 Funnel timeout is recognized');
 assert_true(str_contains($homePhp, 'YarboMatterAgentClient::MIN_VERSION'), 'Home recycles a stale Matter agent from states');
 $change = (string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md');
+assert_true(str_contains($change, '## [5.0.176]'), 'changelog 5.0.176');
 assert_true(str_contains($change, '## [5.0.175]'), 'changelog 5.0.175');
 assert_true(str_contains($change, '## [5.0.174]'), 'changelog 5.0.174');
 assert_true(str_contains($change, '## [5.0.173]'), 'changelog 5.0.173');

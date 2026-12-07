@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.176] - 2026-12-07
+
+### Fixed
+- Home: **Look for devices** no longer hangs for 3 minutes when the live Hue Bridge is marked available but has no CHIP session (no IPs). It restarts Matter or waits for the adopt reconnect job, then returns. Matter agent **v164**.
+
 ## [5.0.175] - 2026-12-07
 
 ### Fixed

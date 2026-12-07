@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 163
+AGENT_VERSION = 164
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -2647,6 +2647,58 @@ def start_background_hue_bridge_ready(
 
     threading.Thread(target=worker, name="hue-bridge-ready", daemon=True).start()
     return True
+
+
+def hue_bridge_ready_in_flight() -> bool:
+    with _hue_bridge_ready_lock:
+        return bool(_hue_bridge_ready_running)
+
+
+def hue_live_bridge_lacks_session(bridges: list[dict[str, Any]] | None = None) -> bool:
+    """True when a Hue Bridge is marked available but CHIP has no usable session yet.
+
+    Diag showed node 13 available=True with no IPs while device_command timed out.
+    Look for devices used to skip Matter restart in that case and then hang.
+    """
+    rows = bridges
+    if rows is None:
+        try:
+            rows = list_hue_bridge_nodes(timeout=6.0, channel=POLL_CHANNEL, allow_disk=True)
+        except Exception:  # noqa: BLE001
+            rows = []
+    live = [row for row in (rows or []) if row.get("available")]
+    if not live:
+        return False
+    # Prefer live get_nodes addresses when present.
+    rpc = matter_rpc("get_nodes", timeout=6.0, channel=POLL_CHANNEL, listen=False, retries=1)
+    nodes = nodes_from_result(rpc.get("result")) if rpc.get("ok") else []
+    by_id = {}
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        try:
+            nid = int(node.get("node_id") or node.get("nodeId") or 0)
+        except (TypeError, ValueError):
+            nid = 0
+        if nid > 0:
+            by_id[nid] = node
+    for row in live:
+        try:
+            nid = int(row.get("node_id") or 0)
+        except (TypeError, ValueError):
+            continue
+        node = by_id.get(nid) or {}
+        ips: list[str] = []
+        for key in ("addresses", "ip_addresses", "ipAddresses"):
+            ips.extend(_collect_ip_like_strings(node.get(key)))
+        attrs = node.get("attributes") if isinstance(node.get("attributes"), dict) else {}
+        # A useful Hue Bridge dump has many child attributes; empty/thin = no session.
+        if ips:
+            continue
+        if len(attrs) >= 20:
+            continue
+        return True
+    return False
 
 
 def maybe_watch_hue_subscriptions() -> None:
@@ -8487,8 +8539,8 @@ def scan_job_snapshot(job: dict[str, Any] | None = None) -> dict[str, Any]:
             row["status"] = "error"
             row["finished_at"] = time.time()
             row["error"] = (
-                "Look for devices timed out. Restart panel. If Home looks wrong after Hue fixes, "
-                "restore a Home backup first — do not keep rematching."
+                "Look for devices timed out. Restart panel, wait a minute, then try a light. "
+                "Do not keep tapping Use live Hue Bridge."
             )
             if _scan_job and str(_scan_job.get("id") or "") == str(row.get("id") or ""):
                 _scan_job.update(row)
@@ -8526,14 +8578,40 @@ def _scan_worker(job_id: str) -> None:
     print(f"matter: scan job {job_id} running", flush=True)
     recover_note = ""
     try:
+        # Adopt's background Hue ready already interviews/restarts — do not stack
+        # another full interview on the same CMD channel (that hit the 180s expiry).
+        if hue_bridge_ready_in_flight():
+            _set_scan_job(
+                status="running",
+                message="Waiting for Hue Bridge reconnect to finish…",
+            )
+            deadline = time.time() + 100.0
+            while hue_bridge_ready_in_flight() and time.time() < deadline:
+                time.sleep(2.0)
+            refresh_live_from_nodes()
+            _set_scan_job(
+                status="ok",
+                finished_at=time.time(),
+                devices=current_live_devices(),
+                interviewed=[],
+                message=(
+                    "Hue reconnect finished — try a light. "
+                    "If it still times out, Restart panel once."
+                ),
+                error=None,
+            )
+            print(f"matter: scan job {job_id} ok (waited for Hue ready)", flush=True)
+            return
+
         # When Hue is stuck Unavailable, restart Matter first so CHIP re-subscribes.
         # Soft interview alone never sets available=True on a large Bridge.
         stuck = unavailable_light_node_ids()
         bridges_now = list_hue_bridge_nodes(timeout=6.0, channel=POLL_CHANNEL, allow_disk=True)
         live_hue = [row for row in bridges_now if row.get("available")]
-        # If the live Hue Bridge node is already available, do not Docker-restart
-        # Matter (that hangs Look for devices on large fabrics / new HomePods).
-        if any(node_id_looks_hue(nid) for nid in stuck) and not live_hue:
+        session_dead = hue_live_bridge_lacks_session(bridges_now)
+        # available=True with no IPs/attrs still needs a Matter restart — skipping
+        # that made Look for devices hang on interview until the 180s job expiry.
+        if (any(node_id_looks_hue(nid) for nid in stuck) and not live_hue) or session_dead:
             _set_scan_job(
                 status="running",
                 message="Restarting Matter to reconnect Hue (leave Home open)…",
@@ -8556,6 +8634,35 @@ def _scan_worker(job_id: str) -> None:
                 recover_note = f"Matter was restarted recently — wait ~{left // 60}m, then try again."
             else:
                 recover_note = "Matter restart did not run (busy)."
+            # After restart, rematch in background — do not block Look for devices.
+            live_ids = [int(row["node_id"]) for row in live_hue] if live_hue else []
+            if not live_ids:
+                bridges_after = list_hue_bridge_nodes(
+                    timeout=6.0, channel=POLL_CHANNEL, allow_disk=True
+                )
+                live_ids = [
+                    int(row["node_id"]) for row in bridges_after if row.get("available")
+                ]
+            if live_ids:
+                start_background_hue_bridge_ready(
+                    live_ids[0],
+                    reason="look-for-devices",
+                )
+            refresh_live_from_nodes()
+            message = "Looked for devices."
+            if recover_note:
+                message = f"{recover_note} {message}".strip()
+            message += " Hue rematch continues in the background — try a light in ~1 min."
+            _set_scan_job(
+                status="ok",
+                finished_at=time.time(),
+                devices=current_live_devices(),
+                interviewed=live_ids[:1],
+                message=message,
+                error=None,
+            )
+            print(f"matter: scan job {job_id} ok (Matter restart + bg Hue ready)", flush=True)
+            return
         _set_scan_job(status="running", message="Looking for new Hue lights…")
         outcome = scan_existing_nodes(force=True)
     except Exception as exc:  # noqa: BLE001
