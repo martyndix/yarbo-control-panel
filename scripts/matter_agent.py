@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 158
+AGENT_VERSION = 159
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -2125,13 +2125,12 @@ def remap_live_device_node_ids(old_node: int, new_node: int, *, mark_available: 
 
 
 def adopt_live_hue_bridge() -> dict[str, Any]:
-    """Remap Home + automations from unavailable Hue Bridge node(s) onto the live one.
+    """Remap Home from an unavailable Hue Bridge node onto the live one.
 
-    Keep this fast: one short get_nodes (POLL), file remap, in-memory id rewrite.
-    Do not wait on a second CHIP snapshot or a full Hue flatten — that timed out
-    the panel after a power cut while Matter was still catching up.
+    SAFE PATH ONLY: rewrite node ids (12→13) in home.json + live list.
+    Do not flatten the Bridge, rematch by name, or probe lights — those steps
+    rewrote plugs/vacuums and left Home further from reality after a power cut.
     """
-    # POLL channel avoids waiting behind a stuck light command on CMD.
     bridges = list_hue_bridge_nodes(timeout=8.0, channel=POLL_CHANNEL, allow_disk=True)
     live = [row for row in bridges if row.get("available")]
     dead = [row for row in bridges if not row.get("available")]
@@ -2146,6 +2145,21 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
             "version": AGENT_VERSION,
         }
     new_node = int(live[0]["node_id"])
+    if not dead:
+        return {
+            "ok": True,
+            "adopted": [],
+            "matched": [],
+            "live_node": new_node,
+            "changed": 0,
+            "message": (
+                f"Hue Bridge node {new_node} is already the only live Bridge. "
+                "If lights still fail, restore a Home backup from before the Hue fixes, "
+                "then Restart panel and tap Look for devices once."
+            ),
+            "bridges": bridges,
+            "version": AGENT_VERSION,
+        }
     adopted: list[dict[str, Any]] = []
     changed = 0
     for row in dead:
@@ -2157,162 +2171,30 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
         changed += n
         adopted.append({"from": old_node, "to": new_node, "changed": n})
         print(f"matter: adopted Hue Bridge node {old_node} -> {new_node} ({n} ids)", flush=True)
-    # Blind node:ep remaps break when a second Bridge pairing uses different
-    # endpoint numbers. Rematch Home rooms onto live endpoints by light name.
-    dead_ids = [int(row["node_id"]) for row in dead]
-    # Refresh live rows from a real flatten before rematch so names/endpoints match CHIP.
-    live_node_obj = _matter_node_by_id(new_node, allow_rpc=True)
-    probe_note = ""
-    if isinstance(live_node_obj, dict):
-        flat = flatten_nodes([live_node_obj])
-        with _live_lock:
-            kept = [
-                row
-                for row in _live_devices
-                if not isinstance(row, dict) or int(row.get("node_id") or 0) != new_node
-            ]
-            _live_devices[:] = kept + [
-                row for row in flat if isinstance(row, dict) and int(row.get("node_id") or 0) == new_node
-            ]
-        print(
-            f"matter: flattened live Hue node {new_node} to {sum(1 for r in flat if int(r.get('node_id') or 0) == new_node)} rows",
-            flush=True,
-        )
-    name_match = rematch_home_to_live_hue_node(new_node, also_from_nodes=dead_ids)
-    name_changed = int(name_match.get("changed") or 0)
-    matched = list(name_match.get("matched") or [])
-    rematch_error = str(name_match.get("error") or "")
-    live_names = int(name_match.get("live_names") or 0)
-    live_sample = list(name_match.get("live_sample") or [])
-    home_sample = list(name_match.get("home_sample") or [])
-    changed += name_changed
-    if name_changed:
-        print(
-            f"matter: rematched {name_changed} Hue ids by name onto node {new_node} "
-            f"({len(matched)} lights)",
-            flush=True,
-        )
-    # Prove control works on one rematched light (short try).
-    if matched:
-        try:
-            probe_row = next((m for m in matched if str(m.get("kind") or "") == "light"), matched[0])
-            test_to = str(probe_row.get("to") or "")
-            test_node, test_ep = parse_id(test_to)
-            probe = matter_rpc(
-                "device_command",
-                {
-                    "node_id": test_node,
-                    "endpoint_id": test_ep,
-                    "cluster_id": ON_OFF,
-                    "command_name": "On",
-                    "payload": {},
-                },
-                timeout=5.0,
-                retries=1,
-                listen=False,
-                channel=CMD_CHANNEL,
-            )
-            if probe.get("ok"):
-                probe_note = f" Probe On {test_to} ok."
-            else:
-                probe_note = f" Probe On {test_to} failed: {probe.get('error') or 'unknown'}."
-        except Exception as exc:  # noqa: BLE001
-            probe_note = f" Probe skipped: {exc}."
-    if not dead and not name_changed:
-        detail = rematch_error or "No room ids needed rematching by name."
-        return {
-            "ok": True,
-            "adopted": [],
-            "matched": matched,
-            "live_node": new_node,
-            "live_names": live_names,
-            "changed": 0,
-            "message": (
-                f"Hue Bridge node {new_node} is already the only live Bridge. "
-                f"{detail} live_names={live_names}. Try a light, or Restart panel once."
-            ),
-            "bridges": bridges,
-            "version": AGENT_VERSION,
-        }
 
     def _bg_hue_ready(live_id: int = new_node) -> None:
-        """Re-subscribe the live Hue Bridge without starving light taps.
-
-        Do not interview_node on CMD here — Hue Bridge interviews take tens of
-        seconds and every Home tap then toasts Matter server timed out.
-        """
         try:
             kick_listening()
         except Exception as exc:  # noqa: BLE001
             print(f"matter: listen after Hue adopt failed: {exc}", flush=True)
-        try:
-            # Soft availability check only, on POLL — never interview on CMD.
-            rpc = matter_rpc(
-                "get_nodes",
-                timeout=10.0,
-                channel=POLL_CHANNEL,
-                listen=False,
-                retries=1,
-            )
-            if rpc.get("ok"):
-                for node in nodes_from_result(rpc.get("result")):
-                    if not isinstance(node, dict):
-                        continue
-                    try:
-                        nid = int(node.get("node_id") or node.get("nodeId") or 0)
-                    except (TypeError, ValueError):
-                        nid = 0
-                    if nid != live_id:
-                        continue
-                    available = bool(node.get("available", True))
-                    with _live_lock:
-                        for row in _live_devices:
-                            if not isinstance(row, dict):
-                                continue
-                            try:
-                                if int(row.get("node_id") or 0) == live_id:
-                                    row["available"] = available
-                            except (TypeError, ValueError):
-                                pass
-                    break
-        except Exception as exc:  # noqa: BLE001
-            print(f"matter: soft refresh after Hue adopt failed: {exc}", flush=True)
         _arm_hue_subscribe_watch()
         print(f"matter: Hue adopt subscribe watch armed for node {live_id}", flush=True)
 
     threading.Thread(target=_bg_hue_ready, name="hue-adopt-subscribe", daemon=True).start()
-    parts: list[str] = []
     if adopted:
-        parts.append(
+        msg = (
             f"Moved Home from Hue Bridge node(s) "
-            f"{', '.join(str(item['from']) for item in adopted)} onto live node {new_node}."
+            f"{', '.join(str(item['from']) for item in adopted)} onto live node {new_node}. "
+            "Name rematch is off (it was rewriting plugs and vacuums). "
+            "If Home looks wrong, restore a Home backup, Restart panel, then Look for devices once."
         )
-    if matched:
-        names = ", ".join(
-            str(item.get("name") or item.get("to") or "") for item in matched[:8]
-        )
-        more = f" (+{len(matched) - 8} more)" if len(matched) > 8 else ""
-        parts.append(
-            f"Rematched {len(matched)} lights by name onto the live Bridge endpoints"
-            + (f": {names}{more}." if names else ".")
-        )
-    elif rematch_error:
-        parts.append(f"Name rematch skipped: {rematch_error} (live_names={live_names}).")
-    if not parts:
-        parts.append(f"Nothing to remap onto live Hue Bridge node {new_node}.")
-    if live_sample:
-        parts.append(f"Live Matter labels: {', '.join(live_sample[:8])}.")
-    if home_sample and not matched:
-        parts.append(f"Home labels: {', '.join(home_sample[:8])}.")
-    if probe_note:
-        parts.append(probe_note.strip())
-    parts.append("Try a light now. If it still times out, Restart panel once (do not pair again).")
-    msg = " ".join(parts)
-    dead_id_set = set(dead_ids)
+    else:
+        msg = f"Nothing to remap onto live Hue Bridge node {new_node}."
+    dead_ids = {int(row["node_id"]) for row in dead}
     bridges_out = []
     for row in bridges:
         nid = int(row["node_id"])
-        if nid in dead_id_set:
+        if nid in dead_ids:
             continue
         item = dict(row)
         if nid == new_node:
@@ -2323,8 +2205,7 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
     return {
         "ok": True,
         "adopted": adopted,
-        "matched": matched,
-        "live_names": live_names,
+        "matched": [],
         "live_node": new_node,
         "changed": changed,
         "message": msg,
@@ -6133,7 +6014,9 @@ def hue_matter_diag() -> dict[str, Any]:
         hint = (
             f"Two Hue Bridge Matter nodes: live={live_bridges[0].get('node_id')} "
             f"dead={','.join(str(r.get('node_id')) for r in dead_bridges)}. "
-            "Tap Use live Hue Bridge to remap rooms onto the live node. Do not pair again."
+            "Tap Use live Hue Bridge to remap dead Bridge node ids onto the live node "
+            "(no name rematch). If Home already looks wrong, restore a Home backup first. "
+            "Do not pair again."
         )
     elif hue.get("present") and not hue.get("available"):
         if not port_up:
@@ -8351,8 +8234,8 @@ def scan_job_snapshot(job: dict[str, Any] | None = None) -> dict[str, Any]:
             row["status"] = "error"
             row["finished_at"] = time.time()
             row["error"] = (
-                "Look for devices timed out. Restart panel, then tap Use live Hue Bridge "
-                "to rematch lights by name. Do not pair the Bridge again."
+                "Look for devices timed out. Restart panel. If Home looks wrong after Hue fixes, "
+                "restore a Home backup first — do not keep rematching."
             )
             if _scan_job and str(_scan_job.get("id") or "") == str(row.get("id") or ""):
                 _scan_job.update(row)
@@ -10042,25 +9925,17 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
     finally:
         _command_slots.release()
 
-    # PHP Home lights wait only ~12s. Never interview/recover/rematch inline —
-    # those made every Hue tap toast "Matter command timed out" after a power cut.
+    # PHP Home lights wait only ~12s. Never interview/recover/rematch inline.
     start_background_recover()
     target = hue_bridge_replacement(node_id) or node_id
     if target != node_id:
         persist_remapped_node(node_id, target)
-
-        def _bg_rematch(live_id: int = target, dead_id: int = node_id) -> None:
-            try:
-                rematch_home_to_live_hue_node(live_id, also_from_nodes=[dead_id])
-            except Exception as exc:  # noqa: BLE001
-                print(f"matter: background Hue rematch failed: {exc}", flush=True)
-
-        threading.Thread(target=_bg_rematch, name="hue-cmd-rematch", daemon=True).start()
+        remap_live_device_node_ids(node_id, target, mark_available=True)
         return {
             "ok": False,
             "error": (
                 f"Hue Bridge moved to Matter node {target}. "
-                "Rooms are remapping — try that light again, or tap Use live Hue Bridge."
+                "Ids remapped — try that light again, or Restart panel once."
             ),
         }
 
@@ -10068,8 +9943,7 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
         "ok": False,
         "error": (
             friendly_unavailable_error(node_id, result.get("error"))
-            + " Reconnecting in the background — try again in a moment, "
-            "or tap Use live Hue Bridge on Updates."
+            + " Reconnecting in the background — try again in a moment."
         ),
     }
 
@@ -13817,54 +13691,13 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                     device_id=device_id,
                 )
             else:
-                held = next(
-                    (row for row in current_live_devices() if str(row.get("id") or "") == device_id),
-                    {},
-                ) or {}
                 # Never read_hue_child_controls here — that used a 15s CHIP read and
                 # every unready Hue tap toasted PHP "Matter command timed out".
+                # Do not rematch Home ids from the command path either — that rewrote
+                # plugs/vacuums while chasing Hue timeouts.
                 cmd_name = name if action != "toggle" else ("On" if on else "Off")
-                # Disk-only endpoint correction before the first CHIP try when the
-                # live row still looks unready after a Bridge re-pair.
-                if (
-                    is_hue_bridge_node(node_id)
-                    and not held.get("has_on_off")
-                    and not held.get("dimmable")
-                ):
-                    try:
-                        label = normalize_hue_label(
-                            str(
-                                held.get("name")
-                                or home_device_labels().get(device_id)
-                                or ""
-                            )
-                        )
-                        node = _matter_node_by_id(node_id, allow_rpc=False)
-                        disk_map: dict[str, str] = {}
-                        if isinstance(node, dict):
-                            attrs = (
-                                node.get("attributes")
-                                if isinstance(node.get("attributes"), dict)
-                                else {}
-                            )
-                            disk_map = hue_named_endpoints_from_attributes(node_id, attrs)
-                        mapped = match_hue_live_id(label, disk_map) if label else None
-                        if mapped and mapped != device_id:
-                            persist_remapped_endpoint(device_id, mapped)
-                            remap_live_device_id(device_id, mapped)
-                            device_id = mapped
-                            node_id, endpoint = parse_id(device_id)
-                            patch_live_device(
-                                device_id,
-                                {"has_on_off": True, "available": True},
-                                sticky=True,
-                            )
-                    except Exception as exc:  # noqa: BLE001
-                        print(f"matter: pre-command Hue remap failed: {exc}", flush=True)
                 rpc = device_command(node_id, endpoint, ON_OFF, cmd_name, {})
                 if not rpc.get("ok") and is_unsupported_cluster(rpc):
-                    # Alt endpoint only for unsupported cluster — not for timeouts
-                    # (retry_lighting stacked more 8s CHIP waits past PHP 12s).
                     rpc, device_id = retry_lighting_command(
                         node_id,
                         endpoint,

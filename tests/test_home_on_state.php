@@ -951,7 +951,7 @@ assert_true(YarboMatterFabric::switchRowIsLoadRelay([
 assert_true(str_contains($js, 'kind === \'switch\') return true'), 'JS treats switch+On/Off as load relay');
 assert_true(str_contains($js, 'wall\\s*(module|switch)'), 'JS wall module is a load relay not a remote');
 assert_true(str_contains($agent = (string) file_get_contents(dirname(__DIR__) . '/scripts/matter_agent.py'), 'Read OnOff back'), 'On/Off commands read relay state back');
-assert_true(str_contains($agent, 'AGENT_VERSION = 158'), 'Matter agent v158');
+assert_true(str_contains($agent, 'AGENT_VERSION = 159'), 'Matter agent v159');
 assert_true(str_contains($agent, 'COMMAND_SLOTS = 4'), 'device_command uses concurrent command slots');
 assert_true(str_contains($agent, 'COMMAND_SLOT_WAIT_S = 12.0'), 'command slots wait briefly for a free slot');
 assert_true(!str_contains($agent, 'def node_command_lock'), 'device_command has no per-Bridge lock');
@@ -979,8 +979,9 @@ assert_true(str_contains($js, "action: 'hue_diag'"), 'Updates page runs Hue Matt
 assert_true(str_contains((string) file_get_contents(dirname(__DIR__) . '/public/index.php'), 'settings-hue-diag'), 'Updates page has Hue Matter diag button');
 assert_true(str_contains($agent, 'def hue_matter_diag'), 'agent has hue_matter_diag');
 assert_true(str_contains($agent, 'def adopt_live_hue_bridge'), 'agent can adopt live Hue Bridge');
-assert_true(str_contains($agent, 'def rematch_home_to_live_hue_node'), 'adopt rematches Hue endpoints by name');
+assert_true(str_contains($agent, 'def rematch_home_to_live_hue_node'), 'Hue rematch helper remains available for tests');
 assert_true(str_contains($agent, 'Never read_hue_child_controls here'), 'light taps skip 15s Hue child read');
+assert_true(str_contains($agent, 'Do not rematch Home ids from the command path'), 'light taps skip rematch');
 assert_true(str_contains($agent, 'looks_like_matter_device_id'), 'Hue endpoints that look like times still remap');
 assert_true(str_contains($agent, 'do not Docker-restart'), 'Look for devices skips restart when Hue is live');
 assert_true(str_contains($agent, 'Look for devices timed out'), 'hung Looking job expires');
@@ -988,8 +989,9 @@ assert_true(str_contains($agent, 'Look for devices timed out'), 'hung Looking jo
 assert_true(str_contains($agent, 'Do not fall back to live-device'), 'adopt ignores vacuum bridge rows');
 assert_true(str_contains($agent, 'DEVICE_INFO = BASIC_INFO'), 'vendor/product reads Basic Information cluster');
 assert_true(str_contains($agent, 'hue-adopt-subscribe'), 'adopt re-subscribes Hue in the background');
-assert_true(str_contains($agent, 'flattened live Hue node'), 'adopt flattens live Bridge before rematch');
-assert_true(str_contains($agent, 'Never search light map for plugs'), 'adopt rematch keeps plugs off light endpoints');
+assert_true(str_contains($agent, 'Name rematch is off'), 'adopt skips name rematch that rewrote plugs/vacuums');
+assert_true(str_contains($agent, 'SAFE PATH ONLY'), 'adopt documents safe node-remap-only path');
+assert_true(!str_contains(explode('def adopt_live_hue_bridge', $agent, 2)[1] ?? '', 'flattened live Hue node'), 'adopt no longer flattens before rematch');
 assert_true(str_contains($agent, 'def remap_live_device_node_ids'), 'adopt rewrites live device ids without waiting on CHIP');
 assert_true(str_contains($homePhp, "['op' => 'adopt_hue_bridge'], 45.0"), 'Home gives adopt enough time after a power cut');
 assert_true(str_contains($js, "action: 'adopt_hue_bridge'"), 'Updates page can adopt live Hue Bridge');
@@ -1004,6 +1006,7 @@ assert_true(str_contains($js, 'function homeMembersAllUnavailable'), 'group head
 assert_true(str_contains($js, 'Panel gateway timed out (524)'), '524 Funnel timeout is recognized');
 assert_true(str_contains($homePhp, 'YarboMatterAgentClient::MIN_VERSION'), 'Home recycles a stale Matter agent from states');
 $change = (string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md');
+assert_true(str_contains($change, '## [5.0.171]'), 'changelog 5.0.171');
 assert_true(str_contains($change, '## [5.0.170]'), 'changelog 5.0.170');
 assert_true(str_contains($change, '## [5.0.169]'), 'changelog 5.0.169');
 assert_true(str_contains($change, '## [5.0.168]'), 'changelog 5.0.168');

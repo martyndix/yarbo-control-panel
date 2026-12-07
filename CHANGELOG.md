@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.171] - 2026-12-07
+
+### Fixed
+- Home: **step back** — **Use live Hue Bridge** only remaps dead Bridge node ids onto the live node (e.g. 12→13). Name rematch, Bridge flatten, and light probing are off again: those rewrote plugs/vacuums and dropped devices like Fly Killer. Light taps also no longer rematch Home ids. If Home looks wrong after recent Hue fixes, restore a Home backup, Restart panel, then Look for devices once. Matter agent **v159**.
+
 ## [5.0.170] - 2026-12-07
 
 ### Fixed

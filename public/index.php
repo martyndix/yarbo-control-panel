@@ -2328,7 +2328,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                 </div>
                             </div>
                             <h3 class="settings-subtitle">Hue Matter diag</h3>
-                            <p class="hint">When Hue stays Unavailable, run this. It prints agent/runtime status, the Pi LAN subnets, Hue Bridge node IPs (if CHIP published any), mDNS/Thread hints, and a short next step. If diag shows two Hue Bridge nodes (one live, one dead), tap <strong>Use live Hue Bridge</strong> — that remaps rooms onto the live node. Do not pair the Bridge again.</p>
+                            <p class="hint">When Hue stays Unavailable, run this. It prints agent/runtime status, the Pi LAN subnets, Hue Bridge node IPs (if CHIP published any), mDNS/Thread hints, and a short next step. If diag shows two Hue Bridge nodes (one live, one dead), tap <strong>Use live Hue Bridge</strong> — that remaps dead Bridge node ids onto the live node only (no name rematch). If Home already looks wrong (missing plugs, duplicate robots), restore a Home backup first. Do not pair the Bridge again.</p>
                             <div class="settings-update-actions">
                                 <button type="button" class="btn btn-secondary" id="settings-hue-diag">Run Hue Matter diag</button>
                                 <button type="button" class="btn" id="settings-hue-adopt">Use live Hue Bridge</button>

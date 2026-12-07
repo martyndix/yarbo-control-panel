@@ -48,7 +48,7 @@ def _attrs_for_lights(lights: dict[int, str], *, bridged: bool = False) -> dict[
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 158, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 159, agent.AGENT_VERSION
     assert agent.looks_like_matter_device_id("13:10") is True
     assert agent.looks_like_matter_id("13:10") is False
     assert agent.match_hue_live_id("Spot 2 Vestaboard", {"spot 2": "13:111"}) == "13:111"
@@ -203,11 +203,12 @@ def main() -> None:
         print("ok: plug rematch stays on plug endpoint")
 
     src = Path(ROOT / "scripts" / "matter_agent.py").read_text(encoding="utf-8")
-    assert "Do not interview_node on CMD here" in src
+    assert "Name rematch is off" in src
+    assert "SAFE PATH ONLY" in src
     assert "bridged_parent_names" in src
     assert "Never search light map for plugs" in src
 
-    print("ok: Hue rematch uses Bridged Node parent names + old Bridge disk map")
+    print("ok: Hue rematch helper stays kind-aware; adopt no longer calls it")
 
 
 if __name__ == "__main__":

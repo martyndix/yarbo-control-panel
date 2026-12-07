@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Adopt live Hue Bridge remaps dead Bridge node ids onto the live one."""
+"""Adopt live Hue Bridge remaps dead Bridge node ids onto the live one (safe path)."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def _node(node_id: int, *, available: bool, vendor: str, product: str, is_bridge
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 158, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 159, agent.AGENT_VERSION
     with tempfile.TemporaryDirectory() as tmp:
         _run_adopt(Path(tmp))
 
@@ -53,30 +53,22 @@ def _run_adopt(root: Path) -> None:
     agent.ROOT = root
 
     live13 = _node(13, available=True, vendor="Signify Netherlands B.V.", product="BSB003")
-    live13["attributes"] = {
-        **live13["attributes"],
-        "96/6/0": False,
-        "96/57/5": "Spot 1",
-    }
     fabric = [
         _node(11, available=True, vendor="SwitchBot", product="Floor Cleaning Robot S10"),
         _node(12, available=False, vendor="Signify Netherlands B.V.", product="BSB003"),
         live13,
         _node(23, available=True, vendor="Roborock", product="K11+"),
     ]
-    rpc_calls: list[str] = []
-    endpoint_remaps: list[tuple[str, str]] = []
 
     def fake_rpc(command, args=None, **kwargs):
-        rpc_calls.append(f"{command}:{kwargs.get('channel')}")
         if command == "get_nodes":
             if kwargs.get("channel") == agent.POLL_CHANNEL:
                 return {"ok": True, "result": fabric}
             return {"ok": False, "error": "busy"}
-        if command == "get_node" and (args or {}).get("node_id") == 13:
-            return {"ok": True, "result": live13}
+        if command == "get_node":
+            raise AssertionError("safe adopt must not call get_node")
         if command == "device_command":
-            return {"ok": True, "result": None}
+            raise AssertionError("safe adopt must not probe lights")
         return {"ok": False, "error": f"unexpected {command}"}
 
     agent.matter_rpc = fake_rpc  # type: ignore[method-assign]
@@ -93,11 +85,19 @@ def _run_adopt(root: Path) -> None:
     assert [row["node_id"] for row in bridges] == [12, 13], bridges
 
     remaps: list[tuple[int, int]] = []
+    endpoint_remaps: list[tuple[str, str]] = []
+    rematch_calls: list[int] = []
     agent.persist_remapped_node = (  # type: ignore[method-assign]
         lambda old, new: remaps.append((old, new)) or 17
     )
     agent.persist_remapped_endpoint = (  # type: ignore[method-assign]
         lambda old_id, new_id: endpoint_remaps.append((old_id, new_id)) or 2
+    )
+    agent.rematch_home_to_live_hue_node = (  # type: ignore[method-assign]
+        lambda *a, **k: rematch_calls.append(1) or {"matched": []}
+    )
+    agent.flatten_nodes = (  # type: ignore[method-assign]
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("safe adopt must not flatten"))
     )
     live_rows = [
         {"id": "12:10", "node_id": 12, "available": False, "name": "Spot 1"},
@@ -105,12 +105,8 @@ def _run_adopt(root: Path) -> None:
     ]
     agent._live_devices = live_rows
     subscribe_started = threading.Event()
-    interviewed: list[int] = []
 
     agent.kick_listening = lambda: None  # type: ignore[method-assign]
-    agent.interview_node_ids = (  # type: ignore[method-assign]
-        lambda ids, timeout=45.0: (interviewed.extend(ids), subscribe_started.set())
-    )
     agent._arm_hue_subscribe_watch = lambda: subscribe_started.set()  # type: ignore[method-assign]
     agent.hue_bridge_summary = lambda: {"present": True, "available": True}  # type: ignore[method-assign]
 
@@ -123,19 +119,18 @@ def _run_adopt(root: Path) -> None:
     assert row.get("ok") is True, row
     assert row.get("live_node") == 13, row
     assert remaps == [(12, 13)], remaps
-    assert elapsed < 5.0, elapsed  # flatten+probe must stay under adopt budget
-    assert any(r.get("id") == "13:96" and r.get("has_on_off") for r in agent._live_devices), agent._live_devices
+    assert rematch_calls == [], rematch_calls
+    assert endpoint_remaps == [], endpoint_remaps
+    assert elapsed < 2.0, elapsed
+    assert any(r.get("id") == "13:10" for r in agent._live_devices), agent._live_devices
     assert "12" in str(row.get("message") or "") and "13" in str(row.get("message") or ""), row
-    assert "try a light" in str(row.get("message") or "").lower(), row
-    assert ("12:10", "13:96") in endpoint_remaps or ("13:10", "13:96") in endpoint_remaps, endpoint_remaps
-    assert int(row.get("live_names") or 0) >= 1, row
-    assert "Rematched" in str(row.get("message") or ""), row
-    assert "Probe On" in str(row.get("message") or ""), row
+    assert "Name rematch is off" in str(row.get("message") or ""), row
+    assert "Rematched" not in str(row.get("message") or ""), row
+    assert "Probe On" not in str(row.get("message") or ""), row
+    assert row.get("matched") == [], row
     subscribe_started.wait(1.0)
     assert subscribe_started.is_set()
-    assert subscribe_started.is_set()  # subscribe watch only — no CMD interview
 
-    # Diag should advertise adopt when dual bridges are present.
     agent.primary_interface = lambda: "eth0"  # type: ignore[method-assign]
     agent._host_iface_addrs = lambda iface: {"ipv4": ["192.168.20.253/24"], "ipv6": []}  # type: ignore[method-assign]
     agent.matter_runtime_container = lambda: "matter-server"  # type: ignore[method-assign]
@@ -168,7 +163,7 @@ def _run_adopt(root: Path) -> None:
     assert diag.get("can_adopt") is True, diag
     assert "Use live Hue Bridge" in str(diag.get("hint") or ""), diag
 
-    print("ok: adopt_hue_bridge remaps dead Bridge onto live node")
+    print("ok: adopt_hue_bridge safe node remap only")
 
 
 if __name__ == "__main__":
