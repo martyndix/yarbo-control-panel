@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 175
+AGENT_VERSION = 176
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -734,6 +734,18 @@ def normalize_hue_label(name: str) -> str:
     return " ".join(str(name or "").strip().lower().split())
 
 
+# Hue BSB Bridged light/plug children use high endpoint numbers. Endpoints 1–2
+# are root/proxy junk — runtime toasted Matter server timed out (13:2 On).
+HUE_MIN_BRIDGED_ENDPOINT = 10
+
+
+def hue_bridged_endpoint_ok(endpoint: int) -> bool:
+    try:
+        return int(endpoint) >= HUE_MIN_BRIDGED_ENDPOINT
+    except (TypeError, ValueError):
+        return False
+
+
 def _hue_skip_endpoint_label(name: str) -> bool:
     label = normalize_hue_label(name)
     if not label:
@@ -935,9 +947,14 @@ def hue_unique_name_map(
             continue
         try:
             row_node = int(row.get("node_id") or 0)
+            row_ep = int(row.get("endpoint") or 0)
         except (TypeError, ValueError):
             row_node = 0
+            row_ep = 0
         if row_node != node_id:
+            continue
+        # Never rematch onto Hue root/proxy endpoints (13:2 timed out under v175).
+        if not hue_bridged_endpoint_ok(row_ep):
             continue
         kind = str(row.get("kind") or "")
         if kind not in want:
@@ -1348,6 +1365,16 @@ def rematch_home_to_live_hue_node(
                         break
         if not new_id:
             continue
+        try:
+            _nid, new_ep = parse_id(new_id)
+        except ValueError:
+            continue
+        if not hue_bridged_endpoint_ok(new_ep):
+            print(
+                f"matter: Hue rematch skipped bad endpoint {new_id} ({used})",
+                flush=True,
+            )
+            continue
         if new_id == device_id:
             if home_kind == "plug":
                 patch_live_device(
@@ -1509,6 +1536,16 @@ def rematch_one_hue_device(device_id: str, *, allow_rpc: bool = False) -> str | 
         name_map = hue_unique_name_map(flat, target, kinds={"light"})
     new_id = match_hue_live_id(label, name_map)
     if not new_id:
+        return None
+    try:
+        _nid, new_ep = parse_id(new_id)
+    except ValueError:
+        return None
+    if not hue_bridged_endpoint_ok(new_ep):
+        print(
+            f"matter: Hue rematch skipped bad endpoint {new_id} for {device_id} ({label})",
+            flush=True,
+        )
         return None
     target_row = next(
         (row for row in flat if isinstance(row, dict) and str(row.get("id") or "") == new_id),
@@ -10846,6 +10883,8 @@ def lighting_alt_endpoint(node_id: int, endpoint: int, device_id: str) -> int | 
     if attributes:
         parts = parts_list(attributes, endpoint)
         for child in parts:
+            if not hue_bridged_endpoint_ok(child):
+                continue
             if _endpoint_has_on_off(attributes, child) or endpoint_has_cluster(
                 attributes, child, LEVEL_CONTROL
             ):
@@ -10855,7 +10894,7 @@ def lighting_alt_endpoint(node_id: int, endpoint: int, device_id: str) -> int | 
         if parent_names.get(endpoint):
             my_name = str(parent_names.get(endpoint) or my_name).strip().lower()
         for ep in sorted(endpoint_ids(attributes)):
-            if ep in (0, endpoint):
+            if ep in (0, endpoint) or not hue_bridged_endpoint_ok(ep):
                 continue
             # Only siblings linked by PartsList the other way, or exact inherited name.
             child_name = endpoint_name(attributes, ep, "", "")
@@ -10881,6 +10920,8 @@ def lighting_alt_endpoint(node_id: int, endpoint: int, device_id: str) -> int | 
         except (TypeError, ValueError):
             continue
         if row_node != node_id or row_ep in (0, endpoint):
+            continue
+        if not hue_bridged_endpoint_ok(row_ep):
             continue
         if name and str(row.get("name") or "").strip().lower() == name and row.get("has_on_off"):
             return row_ep
@@ -14622,13 +14663,34 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                     # onto a light PartsList child.
                     if hue_light:
                         alt = lighting_alt_endpoint(node_id, endpoint, device_id)
-                        if alt is not None and alt != endpoint:
+                        if alt is not None and alt != endpoint and hue_bridged_endpoint_ok(alt):
                             print(
                                 f"matter: Hue On/Off prefer alt endpoint {node_id}:{endpoint} -> {node_id}:{alt}",
                                 flush=True,
                             )
                             device_id = remap_device_endpoint(device_id, alt)
                             endpoint = alt
+                    # Refuse CHIP on Hue root/proxy endpoints (13:2) — rematch first.
+                    if not hue_bridged_endpoint_ok(endpoint):
+                        remapped = rematch_one_hue_device(device_id, allow_rpc=False)
+                        if remapped and remapped != device_id:
+                            device_id = remapped
+                            try:
+                                node_id, endpoint = parse_id(device_id)
+                            except ValueError:
+                                pass
+                        if not hue_bridged_endpoint_ok(endpoint):
+                            start_background_hue_session_poke(
+                                hue_bridge_replacement_fast(node_id) or node_id,
+                                reason="hue-bad-endpoint",
+                            )
+                            return {
+                                "ok": False,
+                                "error": (
+                                    f"Hue endpoint {node_id}:{endpoint} is not a Bridged light "
+                                    f"— waiting for rematch [matter v{AGENT_VERSION}]"
+                                ),
+                            }
                 # Primary try — Hue device_command already has a 9s wall clock.
                 rpc = device_command(node_id, endpoint, ON_OFF, cmd_name, {})
                 if (

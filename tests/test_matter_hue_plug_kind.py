@@ -19,7 +19,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 175, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 176, agent.AGENT_VERSION
 
     # Richer light row must not beat a plug on the same id.
     plug = {

@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.188] - 2026-12-07
+
+### Fixed
+- Home: Hue taps toasted **Matter server timed out (13:2 On)** — rematch/alt could aim at Hue Bridge root/proxy endpoints. Bridged light/plug rematch and On/Off now require endpoint ≥ 10, refuse CHIP on junk endpoints, and rematch or return a clear error instead. Matter agent **v176**.
+
 ## [5.0.187] - 2026-12-07
 
 ### Fixed
