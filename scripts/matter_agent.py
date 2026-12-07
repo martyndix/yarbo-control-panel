@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 173
+AGENT_VERSION = 174
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -660,7 +660,21 @@ def restore_chip_backups() -> bool:
     return restored
 
 
-def nodes_from_disk() -> list[dict[str, Any]]:
+_nodes_disk_cache: list[dict[str, Any]] | None = None
+_nodes_disk_cache_at = 0.0
+_NODES_DISK_CACHE_S = 2.0
+
+
+def nodes_from_disk(*, bypass_cache: bool = False) -> list[dict[str, Any]]:
+    """Hue Bridge fabric dumps are large — cache briefly so Spot taps do not re-parse."""
+    global _nodes_disk_cache, _nodes_disk_cache_at
+    now = time.time()
+    if (
+        not bypass_cache
+        and _nodes_disk_cache is not None
+        and (now - _nodes_disk_cache_at) < _NODES_DISK_CACHE_S
+    ):
+        return _nodes_disk_cache
     found: dict[int, dict[str, Any]] = {}
     for path in storage_json_files():
         if path.name in ("chip.json", "chip.json.backup"):
@@ -683,7 +697,10 @@ def nodes_from_disk() -> list[dict[str, Any]]:
             new_attrs = row.get("attributes") if isinstance(row.get("attributes"), dict) else {}
             if prev is None or (isinstance(new_attrs, dict) and len(new_attrs) > len(prev_attrs or {})):
                 found[node_id] = row
-    return [found[key] for key in sorted(found)]
+    rows = [found[key] for key in sorted(found)]
+    _nodes_disk_cache = rows
+    _nodes_disk_cache_at = now
+    return rows
 
 
 def rewrite_device_id(device_id: str, old_node: int, new_node: int) -> str:
@@ -14545,7 +14562,10 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                 # Dual Bridge remaps kept old endpoint numbers. With listening up,
                 # rematch this one id onto the live Bridge name before CHIP try
                 # (memory only — no second get_node that would blow the PHP budget).
-                if is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id):
+                hue_tap = bool(
+                    is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id)
+                )
+                if hue_tap:
                     remapped = rematch_one_hue_device(device_id, allow_rpc=False)
                     if remapped and remapped != device_id:
                         device_id = remapped
@@ -14553,16 +14573,27 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                             node_id, endpoint = parse_id(device_id)
                         except ValueError:
                             pass
-                # One CHIP try only — an 8s try + retry blew PHP's 12s and
-                # toasted Matter command timed out again.
+                    # Prefer PartsList / same-name OnOff child before the first
+                    # CHIP try — Home often still stores the Bridged parent ep
+                    # (e.g. 13:149) that times out while the child works.
+                    alt = lighting_alt_endpoint(node_id, endpoint, device_id)
+                    if alt is not None and alt != endpoint:
+                        print(
+                            f"matter: Hue On/Off prefer alt endpoint {node_id}:{endpoint} -> {node_id}:{alt}",
+                            flush=True,
+                        )
+                        device_id = remap_device_endpoint(device_id, alt)
+                        endpoint = alt
+                # Primary try — Hue device_command already has a 9s wall clock.
                 rpc = device_command(node_id, endpoint, ON_OFF, cmd_name, {})
                 if (
                     not rpc.get("ok")
                     and matter_command_timed_out(rpc)
-                    and (is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id))
+                    and hue_tap
                 ):
-                    # Rematch from memory only. Do not interview/restart here —
-                    # that blocked CMD and the next tap hit PHP Matter command timed out.
+                    # Rematch + one short alt/CHIP retry while budget remains.
+                    # Runtime: Matter server timed out (13:149 On) [matter v173].
+                    failed_ep = endpoint
                     remapped = rematch_one_hue_device(device_id, allow_rpc=False)
                     if remapped and remapped != device_id:
                         device_id = remapped
@@ -14570,35 +14601,84 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                             node_id, endpoint = parse_id(device_id)
                         except ValueError:
                             pass
-                    hue = hue_bridge_summary()
-                    if (
-                        not _listening
-                        or not hue.get("present")
-                        or not hue.get("available")
-                    ) and not hue_bridge_ready_in_flight():
-                        live = hue_bridge_replacement_fast(node_id) or node_id
-                        start_background_hue_bridge_ready(
-                            live,
-                            also_from_nodes=[node_id] if node_id != live else [],
-                            reason="hue-tap-timeout",
+                    alt = lighting_alt_endpoint(node_id, endpoint, device_id)
+                    retry_ep = alt if (alt is not None and alt != failed_ep) else endpoint
+                    level = 254 if (on is True or cmd_name == "On") else 0
+                    if retry_ep != failed_ep:
+                        print(
+                            f"matter: Hue On/Off retry alt {node_id}:{failed_ep} -> {node_id}:{retry_ep}",
+                            flush=True,
                         )
+                        retry = device_command(
+                            node_id, retry_ep, ON_OFF, cmd_name, {}, timeout=3.0
+                        )
+                        if retry.get("ok"):
+                            rpc = retry
+                            device_id = remap_device_endpoint(device_id, retry_ep)
+                            endpoint = retry_ep
+                        else:
+                            level_rpc = device_command(
+                                node_id,
+                                retry_ep,
+                                LEVEL_CONTROL,
+                                "MoveToLevelWithOnOff",
+                                {"level": level, **LEVEL_ONOFF_PAYLOAD},
+                                timeout=2.5,
+                            )
+                            if level_rpc.get("ok"):
+                                rpc = level_rpc
+                                device_id = remap_device_endpoint(device_id, retry_ep)
+                                endpoint = retry_ep
+                            else:
+                                rpc = retry
                     else:
-                        live = hue_bridge_replacement_fast(node_id) or node_id
+                        print(
+                            f"matter: Hue LevelWithOnOff retry {node_id}:{failed_ep} after On/Off timeout",
+                            flush=True,
+                        )
+                        level_rpc = device_command(
+                            node_id,
+                            failed_ep,
+                            LEVEL_CONTROL,
+                            "MoveToLevelWithOnOff",
+                            {"level": level, **LEVEL_ONOFF_PAYLOAD},
+                            timeout=2.5,
+                        )
+                        if level_rpc.get("ok"):
+                            rpc = level_rpc
+                    if not rpc.get("ok"):
+                        hue = hue_bridge_summary()
+                        if (
+                            not _listening
+                            or not hue.get("present")
+                            or not hue.get("available")
+                        ) and not hue_bridge_ready_in_flight():
+                            live = hue_bridge_replacement_fast(node_id) or node_id
+                            start_background_hue_bridge_ready(
+                                live,
+                                also_from_nodes=[node_id] if node_id != live else [],
+                                reason="hue-tap-timeout",
+                            )
+                        else:
+                            live = hue_bridge_replacement_fast(node_id) or node_id
 
-                        def _bg_rematch() -> None:
-                            try:
-                                rematch_home_to_live_hue_node(
-                                    live,
-                                    also_from_nodes=[node_id] if node_id != live else [],
-                                )
-                            except Exception as exc:  # noqa: BLE001
-                                print(f"matter: Hue rematch after tap failed: {exc}", flush=True)
+                            def _bg_rematch() -> None:
+                                try:
+                                    rematch_home_to_live_hue_node(
+                                        live,
+                                        also_from_nodes=[node_id] if node_id != live else [],
+                                    )
+                                except Exception as exc:  # noqa: BLE001
+                                    print(
+                                        f"matter: Hue rematch after tap failed: {exc}",
+                                        flush=True,
+                                    )
 
-                        threading.Thread(
-                            target=_bg_rematch,
-                            daemon=True,
-                            name="hue-tap-rematch",
-                        ).start()
+                            threading.Thread(
+                                target=_bg_rematch,
+                                daemon=True,
+                                name="hue-tap-rematch",
+                            ).start()
                 if not rpc.get("ok") and is_unsupported_cluster(rpc):
                     rpc, device_id = retry_lighting_command(
                         node_id,

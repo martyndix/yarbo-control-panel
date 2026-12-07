@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.186] - 2026-12-07
+
+### Fixed
+- Home: Hue taps answered under budget but CHIP still failed with **Matter server timed out (13:149 On)** — Home often still stores the Bridged parent endpoint while On/Off lives on a PartsList child. Light taps now prefer that alt endpoint before CHIP, and on timeout do one short On/Off or LevelWithOnOff retry on the alt. Brief cache for Hue fabric disk reads. Matter agent **v174**.
+
 ## [5.0.185] - 2026-12-07
 
 ### Fixed
