@@ -19,7 +19,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 178, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 179, agent.AGENT_VERSION
     src = (ROOT / "scripts" / "matter_agent.py").read_text(encoding="utf-8")
     assert "recover_after_hue_tap_timeout" in src
     assert "HUE_CHILD_TIMEOUT_ESCALATE_N" in src

@@ -17,7 +17,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 178, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 179, agent.AGENT_VERSION
 
     # Plugs must never get a light alt rewrite (GRILLPLATS / Fly Killer).
     agent._live_devices = [

@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.191] - 2026-12-07
+
+### Fixed
+- Home: after **5.0.190**, Hue taps toasted **Matter server is busy (13:150 On) [matter v178]** while recovery ran — full Hue ready interviewed the Bridge on the **CMD** channel for up to 90s and wedged every On/Off. Ready interviews now use **POLL** (45s), and Hue taps return a clear reconnecting message instead of fighting for CMD slots. Matter agent **v179**.
+
 ## [5.0.190] - 2026-12-07
 
 ### Fixed

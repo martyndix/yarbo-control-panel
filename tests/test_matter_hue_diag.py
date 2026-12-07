@@ -17,7 +17,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 178, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 179, agent.AGENT_VERSION
 
     agent.primary_interface = lambda: "eth0"  # type: ignore[method-assign]
     agent._host_iface_addrs = lambda iface: {  # type: ignore[method-assign]

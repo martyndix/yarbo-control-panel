@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 178
+AGENT_VERSION = 179
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -2898,9 +2898,9 @@ def start_background_hue_bridge_ready(
     Matter server timed out (no secure session / empty attrs). Doing this inline
     blew PHP's adopt budget; light taps only have ~12s.
 
-    Polls pause while this runs (see poll_paused). Interview uses CMD so the
-    CHIP stack is not starved by POLL light reads. Dead dual-Bridge nodes are
-    removed after Home already remapped onto live_id.
+    Polls pause while this runs (see poll_paused). Interview must use POLL —
+    a 90s CMD interview made every Spot tap toast busy (13:150 On) on v178.
+    Dead dual-Bridge nodes are removed after Home already remapped onto live_id.
     """
     global _hue_bridge_ready_running
     if live_id <= 0:
@@ -2935,8 +2935,8 @@ def start_background_hue_bridge_ready(
                 print(f"matter: Hue dead Bridge cleanup failed: {exc}", flush=True)
             try:
                 print(f"matter: interviewing live Hue Bridge node {live_id}", flush=True)
-                # CMD while polls are paused — POLL was starved by light reads.
-                interview_node_ids([live_id], timeout=90.0, channel=CMD_CHANNEL)
+                # POLL — never hold CMD for 90s (v178 toasted busy on every tap).
+                interview_node_ids([live_id], timeout=45.0, channel=POLL_CHANNEL)
             except Exception as exc:  # noqa: BLE001
                 print(f"matter: Hue interview failed: {exc}", flush=True)
             match: dict[str, Any] = {"matched": [], "live_names": 0}
@@ -2971,7 +2971,7 @@ def start_background_hue_bridge_ready(
                 except Exception:  # noqa: BLE001
                     kick_listening()
                 try:
-                    interview_node_ids([live_id], timeout=90.0, channel=CMD_CHANNEL)
+                    interview_node_ids([live_id], timeout=45.0, channel=POLL_CHANNEL)
                 except Exception as exc:  # noqa: BLE001
                     print(f"matter: Hue re-interview failed: {exc}", flush=True)
                 try:
@@ -14730,6 +14730,18 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                     is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id)
                 )
                 hue_cmd_deadline = (time.time() + 9.0) if hue_tap else None
+                if hue_tap and (
+                    hue_bridge_ready_in_flight() or unavailable_recover_in_flight()
+                ):
+                    # Do not fight Hue ready / Matter restart for CMD slots —
+                    # that was the v178 busy (13:150 On) toast during reconnect.
+                    return {
+                        "ok": False,
+                        "error": (
+                            f"Hue Bridge is reconnecting — try again shortly "
+                            f"[matter v{AGENT_VERSION}]"
+                        ),
+                    }
                 if hue_tap:
                     remapped = rematch_one_hue_device(device_id, allow_rpc=False)
                     if remapped and remapped != device_id:
