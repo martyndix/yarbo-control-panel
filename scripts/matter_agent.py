@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 162
+AGENT_VERSION = 163
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -257,6 +257,8 @@ _unavailable_last_restart: dict[str, Any] = {
 _unavailable_fail_counts: dict[int, int] = {}
 _unavailable_recover_lock = threading.Lock()
 _unavailable_recovering = False
+_hue_bridge_ready_lock = threading.Lock()
+_hue_bridge_ready_running = False
 # Background reads share the Matter server with light commands. Keep each one
 # short, and leave a node alone after it fails to answer so the next tap is
 # not queued behind another full-bridge colour read.
@@ -2287,36 +2289,18 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
 
     dead_ids = [int(row["node_id"]) for row in dead]
 
-    def _bg_hue_ready(
-        live_id: int = new_node,
-        from_nodes: list[int] = list(dead_ids),
-    ) -> None:
-        # get_node + rematch of a full Hue Bridge routinely exceeds PHP's 45s
-        # adopt budget ("Matter command timed out" on Use live Hue Bridge).
-        try:
-            match = rematch_home_to_live_hue_node(live_id, also_from_nodes=from_nodes)
-            print(
-                f"matter: Hue adopt rematch matched={len(match.get('matched') or [])} "
-                f"live_names={match.get('live_names') or 0}",
-                flush=True,
-            )
-        except Exception as exc:  # noqa: BLE001
-            print(f"matter: Hue adopt rematch failed: {exc}", flush=True)
-        try:
-            kick_listening()
-        except Exception as exc:  # noqa: BLE001
-            print(f"matter: listen after Hue adopt failed: {exc}", flush=True)
-        _arm_hue_subscribe_watch()
-        print(f"matter: Hue adopt subscribe watch armed for node {live_id}", flush=True)
-
-    threading.Thread(target=_bg_hue_ready, name="hue-adopt-subscribe", daemon=True).start()
+    start_background_hue_bridge_ready(
+        new_node,
+        also_from_nodes=dead_ids,
+        reason="hue-adopt",
+    )
     matched: list[dict[str, Any]] = []
     if adopted:
         msg = (
             f"Moved Home from Hue Bridge node(s) "
             f"{', '.join(str(item['from']) for item in adopted)} onto live node {new_node}. "
-            "Endpoint rematch is running in the background — try a light in a moment. "
-            "Plugs stay plugs; vacuums/heaters are not touched."
+            "Reconnecting the live Bridge in the background (~1 min) — then try a light. "
+            "If taps still time out, tap Look for devices once."
         )
     else:
         msg = f"Nothing to remap onto live Hue Bridge node {new_node}."
@@ -2578,6 +2562,91 @@ def _arm_hue_subscribe_watch() -> None:
     """Keep refreshing get_nodes after Matter restart until Hue is available."""
     global _unavailable_subscribe_watch_until
     _unavailable_subscribe_watch_until = time.time() + UNAVAILABLE_SUBSCRIBE_WATCH_S
+
+
+def start_background_hue_bridge_ready(
+    live_id: int,
+    *,
+    also_from_nodes: list[int] | None = None,
+    reason: str = "hue-ready",
+) -> bool:
+    """Interview + rematch the live Hue Bridge off the request path.
+
+    Node 13 can show available=True while get_node/device_command still toast
+    Matter server timed out (no secure session / empty attrs). Doing this inline
+    blew PHP's adopt budget; light taps only have ~12s.
+    """
+    global _hue_bridge_ready_running
+    if live_id <= 0:
+        return False
+    with _hue_bridge_ready_lock:
+        if _hue_bridge_ready_running:
+            return False
+        _hue_bridge_ready_running = True
+
+    from_nodes = [int(n) for n in (also_from_nodes or []) if int(n) > 0]
+
+    def worker() -> None:
+        global _hue_bridge_ready_running
+        try:
+            print(f"matter: Hue ready ({reason}) for node {live_id}", flush=True)
+            try:
+                ensure_listening()
+            except Exception as exc:  # noqa: BLE001
+                print(f"matter: Hue ready listen failed: {exc}", flush=True)
+                try:
+                    kick_listening()
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
+                print(f"matter: interviewing live Hue Bridge node {live_id}", flush=True)
+                interview_node_ids([live_id], timeout=90.0)
+            except Exception as exc:  # noqa: BLE001
+                print(f"matter: Hue interview failed: {exc}", flush=True)
+            match: dict[str, Any] = {"matched": [], "live_names": 0}
+            try:
+                match = rematch_home_to_live_hue_node(live_id, also_from_nodes=from_nodes)
+                print(
+                    f"matter: Hue rematch matched={len(match.get('matched') or [])} "
+                    f"live_names={match.get('live_names') or 0}",
+                    flush=True,
+                )
+            except Exception as exc:  # noqa: BLE001
+                print(f"matter: Hue rematch failed: {exc}", flush=True)
+            if int(match.get("live_names") or 0) < 1:
+                print(
+                    "matter: Hue rematch still empty — restarting Matter for a fresh session",
+                    flush=True,
+                )
+                try:
+                    restart_matter_runtime_for_unavailable(
+                        reason=f"{reason}-empty-rematch",
+                        force=True,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    print(f"matter: Hue Matter restart failed: {exc}", flush=True)
+                try:
+                    interview_node_ids([live_id], timeout=90.0)
+                except Exception as exc:  # noqa: BLE001
+                    print(f"matter: Hue re-interview failed: {exc}", flush=True)
+                try:
+                    match = rematch_home_to_live_hue_node(live_id, also_from_nodes=from_nodes)
+                    print(
+                        f"matter: Hue rematch after restart matched="
+                        f"{len(match.get('matched') or [])} "
+                        f"live_names={match.get('live_names') or 0}",
+                        flush=True,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    print(f"matter: Hue rematch after restart failed: {exc}", flush=True)
+            _arm_hue_subscribe_watch()
+            print(f"matter: Hue ready done for node {live_id}", flush=True)
+        finally:
+            with _hue_bridge_ready_lock:
+                _hue_bridge_ready_running = False
+
+    threading.Thread(target=worker, name="hue-bridge-ready", daemon=True).start()
+    return True
 
 
 def maybe_watch_hue_subscriptions() -> None:
@@ -13902,6 +13971,21 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                             pass
                         else:
                             rpc = device_command(node_id, endpoint, ON_OFF, cmd_name, {})
+                    if not rpc.get("ok") and matter_command_timed_out(rpc):
+                        live = hue_bridge_replacement_fast(node_id) or node_id
+                        start_background_hue_bridge_ready(
+                            live,
+                            also_from_nodes=[node_id] if node_id != live else [],
+                            reason="hue-tap-timeout",
+                        )
+                        rpc = {
+                            "ok": False,
+                            "error": (
+                                "Hue Bridge is reconnecting — wait about a minute, "
+                                "then try that light again. If it still times out, "
+                                "tap Look for devices once."
+                            ),
+                        }
                 if not rpc.get("ok") and is_unsupported_cluster(rpc):
                     rpc, device_id = retry_lighting_command(
                         node_id,

@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.175] - 2026-12-07
+
+### Fixed
+- Home: after **Use live Hue Bridge**, the live Bridge is interviewed (and Matter restarted if rematch still has no names) in the background so Spot taps stop toasting **Matter server timed out** with a stale CHIP session. Light taps that still time out kick the same reconnect and say to wait ~1 minute. Matter agent **v163**.
+
 ## [5.0.174] - 2026-12-07
 
 ### Fixed

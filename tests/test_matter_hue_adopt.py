@@ -33,7 +33,7 @@ def _node(node_id: int, *, available: bool, vendor: str, product: str, is_bridge
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 162, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 163, agent.AGENT_VERSION
     with tempfile.TemporaryDirectory() as tmp:
         _run_adopt(Path(tmp))
 
@@ -84,20 +84,18 @@ def _run_adopt(root: Path) -> None:
 
     remaps: list[tuple[int, int]] = []
     endpoint_remaps: list[tuple[str, str]] = []
-    rematch_calls: list[int] = []
+    ready_calls: list[tuple] = []
     agent.persist_remapped_node = (  # type: ignore[method-assign]
         lambda old, new: remaps.append((old, new)) or 17
     )
     agent.persist_remapped_endpoint = (  # type: ignore[method-assign]
         lambda old_id, new_id: endpoint_remaps.append((old_id, new_id)) or 2
     )
-    agent.rematch_home_to_live_hue_node = (  # type: ignore[method-assign]
-        lambda *a, **k: rematch_calls.append(1) or {
-            "matched": [{"from": "13:10", "to": "13:96", "name": "Spot 1"}],
-            "changed": 1,
-            "live_names": 4,
-        }
-    )
+    def fake_ready(live_id, *, also_from_nodes=None, reason=""):
+        ready_calls.append((live_id, list(also_from_nodes or []), reason))
+        subscribe_started.set()
+        return True
+    agent.start_background_hue_bridge_ready = fake_ready  # type: ignore[method-assign]
     live_rows = [
         {"id": "12:10", "node_id": 12, "available": False, "name": "Spot 1"},
         {"id": "13:1", "node_id": 13, "available": True, "name": "Bridge"},
@@ -121,17 +119,12 @@ def _run_adopt(root: Path) -> None:
     assert elapsed < 2.0, elapsed
     assert any(r.get("id") == "13:10" for r in agent._live_devices), agent._live_devices
     assert "12" in str(row.get("message") or "") and "13" in str(row.get("message") or ""), row
-    assert "background" in str(row.get("message") or "").lower(), row
+    assert "Reconnecting the live Bridge" in str(row.get("message") or ""), row
     assert row.get("rematch") == "background", row
     assert "Probe On" not in str(row.get("message") or ""), row
     subscribe_started.wait(1.0)
     assert subscribe_started.is_set()
-    # Rematch runs in the background so Use live Hue Bridge stays under PHP 45s.
-    for _ in range(50):
-        if rematch_calls:
-            break
-        time.sleep(0.02)
-    assert rematch_calls == [1], rematch_calls
+    assert ready_calls and ready_calls[0][0] == 13, ready_calls
 
     agent.primary_interface = lambda: "eth0"  # type: ignore[method-assign]
     agent._host_iface_addrs = lambda iface: {"ipv4": ["192.168.20.253/24"], "ipv6": []}  # type: ignore[method-assign]
@@ -165,7 +158,7 @@ def _run_adopt(root: Path) -> None:
     assert diag.get("can_adopt") is True, diag
     assert "Use live Hue Bridge" in str(diag.get("hint") or ""), diag
 
-    print("ok: adopt_hue_bridge fast remap + background rematch")
+    print("ok: adopt_hue_bridge fast remap + background Hue ready")
 
 
 if __name__ == "__main__":
