@@ -2441,6 +2441,10 @@ body.map-is-fullscreen {
 .settings-https-log.hidden {
     display: none;
 }
+.settings-hue-diag-log {
+    max-height: 22rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
 
 .settings-update-notes-title {
     margin: 0 0 0.5rem;

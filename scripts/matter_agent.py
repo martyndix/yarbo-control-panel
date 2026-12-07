@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 141
+AGENT_VERSION = 142
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -4863,6 +4863,250 @@ def discovery_diag() -> dict[str, Any]:
         "rio": format_rio_label(_last_rio_rows),
         "pio": _last_pio_label or format_pio_label(_last_pios, fd_prefix if fd_prefix != "none" else ""),
         "mesh": ",".join(_last_mesh_sources) or "none",
+    }
+
+
+def _host_iface_addrs(iface: str) -> dict[str, list[str]]:
+    """IPv4/IPv6 addresses (+prefix) on one NIC for subnet debugging."""
+    out: dict[str, list[str]] = {"ipv4": [], "ipv6": []}
+    if not iface:
+        return out
+    try:
+        result = subprocess.run(
+            ["ip", "-o", "addr", "show", "dev", iface],
+            capture_output=True,
+            text=True,
+            timeout=4.0,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return out
+    for line in (result.stdout or "").splitlines():
+        parts = line.split()
+        # 2: eth0    inet 192.168.1.10/24 ...
+        if len(parts) < 4:
+            continue
+        kind = parts[2]
+        addr = parts[3]
+        if kind == "inet" and addr not in out["ipv4"]:
+            out["ipv4"].append(addr)
+        elif kind == "inet6" and addr not in out["ipv6"]:
+            out["ipv6"].append(addr)
+    return out
+
+
+def _collect_ip_like_strings(raw: Any, depth: int = 0) -> list[str]:
+    """Pull IPv4/IPv6-looking strings out of a Matter node blob."""
+    found: list[str] = []
+    if depth > 8:
+        return found
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text or len(text) > 64:
+            return found
+        try:
+            parsed = ipaddress.ip_address(text.split("%", 1)[0])
+        except ValueError:
+            return found
+        if isinstance(parsed, (ipaddress.IPv4Address, ipaddress.IPv6Address)):
+            found.append(str(parsed))
+        return found
+    if isinstance(raw, dict):
+        for key in ("addresses", "ip_addresses", "ipAddresses", "address", "ip", "ipv4", "ipv6"):
+            if key in raw:
+                found.extend(_collect_ip_like_strings(raw.get(key), depth + 1))
+        for value in raw.values():
+            if isinstance(value, (dict, list, str)):
+                found.extend(_collect_ip_like_strings(value, depth + 1))
+        return found
+    if isinstance(raw, list):
+        for item in raw:
+            found.extend(_collect_ip_like_strings(item, depth + 1))
+    return found
+
+
+def _subnet_overlap(host_cidrs: list[str], peer_ips: list[str]) -> list[str]:
+    hits: list[str] = []
+    nets: list[Any] = []
+    for cidr in host_cidrs:
+        try:
+            nets.append(ipaddress.ip_network(cidr, strict=False))
+        except ValueError:
+            continue
+    for raw in peer_ips:
+        try:
+            addr = ipaddress.ip_address(str(raw).split("%", 1)[0])
+        except ValueError:
+            continue
+        for net in nets:
+            if addr in net:
+                hits.append(f"{addr} ∈ {net}")
+                break
+    return hits
+
+
+def hue_matter_diag() -> dict[str, Any]:
+    """CLI-style Hue/Matter debug dump for Settings → Updates."""
+    lines: list[str] = []
+    iface = primary_interface() or ""
+    host = _host_iface_addrs(iface)
+    runtime = matter_runtime_container()
+    port_up = matter_port_up()
+    shared = shared_matter_container()
+    hue = hue_bridge_summary()
+    disc = discovery_diag()
+    lines.append(f"matter agent v{AGENT_VERSION}")
+    lines.append(f"runtime={runtime} shared={shared or 'no'} port_up={port_up}")
+    lines.append(f"listening={_listening} network_mode={disc.get('network_mode') or '?'}")
+    lines.append(f"pi iface={iface or '?'} ipv4={','.join(host['ipv4']) or 'none'}")
+    # Prefer global/ULA lines; keep fe80 for completeness but mark them.
+    v6_show = []
+    for addr in host["ipv6"][:8]:
+        if addr.lower().startswith("fe80:"):
+            v6_show.append(f"{addr} (ll)")
+        else:
+            v6_show.append(addr)
+    lines.append(f"pi ipv6={','.join(v6_show) or 'none'}")
+    lines.append(
+        f"hue present={hue.get('present')} available={hue.get('available')} "
+        f"devices={hue.get('device_count')} unavailable={hue.get('unavailable_count')} "
+        f"nodes={hue.get('node_ids')}"
+    )
+    lines.append(
+        f"last_restart ok={hue.get('last_restart_ok')} "
+        f"error={hue.get('last_restart_error') or '-'} "
+        f"cooldown_s={hue.get('reload_cooldown_s')} "
+        f"subscribe_watch_s={hue.get('subscribe_watch_s')}"
+    )
+    lines.append(format_discovery_diag(disc))
+
+    # Live Matter nodes: focus Hue + a few others for comparison.
+    rpc = matter_rpc("get_nodes", timeout=12.0, channel=CMD_CHANNEL, listen=False, retries=1)
+    nodes = nodes_from_result(rpc.get("result")) if rpc.get("ok") else []
+    if not rpc.get("ok"):
+        lines.append(f"get_nodes failed: {rpc.get('error') or 'unknown'}")
+    else:
+        lines.append(f"get_nodes count={len(nodes)}")
+    hue_nodes: list[dict[str, Any]] = []
+    other_unavail: list[dict[str, Any]] = []
+    avail_sample: list[dict[str, Any]] = []
+    for node in nodes:
+        if not isinstance(node, dict):
+            continue
+        try:
+            node_id = int(node.get("node_id") or node.get("nodeId") or 0)
+        except (TypeError, ValueError):
+            node_id = 0
+        available = bool(node.get("available", True))
+        is_bridge = bool(node.get("is_bridge") or node.get("isBridge") or False)
+        attributes = node.get("attributes") if isinstance(node.get("attributes"), dict) else {}
+        vendor = attr_str(attributes, 0, BASIC_INFO, ATTR_VENDOR_NAME)
+        product = attr_str(attributes, 0, BASIC_INFO, ATTR_PRODUCT_NAME)
+        blob = f"{vendor} {product}".lower()
+        looks_hue = is_bridge or "hue" in blob or "signify" in blob or "philips" in blob
+        ips = []
+        for key in ("addresses", "ip_addresses", "ipAddresses"):
+            ips.extend(_collect_ip_like_strings(node.get(key)))
+        ips.extend(_collect_ip_like_strings(attributes))
+        # De-dupe preserving order.
+        seen_ip: set[str] = set()
+        clean_ips: list[str] = []
+        for ip in ips:
+            if ip in seen_ip:
+                continue
+            seen_ip.add(ip)
+            clean_ips.append(ip)
+        row = {
+            "node_id": node_id,
+            "available": available,
+            "bridge": is_bridge,
+            "vendor": vendor,
+            "product": product,
+            "ips": clean_ips[:8],
+            "hue": looks_hue,
+        }
+        if looks_hue:
+            hue_nodes.append(row)
+        elif not available and len(other_unavail) < 6:
+            other_unavail.append(row)
+        elif available and len(avail_sample) < 4:
+            avail_sample.append(row)
+
+    def _fmt_node(row: dict[str, Any]) -> str:
+        ips = ",".join(row.get("ips") or []) or "no-ip-in-node"
+        return (
+            f"node {row.get('node_id')} available={row.get('available')} "
+            f"bridge={row.get('bridge')} {row.get('vendor') or '?'} / {row.get('product') or '?'} "
+            f"ips={ips}"
+        )
+
+    if not hue_nodes:
+        lines.append("hue nodes: none in get_nodes (Bridge missing from fabric view?)")
+    for row in hue_nodes:
+        lines.append("hue " + _fmt_node(row))
+        overlap = _subnet_overlap(host["ipv4"] + host["ipv6"], list(row.get("ips") or []))
+        if overlap:
+            lines.append("  subnet_hit " + "; ".join(overlap[:6]))
+        elif row.get("ips"):
+            lines.append("  subnet_hit none (Hue IPs not on Pi iface subnets)")
+        else:
+            lines.append("  subnet_hit unknown (no IP published on node yet)")
+
+    for row in other_unavail:
+        lines.append("other_unavail " + _fmt_node(row))
+    for row in avail_sample:
+        lines.append("ok_sample " + _fmt_node(row))
+
+    # Compare mDNS Matter advertisement IPs to Pi subnets.
+    mdns_ips = list(disc.get("addrs") or [])
+    if disc.get("v4") and disc.get("v4") != "none":
+        mdns_ips = [str(disc.get("v4"))] + mdns_ips
+    mdns_overlap = _subnet_overlap(host["ipv4"] + host["ipv6"], [str(x) for x in mdns_ips])
+    lines.append(
+        "mdns_addrs="
+        + (",".join(str(x) for x in mdns_ips) or "none")
+        + (" hit=" + ";".join(mdns_overlap[:4]) if mdns_overlap else " hit=none")
+    )
+
+    hint = ""
+    if hue.get("present") and not hue.get("available"):
+        if not port_up:
+            hint = "Matter port is down — Restart panel, then Run Hue Matter diag again."
+        elif not disc.get("matterc_seen") and not (disc.get("thread_route") or "").strip():
+            hint = (
+                "No Matter mDNS / Thread route seen from the Pi — check LAN/Thread "
+                "(HomePod/Apple TV as border router) and that the Hue Bridge is on the same LAN."
+            )
+        elif any(not (row.get("ips") or []) for row in hue_nodes) or not hue_nodes:
+            hint = (
+                "Hue Bridge is in fabric but CHIP has no live IP/subscription yet. "
+                "Tap Look for devices once, leave Home open ~8 minutes. "
+                "If still Unavailable, Restart panel then power-cycle the Bridge again."
+            )
+        else:
+            hint = (
+                "Hue has addresses but still unavailable — Matter session is stuck. "
+                "Restart panel, tap Look for devices once, wait for subscribe. Do not re-pair."
+            )
+    elif not hue.get("present"):
+        hint = "No Hue Bridge lights in the live list — fabric may not have the Bridge node."
+    else:
+        hint = "Hue Bridge reports available."
+    lines.append("hint: " + hint)
+
+    text = "\n".join(lines)
+    return {
+        "ok": True,
+        "text": text,
+        "agent": AGENT_VERSION,
+        "runtime": runtime,
+        "iface": iface,
+        "host": host,
+        "hue_bridge": hue,
+        "discovery": disc,
+        "hue_nodes": hue_nodes,
+        "hint": hint,
+        "version": AGENT_VERSION,
     }
 
 
@@ -12372,6 +12616,8 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
         }
     if op == "discovery_diag":
         return {"ok": True, "diag": discovery_diag(), "summary": format_discovery_diag()}
+    if op == "hue_diag":
+        return hue_matter_diag()
     if op == "commission_start":
         return start_commission_job(str(body.get("code") or ""))
     if op == "commission_status":

@@ -2327,6 +2327,13 @@ $config = require dirname(__DIR__) . '/config.php';
                                     <span id="panel-health-stage" class="value">—</span>
                                 </div>
                             </div>
+                            <h3 class="settings-subtitle">Hue Matter diag</h3>
+                            <p class="hint">When Hue stays Unavailable, run this. It prints agent/runtime status, the Pi LAN subnets, Hue Bridge node IPs (if CHIP published any), mDNS/Thread hints, and a short next step. Copy the text if you ask for help.</p>
+                            <div class="settings-update-actions">
+                                <button type="button" class="btn btn-secondary" id="settings-hue-diag">Run Hue Matter diag</button>
+                            </div>
+                            <p id="settings-hue-diag-status" class="hint" role="status"></p>
+                            <pre id="settings-hue-diag-log" class="settings-https-log settings-hue-diag-log hidden" aria-live="polite"></pre>
                             <h3 class="settings-subtitle">Panel updates</h3>
                             <p class="hint">Pull the latest code from GitHub. <code>config.php</code> and logins in <code>data/</code> (Powerwall, Lymow, UniFi, Vestaboard) are copied aside and restored after the pull.</p>
                             <p id="settings-update-status" class="hint">Checking for updates…</p>

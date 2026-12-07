@@ -4701,6 +4701,41 @@ final class YarboHome
      *
      * @return array<string, mixed>
      */
+    /**
+     * CLI-style Hue/Matter debug dump for Settings → Updates.
+     *
+     * @return array<string, mixed>
+     */
+    public function hueDiag(): array
+    {
+        $agent = YarboMatterAgentClient::fromEnv();
+        $result = $agent->request(['op' => 'hue_diag'], 20.0);
+        if (!($result['ok'] ?? false) && YarboMatterAgentClient::isUnknownCommandError($result)) {
+            return [
+                'ok' => false,
+                'error' => 'Update the panel so Hue Matter diag is available.',
+            ];
+        }
+        if (!($result['ok'] ?? false)) {
+            return [
+                'ok' => false,
+                'error' => (string) ($result['error'] ?? 'Hue Matter diag failed'),
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'text' => (string) ($result['text'] ?? ''),
+            'hint' => (string) ($result['hint'] ?? ''),
+            'version' => (int) ($result['version'] ?? $result['agent'] ?? 0),
+            'runtime' => (string) ($result['runtime'] ?? ''),
+            'iface' => (string) ($result['iface'] ?? ''),
+            'host' => is_array($result['host'] ?? null) ? $result['host'] : [],
+            'hue_bridge' => is_array($result['hue_bridge'] ?? null) ? $result['hue_bridge'] : null,
+            'hue_nodes' => is_array($result['hue_nodes'] ?? null) ? $result['hue_nodes'] : [],
+        ];
+    }
+
     public function recoverRuntime(): array
     {
         $agent = YarboMatterAgentClient::fromEnv();

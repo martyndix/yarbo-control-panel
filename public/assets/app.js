@@ -21002,6 +21002,41 @@ els.settingsUpdateRun?.addEventListener('click', (e) => runPanelUpdate(e.current
 els.settingsUpdateRollback?.addEventListener('click', (e) => runPanelRollback(e.currentTarget));
 els.settingsPanelRestart?.addEventListener('click', (e) => runPanelRestart(e.currentTarget));
 els.settingsHttpsEnsure?.addEventListener('click', (e) => runHttpsEnsure(e.currentTarget));
+document.getElementById('settings-hue-diag')?.addEventListener('click', async (event) => {
+    const btn = event.currentTarget;
+    const status = document.getElementById('settings-hue-diag-status');
+    const log = document.getElementById('settings-hue-diag-log');
+    if (btn) btn.disabled = true;
+    if (status) status.textContent = 'Running Hue Matter diag…';
+    if (log) {
+        log.textContent = '';
+        log.classList.add('hidden');
+    }
+    try {
+        const data = await homeApi({ action: 'hue_diag' }, 25000);
+        if (!data?.ok) throw new Error(data?.error || 'Hue Matter diag failed');
+        const text = String(data.text || data.hint || 'No diag text');
+        if (log) {
+            log.textContent = text;
+            log.classList.remove('hidden');
+        }
+        if (status) {
+            status.textContent = data.hint
+                ? String(data.hint)
+                : `Diag ok (agent v${Number(data.version || 0) || '?'})`;
+        }
+    } catch (err) {
+        const message = err?.message || 'Hue Matter diag failed';
+        if (status) status.textContent = message;
+        if (log) {
+            log.textContent = message;
+            log.classList.remove('hidden');
+        }
+        showToast(message, 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+});
 els.settingsPaperOtaAll?.addEventListener('click', (e) => queuePaperOta('*', e.currentTarget));
 document.querySelectorAll('[data-settings-close]').forEach((el) => {
     el.addEventListener('click', closeSettingsModal);

@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.153] - 2026-12-07
+
+### Added
+
+- Settings → Updates **Hue Matter diag**: CLI-style dump of agent/runtime, Pi LAN IPv4/IPv6 subnets, Hue Bridge availability, node IPs (when CHIP publishes them), mDNS/Thread hints, and a short next-step hint. Use this when Hue stays Unavailable after Look for devices / Bridge power-cycle. Matter agent **v142**.
+
 ## [5.0.152] - 2026-12-07
 
 ### Fixed
