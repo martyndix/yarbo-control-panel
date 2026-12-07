@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.151] - 2026-12-07
+
+### Fixed
+
+- Look for devices showed Safari **Load failed** while reconnecting Hue: Matter restart waited up to ~3 minutes inside the job, longer than the UI poll window, so status checks died on Funnel/network blips. Restart wait is short; the UI polls up to ~7 minutes and treats **Load failed** as a soft retry. Matter agent **v140**.
+
 ## [5.0.150] - 2026-12-07
 
 ### Fixed

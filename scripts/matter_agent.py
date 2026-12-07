@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 139
+AGENT_VERSION = 140
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -232,7 +232,10 @@ UNAVAILABLE_REFRESH_S = 15 * 60
 # Manual Matter runtime restart only (Look for devices / recover_runtime).
 # Long cooldown so we never bounce CHIP while a Hue Bridge is still subscribing.
 UNAVAILABLE_RELOAD_COOLDOWN_S = 45 * 60
-UNAVAILABLE_POST_RESTART_WAIT_S = 180.0
+# Keep this short. A 180s wait here blocked the Look for devices worker longer
+# than the UI poll window, so Safari showed "Load failed" while CHIP was still
+# coming back. Subscriptions finish in the background after we return.
+UNAVAILABLE_POST_RESTART_WAIT_S = 25.0
 # Auto path never restarts Docker and never interviews unavailable nodes.
 UNAVAILABLE_AUTO_RESTART = False
 _unavailable_refresh_at = 0.0
@@ -1567,8 +1570,9 @@ def restart_matter_runtime_for_unavailable(
         )
         return False
     reset_ws()
-    # Large Hue Bridges need several minutes for CASE + attribute subscribe.
-    time.sleep(8.0)
+    # Kick listening quickly; do not sit here for minutes — that made Look for
+    # devices die with Safari "Load failed" while the UI waited on scan_status.
+    time.sleep(5.0)
     try:
         kick_listening()
     except Exception as exc:  # noqa: BLE001
@@ -1581,23 +1585,28 @@ def restart_matter_runtime_for_unavailable(
     ]
     watch = [nid for nid in watch if nid > 0]
     if watch:
-        interview_node_ids(watch[:SCAN_NODE_CAP], timeout=45.0)
+        interview_node_ids(watch[:SCAN_NODE_CAP], timeout=20.0)
         wait_any_node_available(watch[:SCAN_NODE_CAP], UNAVAILABLE_POST_RESTART_WAIT_S)
         refresh_live_from_nodes()
     leftover = unavailable_light_node_ids()
     hue_left = [nid for nid in leftover if node_id_looks_hue(nid)]
-    ok = not hue_left
+    # Docker + port up counts as success. Hue may still be Unavailable for a
+    # few minutes while CHIP re-subscribes the Bridge in the background.
+    ok = True
+    note = ""
+    if hue_left:
+        note = f"Hue still subscribing: {hue_left}"
+        print(
+            f"matter: Hue still unavailable after restart of {name} "
+            f"(subscriptions continue in background): {hue_left}",
+            flush=True,
+        )
     _note_unavailable_restart(
         ok=ok,
         runtime=name,
         reason=reason,
-        error="" if ok else f"still unavailable: {hue_left or leftover}",
+        error=note,
     )
-    if not ok:
-        print(
-            f"matter: Hue still unavailable after restart of {name}: {hue_left or leftover}",
-            flush=True,
-        )
     return ok
 
 
@@ -7014,7 +7023,11 @@ def _scan_worker(job_id: str) -> None:
             )
             last = dict(_unavailable_last_restart)
             if restarted:
-                recover_note = "Matter restarted; Hue should come back in a few minutes."
+                recover_note = (
+                    "Matter restarted — leave Home open a few minutes while Hue re-subscribes."
+                )
+                if last.get("error"):
+                    recover_note += f" ({last.get('error')})"
             elif last.get("error"):
                 recover_note = f"Matter restart: {last.get('error')}"
             elif time.time() < _unavailable_reload_at:

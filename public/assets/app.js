@@ -21377,8 +21377,8 @@ document.getElementById('home-scan')?.addEventListener('click', async () => {
     }
     const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
     try {
-        // scan_start may kick one Matter restart (45m cooldown) when Hue is stuck.
-        // Background job + short polls — a sync 140s wait trips Cloudflare Funnel 524.
+        // scan_start may restart Matter inside the job when Hue is stuck.
+        // Background job + short polls — a sync wait trips Cloudflare Funnel 524.
         let started = await homeApi({ action: 'scan_start' }, 20000);
         if (!started.ok) throw new Error(started.error || 'Look for devices failed');
         if (started.recover_message && status) {
@@ -21389,32 +21389,39 @@ document.getElementById('home-scan')?.addEventListener('click', async () => {
             const message = started.message || 'Looked for devices';
             if (status) status.textContent = message;
             showToast(message, 'success');
-            await loadHomeDashboard({ force: true });
+            try {
+                await loadHomeDashboard({ force: true });
+            } catch {
+                // Reconnect can drop Home briefly — do not toast "Load failed".
+            }
             window.setTimeout(() => loadHomeDashboard({ force: true }), 3000);
             return;
         }
         const jobId = String(started.job_id || '');
         const startedAt = Date.now();
-        const deadline = startedAt + 180000;
+        // Matter docker restart + Hue subscribe can run past 3 minutes.
+        const deadline = startedAt + 420000;
         let pollFails = 0;
         let lastErr = '';
         while (Date.now() < deadline) {
-            await sleep(2000);
+            await sleep(2500);
             let data;
             try {
-                data = await homeApi({ action: 'scan_status', job_id: jobId }, 15000);
+                data = await homeApi({ action: 'scan_status', job_id: jobId }, 12000);
                 pollFails = 0;
             } catch (pollErr) {
                 pollFails += 1;
-                lastErr = isAbortError(pollErr)
-                    ? 'Still looking… the status check was interrupted'
-                    : (pollErr.message || 'Look for devices status check failed');
-                if (status) {
-                    status.textContent = pollFails < 3
-                        ? 'Still looking… (connection blip, retrying)'
-                        : lastErr;
-                }
-                if (pollFails >= 8) throw new Error(lastErr);
+                const raw = String(pollErr?.message || '');
+                const soft = isAbortError(pollErr)
+                    || raw === 'Load failed'
+                    || /failed to fetch|network|524|timed out|timeout/i.test(raw);
+                lastErr = soft
+                    ? 'Still reconnecting Hue… (connection blip, retrying)'
+                    : (raw || 'Look for devices status check failed');
+                if (status) status.textContent = lastErr;
+                // Soft network blips are common while Matter restarts — keep going.
+                if (!soft && pollFails >= 8) throw new Error(lastErr);
+                if (soft && pollFails >= 40) throw new Error(lastErr);
                 continue;
             }
             const jobStatus = String(data.status || '');
@@ -21422,8 +21429,13 @@ document.getElementById('home-scan')?.addEventListener('click', async () => {
                 const message = data.message || 'Looked for devices';
                 if (status) status.textContent = message;
                 showToast(message, 'success');
-                await loadHomeDashboard({ force: true });
-                window.setTimeout(() => loadHomeDashboard({ force: true }), 3000);
+                try {
+                    await loadHomeDashboard({ force: true });
+                } catch {
+                    // Matter may still be warming up after restart.
+                }
+                window.setTimeout(() => loadHomeDashboard({ force: true }), 4000);
+                window.setTimeout(() => loadHomeDashboard({ force: true }), 15000);
                 return;
             }
             if (jobStatus === 'error' || data.ok === false) {
@@ -21431,16 +21443,26 @@ document.getElementById('home-scan')?.addEventListener('click', async () => {
             }
             if (status) {
                 const elapsed = Math.round((Date.now() - startedAt) / 1000);
-                status.textContent = elapsed > 60
-                    ? 'Still looking for Hue lights (the Bridge interview can take a couple of minutes)…'
-                    : 'Looking for new Hue lights on the paired Bridge…';
+                const liveMsg = String(data.message || '').trim();
+                if (liveMsg && liveMsg !== 'Looking for devices…') {
+                    status.textContent = liveMsg;
+                } else if (elapsed > 90) {
+                    status.textContent = 'Still reconnecting Hue (Matter restart can take a few minutes)…';
+                } else {
+                    status.textContent = 'Looking for new Hue lights on the paired Bridge…';
+                }
             }
         }
         throw new Error(lastErr || 'Look for devices timed out. Try again.');
     } catch (err) {
-        showToast(err.message || 'Look for devices failed', 'error');
+        const raw = String(err?.message || '');
+        const soft = raw === 'Load failed' || /failed to fetch|network|524/i.test(raw);
+        const message = soft
+            ? 'Connection dropped while reconnecting Hue — leave Home open and try Look for devices again in a minute'
+            : (raw || 'Look for devices failed');
+        showToast(message, 'error');
         if (status) {
-            status.textContent = err.message || 'Look for devices failed';
+            status.textContent = message;
             status.classList.remove('hidden');
         }
     } finally {

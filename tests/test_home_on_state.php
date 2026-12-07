@@ -951,7 +951,7 @@ assert_true(YarboMatterFabric::switchRowIsLoadRelay([
 assert_true(str_contains($js, 'kind === \'switch\') return true'), 'JS treats switch+On/Off as load relay');
 assert_true(str_contains($js, 'wall\\s*(module|switch)'), 'JS wall module is a load relay not a remote');
 assert_true(str_contains($agent = (string) file_get_contents(dirname(__DIR__) . '/scripts/matter_agent.py'), 'Read OnOff back'), 'On/Off commands read relay state back');
-assert_true(str_contains($agent, 'AGENT_VERSION = 139'), 'Matter agent v139');
+assert_true(str_contains($agent, 'AGENT_VERSION = 140'), 'Matter agent v140');
 assert_true(str_contains($agent, 'def maybe_refresh_unavailable_lights'), 'agent recovers unavailable Hue lights');
 assert_true(str_contains($agent, 'def restart_matter_runtime_for_unavailable'), 'agent restarts Matter for stuck Hue');
 assert_true(str_contains($agent, 'UNAVAILABLE_AUTO_RESTART = False'), 'auto Matter restart stays off');
@@ -961,13 +961,17 @@ assert_true(str_contains($agent, 'def start_recover_runtime_job'), 'agent has re
 assert_true(str_contains($agent, 'Passive get_nodes only'), 'auto path is passive get_nodes');
 assert_true(str_contains($js, 'Hue Bridge unavailable'), 'Home status shows Hue Bridge health');
 assert_true(str_contains($js, 'last_restart_error'), 'Home status shows Matter reconnect error');
+assert_true(str_contains($js, 'Connection dropped while reconnecting Hue'), 'Look for devices softens Load failed');
+assert_true(str_contains($js, '420000'), 'Look for devices waits longer for Matter restart');
 assert_true(str_contains($agent, 'look-for-devices'), 'Look for devices may restart Matter once');
 assert_true(str_contains($agent, 'inside the scan worker'), 'Hue restart runs inside scan worker');
+assert_true(str_contains($agent, 'UNAVAILABLE_POST_RESTART_WAIT_S = 25.0'), 'short post-restart wait');
 assert_true(str_contains($agent, 'def start_scan_job'), 'agent has async Look for devices');
 assert_true(str_contains($js, 'function homeMembersAllUnavailable'), 'group headers notice all-unavailable members');
 assert_true(str_contains($js, 'Panel gateway timed out (524)'), '524 Funnel timeout is recognized');
 assert_true(str_contains($homePhp, 'YarboMatterAgentClient::MIN_VERSION'), 'Home recycles a stale Matter agent from states');
 $change = (string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md');
+assert_true(str_contains($change, '## [5.0.151]'), 'changelog 5.0.151');
 assert_true(str_contains($change, '## [5.0.150]'), 'changelog 5.0.150');
 assert_true(str_contains($change, '## [5.0.149]'), 'changelog 5.0.149');
 assert_true(str_contains($change, '## [5.0.148]'), 'changelog 5.0.148');
