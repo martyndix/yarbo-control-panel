@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 170
+AGENT_VERSION = 171
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -314,6 +314,7 @@ _occ_cursor = 0
 _plug_power_at = 0.0
 _plug_power_off_at = 0.0
 _plug_power_cursor = 0
+_plug_repair_at = 0.0
 _reading_poll = False
 _occupancy_idle: set[str] = set()
 # Parallel light taps / room commands share these. Keep a few free so one stuck
@@ -1629,6 +1630,93 @@ def remap_home_endpoint_id(store: dict[str, Any], old_id: str, new_id: str) -> i
     return changed
 
 
+def repair_misclassified_hue_plugs() -> int:
+    """Force Home Hue plugs off light sliders using the live listen dump.
+
+    Fly Killer stayed a dimmer in the UI until something called rematch_one.
+    Home refresh (states) must repair that without waiting for a tap.
+    """
+    fixed = 0
+    live = [r for r in current_live_devices() if isinstance(r, dict)]
+    by_node: dict[int, list[dict[str, Any]]] = {}
+    for row in live:
+        try:
+            nid = int(row.get("node_id") or 0)
+        except (TypeError, ValueError):
+            nid = 0
+        if nid > 0 and is_hue_bridge_node(nid):
+            by_node.setdefault(nid, []).append(row)
+    if not by_node:
+        return 0
+    labels = home_device_labels()
+    for nid, rows in by_node.items():
+        plug_map = hue_unique_name_map(rows, nid, kinds={"plug"})
+        if not plug_map:
+            continue
+        # Home ids on this Bridge that uniquely match a live plug name.
+        for device_id, label in list(labels.items()):
+            try:
+                did_node = int(str(device_id).split(":", 1)[0])
+            except ValueError:
+                continue
+            if did_node != nid:
+                continue
+            if not match_hue_live_id(label, plug_map):
+                continue
+            before = _hue_rematch_kind_bucket(home_device_kinds().get(device_id) or "light")
+            remapped = rematch_one_hue_device(device_id, allow_rpc=False)
+            if remapped or before != "plug":
+                fixed += 1
+        # Live rows that are still painted as lights on a plug endpoint.
+        for row in rows:
+            did = str(row.get("id") or "")
+            if not did or str(row.get("kind") or "") == "plug":
+                continue
+            name = normalize_hue_label(str(row.get("name") or ""))
+            if not name or not match_hue_live_id(name, plug_map):
+                continue
+            plug_id = match_hue_live_id(name, plug_map)
+            if not plug_id:
+                continue
+            if did != plug_id:
+                rematch_one_hue_device(did, allow_rpc=False)
+                fixed += 1
+                continue
+            if row.get("dimmable") or row.get("colorable") or str(row.get("kind") or "") != "plug":
+                patch_live_device(
+                    did,
+                    {
+                        "kind": "plug",
+                        "dimmable": False,
+                        "colorable": False,
+                        "color_hs": False,
+                        "color_xy": False,
+                        "color_ct": False,
+                        "brightness": None,
+                        "color_hex": "",
+                    },
+                    sticky=True,
+                )
+                persist_home_device_kind(did, "plug")
+                fixed += 1
+    if fixed:
+        print(f"matter: repaired {fixed} misclassified Hue plug row(s)", flush=True)
+    return fixed
+
+
+def maybe_repair_hue_plugs() -> None:
+    """Throttle plug repairs so Home refresh does not rewrite home.json every tick."""
+    global _plug_repair_at
+    now = time.time()
+    if now < _plug_repair_at:
+        return
+    _plug_repair_at = now + 10.0
+    try:
+        repair_misclassified_hue_plugs()
+    except Exception as exc:  # noqa: BLE001
+        print(f"matter: Hue plug repair failed: {exc}", flush=True)
+
+
 def persist_home_device_kind(device_id: str, kind: str) -> bool:
     """Write kind into home.json last_devices so plugs stop rendering as lights."""
     want = str(kind or "").strip().lower()
@@ -2835,6 +2923,10 @@ def start_background_hue_bridge_ready(
                     )
                 except Exception as exc:  # noqa: BLE001
                     print(f"matter: Hue rematch after restart failed: {exc}", flush=True)
+            try:
+                repair_misclassified_hue_plugs()
+            except Exception as exc:  # noqa: BLE001
+                print(f"matter: Hue ready plug repair failed: {exc}", flush=True)
             _arm_hue_subscribe_watch()
             print(f"matter: Hue ready done for node {live_id}", flush=True)
         finally:
@@ -14199,6 +14291,7 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
         start_state_poll()
         expire_stale_motion()
         coalesce_live_climate()
+        maybe_repair_hue_plugs()
         return {
             "ok": True,
             "devices": current_live_devices(),

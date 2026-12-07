@@ -970,7 +970,9 @@ final class YarboMatterFabric
             $kind = 'light';
         }
         $row['kind'] = $kind;
-        if ($kind === 'heater' || $kind === 'vacuum' || $kind === 'switch' || $kind === 'sensor') {
+        if ($kind === 'heater' || $kind === 'vacuum' || $kind === 'switch' || $kind === 'sensor'
+            || $kind === 'plug' || $kind === 'relay') {
+            // Plugs (Fly Killer) must never keep brightness/colour from a bad light rematch.
             $row['colorable'] = false;
             $row['dimmable'] = false;
             $row['color_hs'] = false;

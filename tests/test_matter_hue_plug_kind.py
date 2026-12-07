@@ -19,7 +19,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 170, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 171, agent.AGENT_VERSION
 
     # Richer light row must not beat a plug on the same id.
     plug = {
@@ -137,6 +137,25 @@ def main() -> None:
         row = store["last_devices"][0]
         assert row.get("kind") == "plug", row
         assert row.get("dimmable") is False, row
+
+        # states-path repair: Home still has Fly Killer as a light id.
+        home["last_devices"] = [
+            {
+                "id": "13:50",
+                "node_id": 13,
+                "endpoint": 50,
+                "name": "Fly Killer",
+                "kind": "light",
+                "dimmable": True,
+            }
+        ]
+        home["names"] = {"13:50": "Fly Killer"}
+        (data / "home.json").write_text(json.dumps(home), encoding="utf-8")
+        remaps.clear()
+        agent._plug_repair_at = 0.0
+        n = agent.repair_misclassified_hue_plugs()
+        assert n >= 1, n
+        assert any(a == "13:50" and b == "13:200" for a, b in remaps), remaps
 
     print("ok: Fly Killer stays a Hue plug without light sliders")
 

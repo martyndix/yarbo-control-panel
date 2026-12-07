@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.183] - 2026-12-07
+
+### Fixed
+- Home: **Fly Killer** kept brightness/colour until a tap rematched it. Home refresh now repairs misclassified Hue plugs from the live listen dump, and PHP strips plug light flags. Matter agent **v171**.
+
 ## [5.0.182] - 2026-12-07
 
 ### Fixed
