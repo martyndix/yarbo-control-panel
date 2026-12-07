@@ -21370,15 +21370,7 @@ document.getElementById('home-scan')?.addEventListener('click', async () => {
     }
     const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
     try {
-        // If Hue is stuck Unavailable, kick a Matter runtime restart first (returns immediately).
-        try {
-            const recover = await homeApi({ action: 'recover_runtime' }, 8000);
-            if (recover?.ok && recover.started !== false && status) {
-                status.textContent = recover.message || 'Restarting Matter to reconnect Hue, then looking for devices…';
-            }
-        } catch {
-            // Older panels without recover_runtime still run Look for devices.
-        }
+        // Soft Bridge interview only. Auto Matter restart thrashed large Hue setups.
         // Background job + short polls — a sync 140s wait trips Cloudflare Funnel 524.
         let started = await homeApi({ action: 'scan_start' }, 20000);
         if (!started.ok) throw new Error(started.error || 'Look for devices failed');

@@ -4704,7 +4704,7 @@ final class YarboHome
     public function recoverRuntime(): array
     {
         $agent = YarboMatterAgentClient::fromEnv();
-        $result = $agent->request(['op' => 'recover_runtime', 'force' => true, 'reason' => 'home'], 8.0);
+        $result = $agent->request(['op' => 'recover_runtime', 'reason' => 'home'], 8.0);
         if (!($result['ok'] ?? false) && YarboMatterAgentClient::isUnknownCommandError($result)) {
             return [
                 'ok' => false,

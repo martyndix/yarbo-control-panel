@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.148] - 2026-12-07
+
+### Fixed
+
+- Hue lights that worked then went **Unavailable** again: today’s auto Matter **docker restart** was thrashing a large Hue Bridge (~150 lights). Each restart marks the whole Bridge unavailable until CHIP finishes re-subscribing. Auto restart is off; the agent only soft-interviews. Manual Matter reconnect keeps a **45‑minute** cooldown. Matter agent **v137**.
+
 ## [5.0.147] - 2026-12-07
 
 ### Fixed
