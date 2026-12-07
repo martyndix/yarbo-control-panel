@@ -48,7 +48,7 @@ def _attrs_for_lights(lights: dict[int, str], *, bridged: bool = False) -> dict[
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 157, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 158, agent.AGENT_VERSION
     assert agent.looks_like_matter_device_id("13:10") is True
     assert agent.looks_like_matter_id("13:10") is False
     assert agent.match_hue_live_id("Spot 2 Vestaboard", {"spot 2": "13:111"}) == "13:111"
@@ -159,10 +159,53 @@ def main() -> None:
         assert ("13:10", "13:121") in remaps, (remaps, result)
         print("ok: Vestaboard rematch")
 
+    # Plug must not rematch onto a light endpoint (Fly Killer regression).
+    with tempfile.TemporaryDirectory() as tmp3:
+        root = Path(tmp3)
+        data = root / "data"
+        data.mkdir()
+        home = {
+            "names": {"13:50": "Fly Killer", "13:10": "Spot 1"},
+            "rooms": {"13:50": "hall", "13:10": "hall"},
+            "groups": {},
+            "hidden": [],
+            "last_devices": [
+                {"id": "13:50", "node_id": 13, "endpoint": 50, "name": "Fly Killer", "kind": "plug"},
+                {"id": "13:10", "node_id": 13, "endpoint": 10, "name": "Spot 1", "kind": "light"},
+            ],
+        }
+        (data / "home.json").write_text(json.dumps(home), encoding="utf-8")
+        (data / "home-automations.json").write_text("{}", encoding="utf-8")
+        agent.ROOT = root
+        agent._live_devices = []
+        attrs = {
+            "0/40/1": "Signify Netherlands B.V.",
+            "0/40/3": "BSB003",
+            # light Spot 1
+            "96/6/0": False,
+            "96/57/5": "Spot 1",
+            "96/29/0": [{"0": 0x0100}],
+            # plug Fly Killer (On/Off plug device type 0x010A)
+            "200/6/0": False,
+            "200/57/5": "Fly Killer",
+            "200/29/0": [{"0": 0x010A}],
+        }
+        live_node = {"node_id": 13, "available": True, "is_bridge": True, "attributes": attrs}
+        agent.matter_rpc = lambda *a, **k: {"ok": True, "result": live_node}  # type: ignore
+        agent.nodes_from_disk = lambda: [live_node]  # type: ignore
+        remaps = []
+        agent.persist_remapped_endpoint = (lambda o, n: remaps.append((o, n)) or 1)  # type: ignore
+        result = agent.rematch_home_to_live_hue_node(13)
+        assert ("13:10", "13:96") in remaps, (remaps, result)
+        assert ("13:50", "13:200") in remaps, (remaps, result)
+        # Critical: Fly Killer must not land on the light endpoint.
+        assert ("13:50", "13:96") not in remaps, remaps
+        print("ok: plug rematch stays on plug endpoint")
+
     src = Path(ROOT / "scripts" / "matter_agent.py").read_text(encoding="utf-8")
     assert "Do not interview_node on CMD here" in src
     assert "bridged_parent_names" in src
-    assert "prefer_attributes=True" in src
+    assert "Never search light map for plugs" in src
 
     print("ok: Hue rematch uses Bridged Node parent names + old Bridge disk map")
 

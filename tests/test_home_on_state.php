@@ -951,7 +951,7 @@ assert_true(YarboMatterFabric::switchRowIsLoadRelay([
 assert_true(str_contains($js, 'kind === \'switch\') return true'), 'JS treats switch+On/Off as load relay');
 assert_true(str_contains($js, 'wall\\s*(module|switch)'), 'JS wall module is a load relay not a remote');
 assert_true(str_contains($agent = (string) file_get_contents(dirname(__DIR__) . '/scripts/matter_agent.py'), 'Read OnOff back'), 'On/Off commands read relay state back');
-assert_true(str_contains($agent, 'AGENT_VERSION = 157'), 'Matter agent v157');
+assert_true(str_contains($agent, 'AGENT_VERSION = 158'), 'Matter agent v158');
 assert_true(str_contains($agent, 'COMMAND_SLOTS = 4'), 'device_command uses concurrent command slots');
 assert_true(str_contains($agent, 'COMMAND_SLOT_WAIT_S = 12.0'), 'command slots wait briefly for a free slot');
 assert_true(!str_contains($agent, 'def node_command_lock'), 'device_command has no per-Bridge lock');
@@ -988,7 +988,8 @@ assert_true(str_contains($agent, 'Look for devices timed out'), 'hung Looking jo
 assert_true(str_contains($agent, 'Do not fall back to live-device'), 'adopt ignores vacuum bridge rows');
 assert_true(str_contains($agent, 'DEVICE_INFO = BASIC_INFO'), 'vendor/product reads Basic Information cluster');
 assert_true(str_contains($agent, 'hue-adopt-subscribe'), 'adopt re-subscribes Hue in the background');
-assert_true(str_contains($agent, 'One interview on the live Bridge only'), 'adopt avoids full-fabric refresh after remap');
+assert_true(str_contains($agent, 'flattened live Hue node'), 'adopt flattens live Bridge before rematch');
+assert_true(str_contains($agent, 'Never search light map for plugs'), 'adopt rematch keeps plugs off light endpoints');
 assert_true(str_contains($agent, 'def remap_live_device_node_ids'), 'adopt rewrites live device ids without waiting on CHIP');
 assert_true(str_contains($homePhp, "['op' => 'adopt_hue_bridge'], 45.0"), 'Home gives adopt enough time after a power cut');
 assert_true(str_contains($js, "action: 'adopt_hue_bridge'"), 'Updates page can adopt live Hue Bridge');
@@ -1003,6 +1004,7 @@ assert_true(str_contains($js, 'function homeMembersAllUnavailable'), 'group head
 assert_true(str_contains($js, 'Panel gateway timed out (524)'), '524 Funnel timeout is recognized');
 assert_true(str_contains($homePhp, 'YarboMatterAgentClient::MIN_VERSION'), 'Home recycles a stale Matter agent from states');
 $change = (string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md');
+assert_true(str_contains($change, '## [5.0.170]'), 'changelog 5.0.170');
 assert_true(str_contains($change, '## [5.0.169]'), 'changelog 5.0.169');
 assert_true(str_contains($change, '## [5.0.168]'), 'changelog 5.0.168');
 assert_true(str_contains($change, '## [5.0.167]'), 'changelog 5.0.167');

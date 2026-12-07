@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.170] - 2026-12-07
+
+### Fixed
+- Home: Hue rematch keeps plugs/relays as plugs (Fly Killer no longer picks up brightness/colour from a light endpoint). Rematch is kind-aware and unique. Matter agent **v158**.
+
 ## [5.0.169] - 2026-12-07
 
 ### Fixed
