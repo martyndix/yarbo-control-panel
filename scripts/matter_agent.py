@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 144
+AGENT_VERSION = 145
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -316,10 +316,12 @@ _occupancy_idle: set[str] = set()
 # Parallel light taps / room commands share these. Keep a few free so one stuck
 # recover cannot toast "Matter server is busy" for every other control.
 COMMAND_SLOTS = 4
-COMMAND_SLOT_WAIT_S = 12.0
+COMMAND_SLOT_WAIT_S = 16.0
 # Hue Bridge is one CHIP node with many endpoints — pile-on On/Off all hit the
 # same session and used to toast "Matter server timed out" under subscribe load.
-DEVICE_COMMAND_TIMEOUT_S = 12.0
+# Wait on the per-node lock first (and longer) so taps queue instead of busy.
+NODE_COMMAND_WAIT_S = 24.0
+DEVICE_COMMAND_TIMEOUT_S = 10.0
 DEVICE_COMMAND_ATTEMPTS = 2
 _command_slots = threading.BoundedSemaphore(COMMAND_SLOTS)
 _node_command_locks: dict[int, threading.Lock] = {}
@@ -9118,17 +9120,19 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
             end_command()
 
     def with_slot_and_node(nid: int, run) -> dict[str, Any]:
-        if not _command_slots.acquire(timeout=COMMAND_SLOT_WAIT_S):
-            return {"ok": False, "error": "Matter server is busy — try again"}
+        # Node lock first. Taking a global slot before the Hue Bridge lock left
+        # three slots parked behind one Bridge write — every other tap toasted busy.
         lock = node_command_lock(nid)
-        if not lock.acquire(timeout=COMMAND_SLOT_WAIT_S):
-            _command_slots.release()
+        if not lock.acquire(timeout=NODE_COMMAND_WAIT_S):
+            return {"ok": False, "error": "Matter server is busy — try again"}
+        if not _command_slots.acquire(timeout=COMMAND_SLOT_WAIT_S):
+            lock.release()
             return {"ok": False, "error": "Matter server is busy — try again"}
         try:
             return run(nid)
         finally:
-            lock.release()
             _command_slots.release()
+            lock.release()
 
     result = with_slot_and_node(node_id, attempt)
     if result.get("ok") or not node_unavailable(result):

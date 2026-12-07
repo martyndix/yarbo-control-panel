@@ -1557,9 +1557,9 @@ final class YarboHome
                 $this->cancelMotorPendingOff($id);
             }
         }
-        // Long enough for a Hue Bridge device_command retry under subscribe load
-        // (agent may wait ~12s twice). Keep below the browser abort window.
-        $timeout = 28.0;
+        // Long enough to queue behind another Hue Bridge write, then retry once.
+        // Keep below the browser abort window.
+        $timeout = 40.0;
         // Vacuum Start needs the current agent binary after Settings update.
         if ($kind === self::KIND_VACUUM) {
             $probe = $agent->ping();

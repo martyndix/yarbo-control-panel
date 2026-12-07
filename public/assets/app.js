@@ -6208,6 +6208,8 @@ const homeHeaterSetpointTimers = new Map();
 const homeHeaterPending = new Map();
 const homeHeaterBusy = new Set();
 const HOME_HEATER_TIMEOUT_MS = 90000;
+// Hue Bridge may queue behind another endpoint write, then retry once.
+const HOME_COMMAND_TIMEOUT_MS = 45000;
 const HOME_HEATER_DEBOUNCE_MS = 450;
 
 function abortPanelGets() {
@@ -8484,7 +8486,7 @@ async function sendHomeDeviceToggle(id, button, forceOn) {
                         : {}),
                 }
                 : {}),
-        }, heater ? HOME_HEATER_TIMEOUT_MS : 25000);
+        }, heater ? HOME_HEATER_TIMEOUT_MS : HOME_COMMAND_TIMEOUT_MS);
         if (!data.ok) throw new Error(data.error || 'Failed');
         if (device) device.motor_pending_off = Boolean(data.motor_pending_off);
         if (typeof data.on === 'boolean') setHomeDeviceOn(id, data.on);

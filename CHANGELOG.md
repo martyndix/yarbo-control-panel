@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.157] - 2026-12-07
+
+### Fixed
+
+- Light taps after **5.0.156** could toast **Matter server is busy — try again** while another Hue Bridge write was in flight: command slots were taken before the per-Bridge lock, so other devices starved. Queue on the Bridge lock first (longer wait), then take a slot; Home waits up to ~40s. Matter agent **v145**.
+
 ## [5.0.156] - 2026-12-07
 
 ### Fixed

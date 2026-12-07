@@ -17,7 +17,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 144, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 145, agent.AGENT_VERSION
 
     agent.primary_interface = lambda: "eth0"  # type: ignore[method-assign]
     agent._host_iface_addrs = lambda iface: {  # type: ignore[method-assign]
@@ -92,7 +92,7 @@ def main() -> None:
     row = agent.dispatch({"op": "hue_diag"})
     assert row.get("ok") is True, row
     text = str(row.get("text") or "")
-    assert "matter agent v144" in text, text
+    assert "matter agent v145" in text, text
     assert "192.168.1.10/24" in text, text
     assert "hue " in text and "node 9" in text, text
     assert "subnet_hit" in text and "192.168.1.50" in text, text
