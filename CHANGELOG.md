@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.146] - 2026-12-07
+
+### Fixed
+
+- All Hue lights could stay **Unavailable** forever while IKEA Matter lights still worked. Soft `interview_node` cannot mark the Hue Bridge available — Matter only does that after a live subscription. After soft recover fails twice, the agent now **restarts the Matter runtime in the background** (keeps the fabric; ~15 minute cooldown) so CHIP re-subscribes the Bridge without blocking Funnel/Home HTTP. Matter agent **v135**. Update the panel and wait a couple of minutes; do not pair the Hue Bridge again.
+
 ## [5.0.145] - 2026-12-07
 
 ### Fixed

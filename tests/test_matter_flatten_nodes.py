@@ -576,8 +576,10 @@ def main() -> int:
     if calls or interviewed:
         raise SystemExit(f"unavailable refresh must wait before retrying {calls} {interviewed}")
 
-    # Escalate must re-interview without stopping the Matter container (Funnel 524).
+    # Escalate must restart the Matter runtime in-process (subscription recover),
+    # not sync-stop Docker from an HTTP path (Funnel 524).
     agent._unavailable_refresh_at = 0.0
+    agent._unavailable_reload_at = 0.0
     agent._unavailable_fail_counts = {9: agent.UNAVAILABLE_ESCALATE_AFTER}
     stuck_bridge = {
         "id": "9:2",
@@ -593,6 +595,7 @@ def main() -> int:
     }
     agent._live_devices = [dict(stuck_bridge)]
     reloads: list[str] = []
+    restarts: list[str] = []
 
     def stuck_rpc(command, args=None, timeout=20.0, channel="cmd", listen=True, retries=2):
         calls.append((command, args, channel))
@@ -607,15 +610,18 @@ def main() -> int:
 
     agent.matter_rpc = stuck_rpc
     agent.persist_node_stubs_and_reload = lambda: reloads.append("reload") or [9]  # type: ignore[method-assign]
+    agent.restart_matter_runtime_for_unavailable = (  # type: ignore[method-assign]
+        lambda reason="": restarts.append(str(reason or "restart")) or True
+    )
     agent.shared_matter_container = lambda: False  # type: ignore[method-assign]
     agent.wait_node_available = lambda node_id, timeout: False  # type: ignore[method-assign]
     calls.clear()
     interviewed.clear()
     agent.maybe_refresh_unavailable_lights(background=False)
     if reloads:
-        raise SystemExit(f"auto escalate must not reload Matter container {reloads}")
-    if interviewed.count(9) < 2:
-        raise SystemExit(f"auto escalate must re-interview stuck Hue node {interviewed}")
+        raise SystemExit(f"auto escalate must not stub-reload Matter container {reloads}")
+    if not restarts:
+        raise SystemExit("auto escalate must restart Matter runtime for stuck Hue Bridge")
 
     # Stale available=false must not stick when a thinner get_nodes snapshot is available.
     agent._live_devices = [

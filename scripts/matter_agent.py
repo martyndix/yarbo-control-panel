@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 134
+AGENT_VERSION = 135
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -235,7 +235,11 @@ UNAVAILABLE_ESCALATE_AFTER = 2
 UNAVAILABLE_INTERVIEW_TIMEOUT_S = 20.0
 UNAVAILABLE_WAIT_S = 8.0
 UNAVAILABLE_ESCALATE_WAIT_S = 12.0
+# Soft interview cannot flip available=True — CHIP needs a live subscription.
+# Restart the Matter runtime in the recover background thread (never on HTTP).
+UNAVAILABLE_RELOAD_COOLDOWN_S = 15 * 60
 _unavailable_refresh_at = 0.0
+_unavailable_reload_at = 0.0
 _unavailable_fail_counts: dict[int, int] = {}
 _unavailable_recover_lock = threading.Lock()
 _unavailable_recovering = False
@@ -1485,6 +1489,51 @@ def start_matter_container() -> bool:
 def reload_matter_server() -> bool:
     stop_matter_server()
     return start_matter_container()
+
+
+def restart_matter_runtime_for_unavailable(*, reason: str = "") -> bool:
+    """Restart the live Matter container so CHIP re-subscribes unavailable nodes.
+
+    python-matter-server only sets available=True after a successful attribute
+    subscription. interview_node alone leaves Hue Bridge children Unavailable
+    while IKEA nodes with healthy subscriptions keep working. docker restart
+    keeps fabric storage and re-runs setup/subscribe. Call only from the
+    unavailable-recover background thread — never from a Funnel/Home HTTP handler.
+    """
+    global _unavailable_reload_at
+    now = time.time()
+    if now < _unavailable_reload_at:
+        return False
+    if command_in_flight() or commission_job_is_running() or scan_job_is_running():
+        return False
+    name = matter_runtime_container()
+    _unavailable_reload_at = now + UNAVAILABLE_RELOAD_COOLDOWN_S
+    detail = f" ({reason})" if reason else ""
+    print(f"matter: restarting {name} to recover unavailable lights{detail}", flush=True)
+    reset_ws()
+    result = run_docker(["restart", name], timeout=60.0)
+    if result.returncode != 0:
+        err = (result.stderr or result.stdout or "").strip()
+        print(f"matter: restart {name} failed: {err[:240]}", flush=True)
+        _unavailable_reload_at = now + 120.0
+        return False
+    if not wait_matter_port(45.0):
+        print(f"matter: {name} did not open the Matter port after restart", flush=True)
+        return False
+    reset_ws()
+    # CHIP re-interviews and re-subscribes on startup; give subscriptions a moment.
+    time.sleep(4.0)
+    try:
+        kick_listening()
+    except Exception as exc:  # noqa: BLE001
+        print(f"matter: listen after unavailable restart failed: {exc}", flush=True)
+    refresh_live_from_nodes()
+    still = unavailable_light_node_ids()
+    if still:
+        interview_node_ids(still[:SCAN_NODE_CAP], timeout=UNAVAILABLE_INTERVIEW_TIMEOUT_S)
+        wait_any_node_available(still[:SCAN_NODE_CAP], UNAVAILABLE_ESCALATE_WAIT_S)
+        refresh_live_from_nodes()
+    return True
 
 
 def interview_node_ids(node_ids: list[int], *, timeout: float = 45.0) -> None:
@@ -6317,23 +6366,23 @@ def refresh_unavailable_lights_now() -> None:
             return
         print(
             f"matter: escalating unavailable light recover for node(s) {escalate} "
-            "(interview only — not reloading Matter container)",
+            "with background Matter runtime restart",
             flush=True,
         )
-        # Forced soft scan interviews the Hue Bridge again. Do not call
-        # persist_node_stubs_and_reload here: stopping Docker blocks Home API
-        # long enough for Cloudflare Funnel to return 524.
-        if shared_matter_container():
-            scan_existing_nodes(force=True)
-        else:
+        # Soft interview cannot set available=True. Restart CHIP so it
+        # re-subscribes the Hue Bridge. This runs inside the recover thread —
+        # Home/status HTTP stays short so Funnel does not 524. Prefer docker
+        # restart (keeps fabric) over stop+stub rewrite.
+        if not restart_matter_runtime_for_unavailable(
+            reason=f"nodes {escalate} still unavailable after interview"
+        ):
+            # Cooldown or docker busy — fall back to one more soft interview.
             for node_id in escalate[:SCAN_NODE_CAP]:
                 if command_in_flight() or commission_job_is_running():
                     return
                 interview_node_ids([node_id], timeout=UNAVAILABLE_INTERVIEW_TIMEOUT_S)
                 wait_node_available(node_id, UNAVAILABLE_ESCALATE_WAIT_S)
-        if command_in_flight() or commission_job_is_running():
-            return
-        refresh_live_from_nodes()
+            refresh_live_from_nodes()
         for node_id in escalate:
             _unavailable_fail_counts[node_id] = 0
     finally:
