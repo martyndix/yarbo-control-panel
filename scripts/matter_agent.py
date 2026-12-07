@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 149
+AGENT_VERSION = 150
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -1329,10 +1329,7 @@ def _node_looks_hue_bridge_row(node: dict[str, Any]) -> bool:
     return "bsb00" in blob or "bridge" in blob
 
 
-def list_hue_bridge_nodes() -> list[dict[str, Any]]:
-    """Hue Bridge Matter nodes from get_nodes (available flag + product)."""
-    rpc = matter_rpc("get_nodes", timeout=12.0, channel=CMD_CHANNEL, listen=False, retries=1)
-    nodes = nodes_from_result(rpc.get("result")) if rpc.get("ok") else []
+def _hue_bridge_rows_from_nodes(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for node in nodes:
         if not isinstance(node, dict) or not _node_looks_hue_bridge_row(node):
@@ -1348,12 +1345,65 @@ def list_hue_bridge_nodes() -> list[dict[str, Any]]:
             {
                 "node_id": node_id,
                 "available": bool(node.get("available", True)),
-                "vendor": attr_str(attributes, 0, BASIC_INFO, ATTR_VENDOR_NAME),
-                "product": attr_str(attributes, 0, BASIC_INFO, ATTR_PRODUCT_NAME),
+                "vendor": attr_str(attributes, 0, DEVICE_INFO, ATTR_VENDOR_NAME),
+                "product": attr_str(attributes, 0, DEVICE_INFO, ATTR_PRODUCT_NAME),
             }
         )
     out.sort(key=lambda row: int(row.get("node_id") or 0))
     return out
+
+
+def _live_node_availability() -> dict[int, bool]:
+    """Best-effort available flag per node_id from the in-memory live list."""
+    avail: dict[int, bool] = {}
+    for row in current_live_devices():
+        if not isinstance(row, dict):
+            continue
+        try:
+            node_id = int(row.get("node_id") or 0)
+        except (TypeError, ValueError):
+            node_id = 0
+        if node_id <= 0:
+            continue
+        flag = bool(row.get("available", True))
+        # Any available endpoint marks the node live.
+        avail[node_id] = avail.get(node_id, False) or flag
+    return avail
+
+
+def list_hue_bridge_nodes(
+    *,
+    timeout: float = 12.0,
+    channel: str = CMD_CHANNEL,
+    allow_disk: bool = True,
+) -> list[dict[str, Any]]:
+    """Hue Bridge Matter nodes (available flag + product).
+
+    Prefer a live get_nodes. When Matter is slow (post power-cut), fall back to
+    disk fabric + live-list availability so adopt can still remap Home.
+    """
+    rpc = matter_rpc(
+        "get_nodes",
+        timeout=timeout,
+        channel=channel,
+        listen=False,
+        retries=1,
+    )
+    if rpc.get("ok"):
+        rows = _hue_bridge_rows_from_nodes(nodes_from_result(rpc.get("result")))
+        if rows:
+            return rows
+    if not allow_disk:
+        return []
+    disk_rows = _hue_bridge_rows_from_nodes(nodes_from_disk())
+    if not disk_rows:
+        return []
+    avail = _live_node_availability()
+    for row in disk_rows:
+        node_id = int(row["node_id"])
+        if node_id in avail:
+            row["available"] = avail[node_id]
+    return disk_rows
 
 
 def hue_bridge_replacement(wanted: int) -> int | None:
@@ -1375,9 +1425,47 @@ def hue_bridge_replacement(wanted: int) -> int | None:
     return None
 
 
+def remap_live_device_node_ids(old_node: int, new_node: int, *, mark_available: bool = True) -> int:
+    """Rewrite in-memory live device ids from a dead Bridge onto the live one."""
+    if old_node <= 0 or new_node <= 0 or old_node == new_node:
+        return 0
+    changed = 0
+    with _live_lock:
+        for row in _live_devices:
+            if not isinstance(row, dict):
+                continue
+            did = False
+            try:
+                row_node = int(row.get("node_id") or 0)
+            except (TypeError, ValueError):
+                row_node = 0
+            device_id = str(row.get("id") or "")
+            # Endpoint ids like 12:10 look like clock times to looks_like_matter_id.
+            # When node_id already matches the dead Bridge, still rewrite the id.
+            if row_node == old_node or looks_like_matter_id(device_id):
+                new_id = rewrite_device_id(device_id, old_node, new_node)
+                if new_id != device_id:
+                    row["id"] = new_id
+                    did = True
+            if row_node == old_node:
+                row["node_id"] = new_node
+                did = True
+            if did:
+                if mark_available:
+                    row["available"] = True
+                changed += 1
+    return changed
+
+
 def adopt_live_hue_bridge() -> dict[str, Any]:
-    """Remap Home + automations from unavailable Hue Bridge node(s) onto the live one."""
-    bridges = list_hue_bridge_nodes()
+    """Remap Home + automations from unavailable Hue Bridge node(s) onto the live one.
+
+    Keep this fast: one short get_nodes (POLL), file remap, in-memory id rewrite.
+    Do not wait on a second CHIP snapshot or a full Hue flatten — that timed out
+    the panel after a power cut while Matter was still catching up.
+    """
+    # POLL channel avoids waiting behind a stuck light command on CMD.
+    bridges = list_hue_bridge_nodes(timeout=8.0, channel=POLL_CHANNEL, allow_disk=True)
     live = [row for row in bridges if row.get("available")]
     dead = [row for row in bridges if not row.get("available")]
     if len(live) != 1:
@@ -1408,27 +1496,43 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
         if old_node == new_node:
             continue
         n = persist_remapped_node(old_node, new_node)
+        n += remap_live_device_node_ids(old_node, new_node, mark_available=True)
         changed += n
         adopted.append({"from": old_node, "to": new_node, "changed": n})
         print(f"matter: adopted Hue Bridge node {old_node} -> {new_node} ({n} ids)", flush=True)
-    # Refresh live rows so Unavailable clears for remapped ids.
-    try:
-        refresh_live_from_nodes()
-    except Exception as exc:  # noqa: BLE001
-        print(f"matter: refresh after Hue adopt failed: {exc}", flush=True)
+
+    def _bg_refresh() -> None:
+        try:
+            refresh_live_from_nodes()
+        except Exception as exc:  # noqa: BLE001
+            print(f"matter: refresh after Hue adopt failed: {exc}", flush=True)
+
+    threading.Thread(target=_bg_refresh, name="hue-adopt-refresh", daemon=True).start()
     msg = (
         f"Moved Home from Hue Bridge node(s) "
         f"{', '.join(str(item['from']) for item in adopted)} onto live node {new_node}."
         if adopted
         else f"Nothing to remap onto live Hue Bridge node {new_node}."
     )
+    dead_ids = {int(row["node_id"]) for row in dead}
+    bridges_out = []
+    for row in bridges:
+        nid = int(row["node_id"])
+        if nid in dead_ids:
+            continue
+        item = dict(row)
+        if nid == new_node:
+            item["available"] = True
+        bridges_out.append(item)
+    if not any(int(row["node_id"]) == new_node for row in bridges_out):
+        bridges_out = [dict(live[0])]
     return {
         "ok": True,
         "adopted": adopted,
         "live_node": new_node,
         "changed": changed,
         "message": msg,
-        "bridges": list_hue_bridge_nodes(),
+        "bridges": bridges_out,
         "hue_bridge": hue_bridge_summary(),
         "devices": current_live_devices(),
         "version": AGENT_VERSION,

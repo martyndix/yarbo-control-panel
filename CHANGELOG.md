@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.162] - 2026-12-07
+
+### Fixed
+
+- **Use live Hue Bridge** toasted **Matter command timed out** after a power cut: adopt waited on multiple slow `get_nodes` / full Hue refreshes under the panel’s 30s cut-off. Remap now uses one short POLL snapshot (disk fallback), rewrites Home + live ids immediately, and refreshes Matter in the background. Matter agent **v150**.
+
 ## [5.0.161] - 2026-12-07
 
 ### Fixed

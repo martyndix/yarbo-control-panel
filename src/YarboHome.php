@@ -4746,7 +4746,8 @@ final class YarboHome
     public function adoptHueBridge(): array
     {
         $agent = YarboMatterAgentClient::fromEnv();
-        $result = $agent->request(['op' => 'adopt_hue_bridge'], 30.0);
+        // Remap is mostly file IO; keep headroom if get_nodes is slow after a power cut.
+        $result = $agent->request(['op' => 'adopt_hue_bridge'], 45.0);
         if (!($result['ok'] ?? false) && YarboMatterAgentClient::isUnknownCommandError($result)) {
             return [
                 'ok' => false,

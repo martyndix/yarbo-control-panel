@@ -21053,7 +21053,7 @@ document.getElementById('settings-hue-adopt')?.addEventListener('click', async (
     if (btn) btn.disabled = true;
     if (status) status.textContent = 'Remapping Home onto the live Hue Bridge…';
     try {
-        const data = await homeApi({ action: 'adopt_hue_bridge' }, 35000);
+        const data = await homeApi({ action: 'adopt_hue_bridge' }, 60000);
         if (!data?.ok) throw new Error(data?.error || 'Could not adopt live Hue Bridge');
         const message = String(data.message || 'Adopted live Hue Bridge');
         if (status) status.textContent = message;

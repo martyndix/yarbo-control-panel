@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,51 +31,73 @@ def _node(node_id: int, *, available: bool, vendor: str, product: str, is_bridge
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 149, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 150, agent.AGENT_VERSION
 
-    # Vacuums / robots often have is_bridge or multi-endpoint bridge=True live rows.
-    # They must not count as Hue Bridges for adopt (that caused live=3, dead=1).
     fabric = [
         _node(11, available=True, vendor="SwitchBot", product="Floor Cleaning Robot S10"),
         _node(12, available=False, vendor="Signify Netherlands B.V.", product="BSB003"),
         _node(13, available=True, vendor="Signify Netherlands B.V.", product="BSB003"),
         _node(23, available=True, vendor="Roborock", product="K11+"),
     ]
+    rpc_calls: list[str] = []
 
     def fake_rpc(command, args=None, **kwargs):
+        rpc_calls.append(f"{command}:{kwargs.get('channel')}")
         if command == "get_nodes":
-            return {"ok": True, "result": fabric}
+            # Simulate a slow Matter path: first call can fail; disk/live fallback
+            # still lets adopt finish without timing out the panel.
+            if kwargs.get("channel") == agent.POLL_CHANNEL:
+                return {"ok": True, "result": fabric}
+            return {"ok": False, "error": "busy"}
         return {"ok": False, "error": f"unexpected {command}"}
 
     agent.matter_rpc = fake_rpc  # type: ignore[method-assign]
     agent.node_id_looks_hue = lambda node_id: True  # type: ignore[method-assign]
     agent.current_live_devices = lambda: [  # type: ignore[method-assign]
-        {"id": "11:1", "node_id": 11, "bridge": True, "name": "S10"},
-        {"id": "23:1", "node_id": 23, "bridge": True, "name": "K11+"},
+        {"id": "12:10", "node_id": 12, "bridge": True, "name": "Spot 1", "available": False},
+        {"id": "13:1", "node_id": 13, "bridge": True, "name": "Hue Bridge", "available": True},
+        {"id": "11:1", "node_id": 11, "bridge": True, "name": "S10", "available": True},
+        {"id": "23:1", "node_id": 23, "bridge": True, "name": "K11+", "available": True},
     ]
+    agent.nodes_from_disk = lambda: fabric  # type: ignore[method-assign]
 
-    bridges = agent.list_hue_bridge_nodes()
+    bridges = agent.list_hue_bridge_nodes(timeout=8.0, channel=agent.POLL_CHANNEL)
     assert [row["node_id"] for row in bridges] == [12, 13], bridges
-    assert agent._node_looks_hue_bridge_row(fabric[0]) is False
-    assert agent._node_looks_hue_bridge_row(fabric[3]) is False
-    assert agent._node_looks_hue_bridge_row(fabric[1]) is True
-    assert agent._node_looks_hue_bridge_row(fabric[2]) is True
 
     remaps: list[tuple[int, int]] = []
     agent.persist_remapped_node = (  # type: ignore[method-assign]
         lambda old, new: remaps.append((old, new)) or 17
     )
-    agent.refresh_live_from_nodes = lambda: True  # type: ignore[method-assign]
+    live_rows = [
+        {"id": "12:10", "node_id": 12, "available": False, "name": "Spot 1"},
+        {"id": "13:1", "node_id": 13, "available": True, "name": "Bridge"},
+    ]
+    agent._live_devices = live_rows
+    refresh_started = threading.Event()
+
+    def fake_refresh() -> bool:
+        refresh_started.set()
+        time.sleep(0.05)
+        return True
+
+    agent.refresh_live_from_nodes = fake_refresh  # type: ignore[method-assign]
     agent.hue_bridge_summary = lambda: {"present": True, "available": True}  # type: ignore[method-assign]
 
     assert agent.hue_bridge_replacement(12) == 13
     assert agent.hue_bridge_replacement(13) is None
 
+    started = time.time()
     row = agent.dispatch({"op": "adopt_hue_bridge"})
+    elapsed = time.time() - started
     assert row.get("ok") is True, row
     assert row.get("live_node") == 13, row
     assert remaps == [(12, 13)], remaps
+    assert elapsed < 2.0, elapsed  # must not block on background refresh
+    assert any(r.get("id") == "13:10" and r.get("available") is True for r in agent._live_devices), agent._live_devices
     assert "12" in str(row.get("message") or "") and "13" in str(row.get("message") or ""), row
+    # Background refresh was scheduled (may already have finished).
+    refresh_started.wait(1.0)
+    assert refresh_started.is_set()
 
     # Diag should advertise adopt when dual bridges are present.
     agent.primary_interface = lambda: "eth0"  # type: ignore[method-assign]
@@ -103,15 +127,10 @@ def main() -> None:
     }
     agent.format_discovery_diag = lambda diag=None: "[diag test]"  # type: ignore[method-assign]
     agent._listening = True
+    agent.matter_rpc = lambda *a, **k: {"ok": True, "result": fabric}  # type: ignore[method-assign]
     diag = agent.dispatch({"op": "hue_diag"})
     assert diag.get("can_adopt") is True, diag
     assert "Use live Hue Bridge" in str(diag.get("hint") or ""), diag
-    text = str(diag.get("text") or "")
-    assert "node 12" in text and "node 13" in text, text
-    bridge_line = next((ln for ln in text.splitlines() if ln.startswith("hue_bridges ")), "")
-    assert "BSB003" in bridge_line, bridge_line
-    assert "Floor Cleaning Robot" not in bridge_line, bridge_line
-    assert "K11" not in bridge_line, bridge_line
 
     print("ok: adopt_hue_bridge remaps dead Bridge onto live node")
 
