@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 151
+AGENT_VERSION = 152
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -695,6 +695,133 @@ def rewrite_device_id(device_id: str, old_node: int, new_node: int) -> str:
     return device_id
 
 
+def looks_like_matter_device_id(value: str) -> bool:
+    """True for node:endpoint ids (including Hue endpoints that look like clock times)."""
+    if not isinstance(value, str) or ":" not in value:
+        return False
+    if value.startswith("unifi:") or value.startswith("scene:"):
+        return False
+    node_s, rest = value.split(":", 1)
+    if not node_s.isdigit() or not rest.isdigit():
+        return False
+    try:
+        return int(node_s) > 0 and int(rest) > 0
+    except ValueError:
+        return False
+
+
+def normalize_hue_label(name: str) -> str:
+    return " ".join(str(name or "").strip().lower().split())
+
+
+def hue_named_endpoints(node_id: int) -> dict[str, str]:
+    """normalized light name -> device id for endpoints on a Hue Bridge node."""
+    out: dict[str, str] = {}
+    if node_id <= 0:
+        return out
+    for row in current_live_devices():
+        if not isinstance(row, dict):
+            continue
+        try:
+            row_node = int(row.get("node_id") or 0)
+        except (TypeError, ValueError):
+            row_node = 0
+        if row_node != node_id:
+            continue
+        kind = str(row.get("kind") or "")
+        if kind in ("vacuum", "heater", "sensor", "camera", "door", "hub"):
+            continue
+        if kind == "switch" and not row.get("has_on_off"):
+            continue
+        name = normalize_hue_label(str(row.get("name") or ""))
+        if not name or name.startswith("bsb00"):
+            continue
+        device_id = str(row.get("id") or "")
+        if not looks_like_matter_device_id(device_id):
+            continue
+        # Prefer the first / available row for a name.
+        if name not in out or row.get("available") is not False:
+            out[name] = device_id
+    return out
+
+
+def home_device_labels() -> dict[str, str]:
+    """device id -> display name from home.json names + live rows."""
+    labels: dict[str, str] = {}
+    path = ROOT / "data" / "home.json"
+    try:
+        store = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        store = {}
+    names = store.get("names") if isinstance(store, dict) else None
+    if isinstance(names, dict):
+        for key, value in names.items():
+            kid = str(key or "")
+            label = normalize_hue_label(str(value or ""))
+            if looks_like_matter_device_id(kid) and label:
+                labels[kid] = label
+    for row in current_live_devices():
+        if not isinstance(row, dict):
+            continue
+        device_id = str(row.get("id") or "")
+        label = normalize_hue_label(str(row.get("name") or ""))
+        if looks_like_matter_device_id(device_id) and label and device_id not in labels:
+            labels[device_id] = label
+    return labels
+
+
+def rematch_home_to_live_hue_node(node_id: int) -> dict[str, Any]:
+    """Rewrite Home ids on node_id onto live Matter endpoints matched by light name.
+
+    Blind node remaps (12:ep -> 13:ep) fail when a second Hue Bridge pairing uses
+    different endpoint numbers. Apple Home/Hue app still work; panel taps time out.
+    """
+    live_by_name = hue_named_endpoints(node_id)
+    if not live_by_name:
+        return {"ok": False, "changed": 0, "matched": [], "error": "No named Hue endpoints on the live Bridge yet."}
+    labels = home_device_labels()
+    matched: list[dict[str, str]] = []
+    changed = 0
+    # Collect candidate home ids on this node (or previously remapped wrong eps).
+    candidates: list[str] = []
+    for device_id in list(labels.keys()):
+        try:
+            nid = int(device_id.split(":", 1)[0])
+        except ValueError:
+            continue
+        if nid == node_id:
+            candidates.append(device_id)
+    for device_id in candidates:
+        label = labels.get(device_id) or ""
+        new_id = live_by_name.get(label)
+        if not new_id or new_id == device_id:
+            continue
+        n = persist_remapped_endpoint(device_id, new_id)
+        if n:
+            changed += n
+            matched.append({"from": device_id, "to": new_id, "name": label})
+            # Keep live list in sync.
+            with _live_lock:
+                for row in _live_devices:
+                    if not isinstance(row, dict):
+                        continue
+                    if str(row.get("id") or "") == device_id:
+                        row["id"] = new_id
+                        try:
+                            row["endpoint"] = int(new_id.split(":", 1)[1])
+                        except (IndexError, ValueError):
+                            pass
+                        row["node_id"] = node_id
+                        row["available"] = True
+    return {
+        "ok": True,
+        "changed": changed,
+        "matched": matched,
+        "live_names": len(live_by_name),
+        "node_id": node_id,
+    }
+
+
 def remap_home_node_id(store: dict[str, Any], old_node: int, new_node: int) -> int:
     """Rewrite home.json-style ids from old_node:x to new_node:x. Returns how many strings changed."""
     if old_node == new_node or old_node <= 0 or new_node <= 0:
@@ -780,7 +907,7 @@ def rewrite_exact_device_id(value: Any, old_id: str, new_id: str) -> Any:
 
 def remap_home_endpoint_id(store: dict[str, Any], old_id: str, new_id: str) -> int:
     """Rewrite one Matter device id to another (same node, new endpoint)."""
-    if old_id == new_id or not looks_like_matter_id(old_id) or not looks_like_matter_id(new_id):
+    if old_id == new_id or not looks_like_matter_device_id(old_id) or not looks_like_matter_device_id(new_id):
         return 0
     changed = 0
 
@@ -1479,16 +1606,6 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
             "version": AGENT_VERSION,
         }
     new_node = int(live[0]["node_id"])
-    if not dead:
-        return {
-            "ok": True,
-            "adopted": [],
-            "live_node": new_node,
-            "changed": 0,
-            "message": f"Hue Bridge node {new_node} is already the only live Bridge.",
-            "bridges": bridges,
-            "version": AGENT_VERSION,
-        }
     adopted: list[dict[str, Any]] = []
     changed = 0
     for row in dead:
@@ -1500,6 +1617,32 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
         changed += n
         adopted.append({"from": old_node, "to": new_node, "changed": n})
         print(f"matter: adopted Hue Bridge node {old_node} -> {new_node} ({n} ids)", flush=True)
+    # Blind node:ep remaps break when a second Bridge pairing uses different
+    # endpoint numbers. Rematch Home rooms onto live endpoints by light name.
+    name_match = rematch_home_to_live_hue_node(new_node)
+    name_changed = int(name_match.get("changed") or 0)
+    matched = list(name_match.get("matched") or [])
+    changed += name_changed
+    if name_changed:
+        print(
+            f"matter: rematched {name_changed} Hue ids by name onto node {new_node} "
+            f"({len(matched)} lights)",
+            flush=True,
+        )
+    if not dead and not name_changed:
+        return {
+            "ok": True,
+            "adopted": [],
+            "matched": matched,
+            "live_node": new_node,
+            "changed": 0,
+            "message": (
+                f"Hue Bridge node {new_node} is already the only live Bridge. "
+                "No room ids needed rematching by name — try Look for devices, then a light."
+            ),
+            "bridges": bridges,
+            "version": AGENT_VERSION,
+        }
 
     def _bg_hue_ready(live_id: int = new_node) -> None:
         """Re-subscribe the live Hue Bridge without a full-fabric flatten.
@@ -1553,13 +1696,18 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
         print(f"matter: Hue adopt subscribe watch armed for node {live_id}", flush=True)
 
     threading.Thread(target=_bg_hue_ready, name="hue-adopt-subscribe", daemon=True).start()
-    msg = (
-        f"Moved Home from Hue Bridge node(s) "
-        f"{', '.join(str(item['from']) for item in adopted)} onto live node {new_node}. "
-        "Matter is re-subscribing Hue — leave Home open, or tap Look for devices once."
-        if adopted
-        else f"Nothing to remap onto live Hue Bridge node {new_node}."
-    )
+    parts: list[str] = []
+    if adopted:
+        parts.append(
+            f"Moved Home from Hue Bridge node(s) "
+            f"{', '.join(str(item['from']) for item in adopted)} onto live node {new_node}."
+        )
+    if matched:
+        parts.append(f"Rematched {len(matched)} lights by name onto the live Bridge endpoints.")
+    if not parts:
+        parts.append(f"Nothing to remap onto live Hue Bridge node {new_node}.")
+    parts.append("Try a light now. If it still times out, Restart panel once (do not pair again).")
+    msg = " ".join(parts)
     dead_ids = {int(row["node_id"]) for row in dead}
     bridges_out = []
     for row in bridges:
@@ -1575,6 +1723,7 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
     return {
         "ok": True,
         "adopted": adopted,
+        "matched": matched,
         "live_node": new_node,
         "changed": changed,
         "message": msg,
@@ -7572,7 +7721,7 @@ def scan_existing_nodes(*, force: bool = False) -> dict[str, Any]:
             matter_rpc(
                 "interview_node",
                 {"node_id": node_id},
-                timeout=60.0 if force else 45.0,
+                timeout=30.0 if force else 45.0,
                 channel=CMD_CHANNEL,
             )
             interviewed.append(node_id)
@@ -7593,9 +7742,22 @@ def scan_job_snapshot(job: dict[str, Any] | None = None) -> dict[str, Any]:
     """Public status payload for scan_start / scan_status (Look for devices)."""
     with _scan_job_lock:
         row = dict(job if job is not None else (_scan_job or {}))
+        status = str(row.get("status") or "idle") if row else "idle"
+        started = float(row.get("started_at") or 0) if row else 0.0
+        # Large Hue fabrics can leave Look for devices spinning forever after a
+        # Matter restart — expire so the UI can recover without Restart panel.
+        if row and status in ("pending", "running") and started > 0 and (time.time() - started) > 180.0:
+            row["status"] = "error"
+            row["finished_at"] = time.time()
+            row["error"] = (
+                "Look for devices timed out. Restart panel, then tap Use live Hue Bridge "
+                "to rematch lights by name. Do not pair the Bridge again."
+            )
+            if _scan_job and str(_scan_job.get("id") or "") == str(row.get("id") or ""):
+                _scan_job.update(row)
+            status = "error"
     if not row:
         return {"ok": True, "status": "idle", "job_id": ""}
-    status = str(row.get("status") or "idle")
     out: dict[str, Any] = {
         "ok": True,
         "job_id": str(row.get("id") or ""),
@@ -7630,7 +7792,11 @@ def _scan_worker(job_id: str) -> None:
         # When Hue is stuck Unavailable, restart Matter first so CHIP re-subscribes.
         # Soft interview alone never sets available=True on a large Bridge.
         stuck = unavailable_light_node_ids()
-        if any(node_id_looks_hue(nid) for nid in stuck):
+        bridges_now = list_hue_bridge_nodes(timeout=6.0, channel=POLL_CHANNEL, allow_disk=True)
+        live_hue = [row for row in bridges_now if row.get("available")]
+        # If the live Hue Bridge node is already available, do not Docker-restart
+        # Matter (that hangs Look for devices on large fabrics / new HomePods).
+        if any(node_id_looks_hue(nid) for nid in stuck) and not live_hue:
             _set_scan_job(
                 status="running",
                 message="Restarting Matter to reconnect Hue (leave Home open)…",

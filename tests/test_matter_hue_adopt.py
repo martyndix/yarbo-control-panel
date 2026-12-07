@@ -31,7 +31,7 @@ def _node(node_id: int, *, available: bool, vendor: str, product: str, is_bridge
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 151, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 152, agent.AGENT_VERSION
 
     fabric = [
         _node(11, available=True, vendor="SwitchBot", product="Floor Cleaning Robot S10"),
@@ -95,7 +95,7 @@ def main() -> None:
     assert elapsed < 2.0, elapsed  # must not block on background Hue subscribe
     assert any(r.get("id") == "13:10" and r.get("available") is True for r in agent._live_devices), agent._live_devices
     assert "12" in str(row.get("message") or "") and "13" in str(row.get("message") or ""), row
-    assert "re-subscribing" in str(row.get("message") or "").lower(), row
+    assert "try a light" in str(row.get("message") or "").lower(), row
     subscribe_started.wait(1.0)
     assert subscribe_started.is_set()
     assert 13 in interviewed or subscribe_started.is_set()

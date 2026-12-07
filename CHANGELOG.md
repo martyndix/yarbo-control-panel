@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.164] - 2026-12-07
+
+### Fixed
+
+- After adopting the live Hue Bridge, lights still toasted **Matter server timed out** while Apple Home / the Hue app worked: a second Bridge pairing can use different endpoint numbers, so blind `12:ep→13:ep` remaps aimed at the wrong CHIP endpoints. **Use live Hue Bridge** now rematches rooms by light name onto the live Bridge. Look for devices no longer Docker-restarts Matter when the live Bridge is already available (that hung on large fabrics / a new HomePod), and a stuck Looking… job expires after ~3 minutes. Matter agent **v152**.
+
 ## [5.0.163] - 2026-12-07
 
 ### Fixed
