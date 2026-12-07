@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 160
+AGENT_VERSION = 161
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -1382,6 +1382,83 @@ def remap_home_node_id(store: dict[str, Any], old_node: int, new_node: int) -> i
     return changed
 
 
+def rematch_one_hue_device(device_id: str, *, allow_rpc: bool = False) -> str | None:
+    """Remap a single Home Hue id onto the live Bridge by unique name.
+
+    Only rewrites that one existing Home id. Never invents vacuums/heaters and
+    never maps plugs onto light endpoints. Used after a Matter timeout when
+    blind 12:ep→13:ep still aims at the wrong CHIP endpoint.
+    """
+    try:
+        node_id, _endpoint = parse_id(device_id)
+    except ValueError:
+        return None
+    live = hue_bridge_replacement_fast(node_id) or node_id
+    if not (is_hue_bridge_node(node_id) or is_hue_bridge_node(live)):
+        return None
+    target = live
+    labels = home_device_labels()
+    kinds = home_device_kinds()
+    label = normalize_hue_label(str(labels.get(device_id) or ""))
+    if not label:
+        held = live_row(device_id) or {}
+        label = normalize_hue_label(str(held.get("name") or ""))
+    if not label or _hue_label_is_generic(label):
+        return None
+    home_kind = _hue_rematch_kind_bucket(kinds.get(device_id) or "light")
+    if home_kind not in ("light", "plug", "switch"):
+        return None
+    node = _matter_node_by_id(target, allow_rpc=allow_rpc)
+    if not isinstance(node, dict):
+        return None
+    flat = flatten_nodes([node])
+    if home_kind == "plug":
+        name_map = hue_unique_name_map(flat, target, kinds={"plug"})
+    elif home_kind == "switch":
+        name_map = hue_unique_name_map(flat, target, kinds={"switch"})
+        name_map = {**hue_unique_name_map(flat, target, kinds={"light"}), **name_map}
+    else:
+        name_map = hue_unique_name_map(flat, target, kinds={"light"})
+    new_id = match_hue_live_id(label, name_map)
+    if not new_id or new_id == device_id:
+        return None
+    persist_remapped_endpoint(device_id, new_id)
+    remap_live_device_id(device_id, new_id)
+    target_row = next(
+        (row for row in flat if isinstance(row, dict) and str(row.get("id") or "") == new_id),
+        {},
+    )
+    patch = {
+        "has_on_off": True,
+        "available": True,
+        "kind": str(target_row.get("kind") or home_kind),
+    }
+    if patch["kind"] in ("plug", "relay", "switch"):
+        patch.update(
+            {
+                "dimmable": False,
+                "colorable": False,
+                "color_hs": False,
+                "color_xy": False,
+                "color_ct": False,
+                "brightness": None,
+                "color_hex": "",
+            }
+        )
+    patch_live_device(new_id, patch, sticky=True)
+    print(
+        f"matter: Hue one-device rematch {device_id} -> {new_id} ({label})",
+        flush=True,
+    )
+    return new_id
+
+
+def matter_command_timed_out(result: dict[str, Any]) -> bool:
+    err = str(result.get("error") or "").lower()
+    return "timed out" in err or "timeout" in err
+
+
+
 def persist_remapped_home(old_node: int, new_node: int) -> int:
     path = ROOT / "data" / "home.json"
     try:
@@ -2163,9 +2240,9 @@ def remap_live_device_node_ids(old_node: int, new_node: int, *, mark_available: 
 def adopt_live_hue_bridge() -> dict[str, Any]:
     """Remap Home from an unavailable Hue Bridge node onto the live one.
 
-    SAFE PATH ONLY: rewrite node ids (12→13) in home.json + live list.
-    Do not flatten the Bridge, rematch by name, or probe lights — those steps
-    rewrote plugs/vacuums and left Home further from reality after a power cut.
+    Rewrite node ids (12→13), then rematch existing Hue Home ids by unique name.
+    Kind-aware (plugs stay plugs). No light probe and no full-fabric flatten into
+    last_devices — that path created vacuum duplicates after a power cut.
     """
     bridges = list_hue_bridge_nodes(timeout=8.0, channel=POLL_CHANNEL, allow_disk=True)
     live = [row for row in bridges if row.get("available")]
@@ -2208,6 +2285,17 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
         adopted.append({"from": old_node, "to": new_node, "changed": n})
         print(f"matter: adopted Hue Bridge node {old_node} -> {new_node} ({n} ids)", flush=True)
 
+    dead_ids = [int(row["node_id"]) for row in dead]
+    name_match: dict[str, Any] = {"matched": [], "changed": 0, "live_names": 0}
+    try:
+        # Rematch only existing Hue Home ids by unique name (kind-aware). No probe,
+        # no full-fabric flatten into last_devices — that path made vacuum dups.
+        name_match = rematch_home_to_live_hue_node(new_node, also_from_nodes=dead_ids)
+        changed += int(name_match.get("changed") or 0)
+    except Exception as exc:  # noqa: BLE001
+        print(f"matter: Hue adopt rematch failed: {exc}", flush=True)
+        name_match = {"matched": [], "changed": 0, "error": str(exc), "live_names": 0}
+
     def _bg_hue_ready(live_id: int = new_node) -> None:
         try:
             kick_listening()
@@ -2217,12 +2305,14 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
         print(f"matter: Hue adopt subscribe watch armed for node {live_id}", flush=True)
 
     threading.Thread(target=_bg_hue_ready, name="hue-adopt-subscribe", daemon=True).start()
+    matched = name_match.get("matched") if isinstance(name_match.get("matched"), list) else []
     if adopted:
         msg = (
             f"Moved Home from Hue Bridge node(s) "
             f"{', '.join(str(item['from']) for item in adopted)} onto live node {new_node}. "
-            "Name rematch is off (it was rewriting plugs and vacuums). "
-            "If Home looks wrong, restore a Home backup, Restart panel, then Look for devices once."
+            f"Rematched {len(matched)} Hue device(s) by name "
+            f"(live_names={name_match.get('live_names') or 0}). "
+            "Plugs stay plugs; vacuums/heaters were not touched."
         )
     else:
         msg = f"Nothing to remap onto live Hue Bridge node {new_node}."
@@ -2241,7 +2331,8 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
     return {
         "ok": True,
         "adopted": adopted,
-        "matched": [],
+        "matched": matched if adopted else [],
+        "live_names": int(name_match.get("live_names") or 0) if adopted else 0,
         "live_node": new_node,
         "changed": changed,
         "message": msg,
@@ -13782,10 +13873,30 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
             else:
                 # Never read_hue_child_controls here — that used a 15s CHIP read and
                 # every unready Hue tap toasted PHP "Matter command timed out".
-                # Do not rematch Home ids from the command path either — that rewrote
-                # plugs/vacuums while chasing Hue timeouts.
                 cmd_name = name if action != "toggle" else ("On" if on else "Off")
+                if not _listening:
+                    kick_listening()
                 rpc = device_command(node_id, endpoint, ON_OFF, cmd_name, {})
+                if (
+                    not rpc.get("ok")
+                    and matter_command_timed_out(rpc)
+                    and (is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id))
+                ):
+                    # Blind node remap kept the old endpoint numbers; Spot lights then
+                    # toast Matter server timed out. Rematch ONLY this Home id by name.
+                    try:
+                        remapped = rematch_one_hue_device(device_id, allow_rpc=False)
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"matter: one-device Hue rematch failed: {exc}", flush=True)
+                        remapped = None
+                    if remapped:
+                        device_id = remapped
+                        try:
+                            node_id, endpoint = parse_id(device_id)
+                        except ValueError:
+                            pass
+                        else:
+                            rpc = device_command(node_id, endpoint, ON_OFF, cmd_name, {})
                 if not rpc.get("ok") and is_unsupported_cluster(rpc):
                     rpc, device_id = retry_lighting_command(
                         node_id,

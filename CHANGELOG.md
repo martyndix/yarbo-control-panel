@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.173] - 2026-12-07
+
+### Fixed
+- Home: Spot lights that toasted **Matter server timed out** after a Bridge re-pair now rematch **that one** Home id onto the live Hue endpoint by name (kind-aware: plugs stay plugs), then retry once. **Use live Hue Bridge** also rematches existing Hue ids by name again (no full-fabric flatten / no probe). Matter agent **v161**.
+
 ## [5.0.172] - 2026-12-07
 
 ### Fixed

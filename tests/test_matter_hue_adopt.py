@@ -33,7 +33,7 @@ def _node(node_id: int, *, available: bool, vendor: str, product: str, is_bridge
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 160, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 161, agent.AGENT_VERSION
     with tempfile.TemporaryDirectory() as tmp:
         _run_adopt(Path(tmp))
 
@@ -65,10 +65,8 @@ def _run_adopt(root: Path) -> None:
             if kwargs.get("channel") == agent.POLL_CHANNEL:
                 return {"ok": True, "result": fabric}
             return {"ok": False, "error": "busy"}
-        if command == "get_node":
-            raise AssertionError("safe adopt must not call get_node")
         if command == "device_command":
-            raise AssertionError("safe adopt must not probe lights")
+            raise AssertionError("adopt must not probe lights")
         return {"ok": False, "error": f"unexpected {command}"}
 
     agent.matter_rpc = fake_rpc  # type: ignore[method-assign]
@@ -94,10 +92,11 @@ def _run_adopt(root: Path) -> None:
         lambda old_id, new_id: endpoint_remaps.append((old_id, new_id)) or 2
     )
     agent.rematch_home_to_live_hue_node = (  # type: ignore[method-assign]
-        lambda *a, **k: rematch_calls.append(1) or {"matched": []}
-    )
-    agent.flatten_nodes = (  # type: ignore[method-assign]
-        lambda *a, **k: (_ for _ in ()).throw(AssertionError("safe adopt must not flatten"))
+        lambda *a, **k: rematch_calls.append(1) or {
+            "matched": [{"from": "13:10", "to": "13:96", "name": "Spot 1"}],
+            "changed": 1,
+            "live_names": 4,
+        }
     )
     live_rows = [
         {"id": "12:10", "node_id": 12, "available": False, "name": "Spot 1"},
@@ -119,15 +118,13 @@ def _run_adopt(root: Path) -> None:
     assert row.get("ok") is True, row
     assert row.get("live_node") == 13, row
     assert remaps == [(12, 13)], remaps
-    assert rematch_calls == [], rematch_calls
-    assert endpoint_remaps == [], endpoint_remaps
+    assert rematch_calls == [1], rematch_calls
     assert elapsed < 2.0, elapsed
     assert any(r.get("id") == "13:10" for r in agent._live_devices), agent._live_devices
     assert "12" in str(row.get("message") or "") and "13" in str(row.get("message") or ""), row
-    assert "Name rematch is off" in str(row.get("message") or ""), row
-    assert "Rematched" not in str(row.get("message") or ""), row
+    assert "Rematched 1" in str(row.get("message") or ""), row
     assert "Probe On" not in str(row.get("message") or ""), row
-    assert row.get("matched") == [], row
+    assert len(row.get("matched") or []) == 1, row
     subscribe_started.wait(1.0)
     assert subscribe_started.is_set()
 
@@ -163,7 +160,7 @@ def _run_adopt(root: Path) -> None:
     assert diag.get("can_adopt") is True, diag
     assert "Use live Hue Bridge" in str(diag.get("hint") or ""), diag
 
-    print("ok: adopt_hue_bridge safe node remap only")
+    print("ok: adopt_hue_bridge node remap + kind-aware rematch")
 
 
 if __name__ == "__main__":

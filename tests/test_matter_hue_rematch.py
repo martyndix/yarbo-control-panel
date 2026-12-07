@@ -48,7 +48,7 @@ def _attrs_for_lights(lights: dict[int, str], *, bridged: bool = False) -> dict[
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 160, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 161, agent.AGENT_VERSION
     assert agent.looks_like_matter_device_id("13:10") is True
     assert agent.looks_like_matter_id("13:10") is False
     assert agent.match_hue_live_id("Spot 2 Vestaboard", {"spot 2": "13:111"}) == "13:111"
@@ -203,8 +203,8 @@ def main() -> None:
         print("ok: plug rematch stays on plug endpoint")
 
     src = Path(ROOT / "scripts" / "matter_agent.py").read_text(encoding="utf-8")
-    assert "Name rematch is off" in src
-    assert "SAFE PATH ONLY" in src
+    assert "def rematch_one_hue_device" in src
+    assert "No light probe" in src
     assert "bridged_parent_names" in src
     assert "Never search light map for plugs" in src
 
