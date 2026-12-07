@@ -1560,8 +1560,13 @@ final class YarboHome
         // Long enough for a heater write, short enough that a stuck Matter
         // server cannot occupy a panel worker until the browser aborts.
         $timeout = $kind === self::KIND_HEATER ? 20.0 : 12.0;
-        // Vacuum Start needs the current agent binary after Settings update.
-        if ($kind === self::KIND_VACUUM) {
+        // Hue Spot taps also need the current agent after Settings update —
+        // a stale agent on 8766 still toasted PHP Matter command timed out.
+        if ($kind === self::KIND_VACUUM
+            || $kind === self::KIND_LIGHT
+            || $kind === self::KIND_PLUG
+            || $kind === ''
+        ) {
             $probe = $agent->ping();
             $version = (int) ($probe['version'] ?? 0);
             if ($version > 0 && $version < YarboMatterAgentClient::MIN_VERSION) {

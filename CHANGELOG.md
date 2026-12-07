@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.185] - 2026-12-07
+
+### Fixed
+- Home: Hue Spot taps could still toast PHP **Matter command timed out** after **5.0.184** when the CMD websocket send/connect lock or Docker start blocked past the CHIP wait. Hue On/Off now has a hard **9s** wall clock, timed send + connect locks, no Docker start on that path, 4s CHIP try, and errors include `[matter v173]`. Light/plug commands force-recycle a stale agent like vacuum. Matter agent **v173**.
+
 ## [5.0.184] - 2026-12-07
 
 ### Fixed

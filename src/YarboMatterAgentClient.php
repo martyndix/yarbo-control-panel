@@ -6,7 +6,7 @@ namespace Yarbo;
 
 final class YarboMatterAgentClient
 {
-    public const MIN_VERSION = 172;
+    public const MIN_VERSION = 173;
     private const SPAWN_COOLDOWN_S = 3.0;
 
     private static bool $spawnAttempted = false;
@@ -67,7 +67,14 @@ final class YarboMatterAgentClient
         $raw = @file_get_contents($url, false, $ctx);
         if (!is_string($raw) || $raw === '') {
             if ($this->portOpen()) {
-                return ['ok' => false, 'error' => 'Matter command timed out'];
+                $hint = '';
+                $probe = $this->post(['op' => 'ping'], 0.6);
+                $version = (int) ($probe['version'] ?? 0);
+                if ($version > 0) {
+                    $hint = " [matter v{$version}]";
+                }
+
+                return ['ok' => false, 'error' => 'Matter command timed out' . $hint];
             }
 
             return ['ok' => false, 'error' => 'Matter agent is not running'];

@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 172
+AGENT_VERSION = 173
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -367,9 +367,9 @@ class MatterWs:
         header.extend(key)
         masked = bytes(b ^ key[i % 4] for i, b in enumerate(payload))
         with self._out:
-            # A wedged Matter server must not pin this thread forever. PHP
-            # would keep a panel worker until the browser gives up.
-            self.sock.settimeout(8.0)
+            # Wedged Matter must not pin this thread. Keep under PHP's ~12s
+            # (Hue taps also budget the wait after send).
+            self.sock.settimeout(4.0)
             self.sock.sendall(header + masked)
 
     def recv_json(self, timeout: float) -> dict[str, Any] | None:
@@ -9275,15 +9275,23 @@ def prefer_shared_matter_server() -> None:
     wait_matter_port(35.0)
 
 
-def ensure_matter_server() -> str | None:
+def ensure_matter_server(*, deadline: float | None = None) -> str | None:
     global _started_docker
     if matter_port_up():
         return None
+    # Hue taps pass a short deadline — never start Docker on that path.
+    if deadline is not None:
+        return (
+            "Matter server is not ready. Open Settings → Home and tap Set up Matter server."
+        )
     prefer_shared_matter_server()
     if matter_port_up():
         return None
 
-    with _start_lock:
+    got_start = _start_lock.acquire(timeout=2.0)
+    if not got_start:
+        return "Matter server is busy starting — try again"
+    try:
         sock = socket.socket()
         sock.settimeout(0.4)
         try:
@@ -9310,8 +9318,8 @@ def ensure_matter_server() -> str | None:
         else:
             run_docker(matter_container_args())
         _started_docker = True
-        deadline = time.time() + 25
-        while time.time() < deadline:
+        wait_until = time.time() + 25
+        while time.time() < wait_until:
             probe = socket.socket()
             probe.settimeout(0.4)
             try:
@@ -9325,6 +9333,8 @@ def ensure_matter_server() -> str | None:
             "Started the Matter Docker container, but it is not listening yet. "
             "Wait a minute, or tap Set up Matter server in Settings → Home."
         )
+    finally:
+        _start_lock.release()
 
 
 def _channel_name(channel: str | None) -> str:
@@ -9333,22 +9343,35 @@ def _channel_name(channel: str | None) -> str:
     return CMD_CHANNEL
 
 
-def connected_ws(channel: str = CMD_CHANNEL) -> MatterWs:
+def connected_ws(channel: str = CMD_CHANNEL, *, deadline: float | None = None) -> MatterWs:
     channel = _channel_name(channel)
     existing = _ws_slots.get(channel)
     if existing is not None:
         return existing
-    with _ws_connect_locks[channel]:
+    lock = _ws_connect_locks[channel]
+    # Hue taps must not block forever while another thread reconnects CMD.
+    wait_for = 2.0
+    if deadline is not None:
+        wait_for = min(wait_for, max(0.05, float(deadline) - time.time()))
+    if not lock.acquire(timeout=wait_for):
+        raise RuntimeError("Matter server is busy — try again")
+    try:
         existing = _ws_slots.get(channel)
         if existing is not None:
             return existing
-        err = ensure_matter_server()
+        if deadline is not None and time.time() >= deadline:
+            raise RuntimeError("Matter server timed out")
+        err = ensure_matter_server(deadline=deadline)
         if err:
             raise RuntimeError(err)
+        if deadline is not None and time.time() >= deadline:
+            raise RuntimeError("Matter server timed out")
         client = ws_connect()
         _ws_slots[channel] = client
         start_recv_loop(channel)
         return client
+    finally:
+        lock.release()
 
 
 def fail_pending(error: str, channel: str | None = None) -> None:
@@ -9483,6 +9506,7 @@ def matter_rpc(
     channel: str = CMD_CHANNEL,
     listen: bool = True,
     retries: int = 2,
+    deadline: float | None = None,
 ) -> dict[str, Any]:
     if command == "start_listening":
         channel = LISTEN_CHANNEL
@@ -9497,6 +9521,13 @@ def matter_rpc(
     last_err: Exception | str | None = None
     attempt_count = max(1, int(retries))
     for attempt in range(attempt_count):
+        if deadline is not None:
+            remain = float(deadline) - time.time()
+            if remain <= 0.05:
+                return {"ok": False, "error": "Matter server timed out"}
+            attempt_timeout = min(float(timeout), remain)
+        else:
+            attempt_timeout = float(timeout)
         message_id = uuid.uuid4().hex[:12]
         payload["message_id"] = message_id
         waiter: dict[str, Any] = {
@@ -9505,15 +9536,31 @@ def matter_rpc(
             "error": None,
             "channel": channel,
         }
+        lock = _ws_send_locks[channel]
+        got_lock = False
         try:
             if listen:
                 kick_listening()
-            client = connected_ws(channel)
+            client = connected_ws(channel, deadline=deadline)
             with _pending_lock:
                 _pending[message_id] = waiter
-            with _ws_send_locks[channel]:
+            # Wedged CMD peers used to hold this lock through an 8s sendall, and
+            # the next Spot tap blocked with no timeout → PHP Matter command timed out.
+            lock_wait = min(1.0, max(0.05, attempt_timeout))
+            got_lock = lock.acquire(timeout=lock_wait)
+            if not got_lock:
+                with _pending_lock:
+                    _pending.pop(message_id, None)
+                return {"ok": False, "error": "Matter server is busy — try again"}
+            try:
                 client.send_json(payload)
-            if not waiter["event"].wait(timeout):
+            finally:
+                lock.release()
+                got_lock = False
+            wait_for = attempt_timeout
+            if deadline is not None:
+                wait_for = min(wait_for, max(0.05, float(deadline) - time.time()))
+            if not waiter["event"].wait(wait_for):
                 last_err = "Matter server timed out"
                 with _pending_lock:
                     _pending.pop(message_id, None)
@@ -9548,6 +9595,12 @@ def matter_rpc(
                 busy = any(w.get("channel") == channel for w in _pending.values())
             if not busy:
                 reset_ws(channel)
+        finally:
+            if got_lock:
+                try:
+                    lock.release()
+                except RuntimeError:
+                    pass
     return {"ok": False, "error": str(last_err) if last_err else "Matter server unavailable"}
 
 
@@ -10650,13 +10703,29 @@ def device_command(
         node_id = redirect
 
     hue = bool(is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id))
-    # Hue must return under PHP's ~12s. 8s + slot + rematch raced the cut-off and
-    # toasted Matter command timed out (agent never answered). Keep Hue CHIP short.
-    chip_timeout = float(timeout) if timeout is not None else (5.0 if hue else 8.0)
+    # Hue must answer under PHP's ~12s even when CMD is wedged (send lock /
+    # reconnect). Hard wall clock + short CHIP try; tag agent version so the
+    # toast proves recycle.
+    hue_deadline = (time.time() + 9.0) if hue else None
+    chip_timeout = float(timeout) if timeout is not None else (4.0 if hue else 8.0)
+
+    def tag(err: str, use: int | None = None) -> str:
+        base = str(err or "Matter server timed out")
+        if use is not None and ":" not in base.split(" ", 1)[0]:
+            if matter_command_timed_out({"error": base}) or "busy" in base.lower():
+                base = f"{base} ({use}:{endpoint} {name})"
+        if f"[matter v{AGENT_VERSION}]" not in base:
+            base = f"{base} [matter v{AGENT_VERSION}]"
+        return base
 
     def send(nid: int | None = None) -> dict[str, Any]:
         use = node_id if nid is None else nid
+        if hue_deadline is not None and time.time() >= hue_deadline:
+            return {"ok": False, "error": tag("Matter server timed out", use)}
         started = time.time()
+        remain = chip_timeout
+        if hue_deadline is not None:
+            remain = min(remain, max(0.2, hue_deadline - started))
         rpc = matter_rpc(
             "device_command",
             {
@@ -10666,9 +10735,10 @@ def device_command(
                 "command_name": name,
                 "payload": payload,
             },
-            timeout=chip_timeout,
+            timeout=remain,
             retries=1,
             listen=not hue,
+            deadline=hue_deadline,
         )
         elapsed = time.time() - started
         if not rpc.get("ok"):
@@ -10677,12 +10747,7 @@ def device_command(
                 f"matter: device_command {use}:{endpoint} {name} failed in {elapsed:.1f}s: {err}",
                 flush=True,
             )
-            if matter_command_timed_out(rpc):
-                return {
-                    "ok": False,
-                    "error": f"Matter server timed out ({use}:{endpoint} {name})",
-                }
-            return rpc
+            return {"ok": False, "error": tag(err, use)}
         print(
             f"matter: device_command {use}:{endpoint} {name} ok in {elapsed:.1f}s",
             flush=True,
@@ -10696,9 +10761,12 @@ def device_command(
         finally:
             end_command()
 
+    slot_wait = 0.8 if hue else 1.5
+    if hue_deadline is not None:
+        slot_wait = min(slot_wait, max(0.05, hue_deadline - time.time()))
     # Do not burn the PHP budget waiting for a slot.
-    if not _command_slots.acquire(timeout=1.5):
-        return {"ok": False, "error": "Matter server is busy — try again"}
+    if not _command_slots.acquire(timeout=slot_wait):
+        return {"ok": False, "error": tag("Matter server is busy — try again", node_id)}
     try:
         result = attempt(node_id)
         if result.get("ok"):
@@ -10723,7 +10791,7 @@ def device_command(
     start_background_recover()
     return {
         "ok": False,
-        "error": friendly_unavailable_error(node_id, result.get("error")),
+        "error": tag(friendly_unavailable_error(node_id, result.get("error"))),
     }
 
 
