@@ -8010,7 +8010,11 @@ function renderHomeDashboard(data, opts = {}) {
                 const restartErr = String(hue.last_restart_error || '').trim();
                 if (restartErr) {
                     line += ` · ${restartErr.slice(0, 80)}`;
-                } else if (Number(hue.reload_cooldown_s || 0) > 0) {
+                }
+                const watchS = Number(hue.subscribe_watch_s || 0);
+                if (watchS > 0) {
+                    line += ` · waiting for Hue subscribe (~${Math.max(1, Math.ceil(watchS / 60))}m)`;
+                } else if (Number(hue.reload_cooldown_s || 0) > 0 && !restartErr) {
                     const mins = Math.max(1, Math.ceil(Number(hue.reload_cooldown_s) / 60));
                     line += ` · Matter reconnect cooldown ${mins}m`;
                 }

@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.152] - 2026-12-07
+
+### Fixed
+
+- Hue still **Unavailable (155)** after Look for devices on v140: Matter came back before CHIP finished re-subscribing the Bridge, and nothing kept refreshing availability. Look for devices now **stop/starts** Matter (force reconnect), arms an **8‑minute** passive get_nodes watch, and status shows “waiting for Hue subscribe”. If it still stays down after that, power-cycle the Hue Bridge (unplug ~10s) — do not re-pair. Matter agent **v141**.
+
 ## [5.0.151] - 2026-12-07
 
 ### Fixed

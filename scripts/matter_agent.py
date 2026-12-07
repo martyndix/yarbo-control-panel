@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 140
+AGENT_VERSION = 141
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -232,15 +232,20 @@ UNAVAILABLE_REFRESH_S = 15 * 60
 # Manual Matter runtime restart only (Look for devices / recover_runtime).
 # Long cooldown so we never bounce CHIP while a Hue Bridge is still subscribing.
 UNAVAILABLE_RELOAD_COOLDOWN_S = 45 * 60
-# Keep this short. A 180s wait here blocked the Look for devices worker longer
-# than the UI poll window, so Safari showed "Load failed" while CHIP was still
-# coming back. Subscriptions finish in the background after we return.
-UNAVAILABLE_POST_RESTART_WAIT_S = 25.0
+# Keep this short so Look for devices returns; CHIP may need minutes more.
+UNAVAILABLE_POST_RESTART_WAIT_S = 20.0
+# Deliberate Look for devices can bypass the long cooldown after this floor.
+UNAVAILABLE_FORCE_COOLDOWN_S = 90.0
+# After a Matter restart, keep get_nodes'ing so Hue flips off Unavailable when
+# subscriptions land (node_updated alone is not always enough on large Bridges).
+UNAVAILABLE_SUBSCRIBE_WATCH_S = 8 * 60
+UNAVAILABLE_SUBSCRIBE_POLL_S = 12.0
 # Auto path never restarts Docker and never interviews unavailable nodes.
 UNAVAILABLE_AUTO_RESTART = False
 _unavailable_refresh_at = 0.0
 _unavailable_reload_at = 0.0
 _unavailable_hue_down_since = 0.0
+_unavailable_subscribe_watch_until = 0.0
 _unavailable_last_restart: dict[str, Any] = {
     "at": 0.0,
     "ok": None,
@@ -1518,6 +1523,34 @@ def _note_unavailable_restart(
     }
 
 
+def _arm_hue_subscribe_watch() -> None:
+    """Keep refreshing get_nodes after Matter restart until Hue is available."""
+    global _unavailable_subscribe_watch_until
+    _unavailable_subscribe_watch_until = time.time() + UNAVAILABLE_SUBSCRIBE_WATCH_S
+
+
+def maybe_watch_hue_subscriptions() -> None:
+    """Passive get_nodes while a post-restart Hue subscribe watch is armed."""
+    global _unavailable_subscribe_watch_until, _unavailable_refresh_at, _unavailable_hue_down_since
+    if _unavailable_subscribe_watch_until <= 0:
+        return
+    now = time.time()
+    if now > _unavailable_subscribe_watch_until:
+        _unavailable_subscribe_watch_until = 0.0
+        return
+    if poll_paused() or unavailable_recover_in_flight() or scan_job_is_running():
+        return
+    if now < _unavailable_refresh_at:
+        return
+    _unavailable_refresh_at = now + UNAVAILABLE_SUBSCRIBE_POLL_S
+    refresh_live_from_nodes()
+    still = [nid for nid in unavailable_light_node_ids() if node_id_looks_hue(nid)]
+    if not still:
+        _unavailable_subscribe_watch_until = 0.0
+        _unavailable_hue_down_since = 0.0
+        print("matter: Hue Bridge available again after subscribe watch", flush=True)
+
+
 def restart_matter_runtime_for_unavailable(
     *,
     reason: str = "",
@@ -1525,14 +1558,23 @@ def restart_matter_runtime_for_unavailable(
 ) -> bool:
     """Restart the live Matter container so CHIP re-subscribes unavailable nodes.
 
-    Manual / rare only. Auto-restarting a large Hue Bridge (~100+ endpoints)
-    made lights flap: every restart paints the Bridge unavailable until CHIP
-    finishes subscribing, which can take several minutes. Cooldown applies even
-    to force=True so Look for devices cannot bounce CHIP repeatedly.
+    Manual / Look for devices only. force=True (Look for devices) may bypass the
+    long cooldown after a short floor so a stuck Bridge can be retried.
     """
-    global _unavailable_reload_at
+    global _unavailable_reload_at, _unavailable_subscribe_watch_until
     now = time.time()
-    if now < _unavailable_reload_at:
+    # force still respects a short floor so rapid taps cannot thrash Docker.
+    if force:
+        last_at = float(_unavailable_last_restart.get("at") or 0)
+        if last_at > 0 and (now - last_at) < UNAVAILABLE_FORCE_COOLDOWN_S:
+            left = int(UNAVAILABLE_FORCE_COOLDOWN_S - (now - last_at))
+            print(
+                f"matter: skip runtime restart (force floor {left}s left)"
+                f"{(': ' + reason) if reason else ''}",
+                flush=True,
+            )
+            return False
+    elif now < _unavailable_reload_at:
         left = int(_unavailable_reload_at - now)
         print(
             f"matter: skip runtime restart (cooldown {left}s left){(': ' + reason) if reason else ''}",
@@ -1552,15 +1594,23 @@ def restart_matter_runtime_for_unavailable(
     detail = f" ({reason})" if reason else ""
     print(f"matter: restarting {name} to recover unavailable lights{detail}", flush=True)
     # Set cooldown before docker so overlapping recover jobs cannot stack restarts.
-    _unavailable_reload_at = now + UNAVAILABLE_RELOAD_COOLDOWN_S
+    _unavailable_reload_at = now + (UNAVAILABLE_FORCE_COOLDOWN_S if force else UNAVAILABLE_RELOAD_COOLDOWN_S)
     reset_ws()
-    result = run_docker(["restart", name], timeout=60.0)
-    if result.returncode != 0:
-        err = (result.stderr or result.stdout or "").strip()
-        print(f"matter: restart {name} failed: {err[:240]}", flush=True)
-        _note_unavailable_restart(ok=False, runtime=name, reason=reason, error=err)
+    # stop+start clears CHIP sessions more reliably than restart on some hosts.
+    stop = run_docker(["stop", name], timeout=40.0)
+    if stop.returncode != 0:
+        err = (stop.stderr or stop.stdout or "").strip()
+        print(f"matter: stop {name} failed: {err[:240]}", flush=True)
+        _note_unavailable_restart(ok=False, runtime=name, reason=reason, error=err or "docker stop failed")
         return False
-    if not wait_matter_port(45.0):
+    time.sleep(2.0)
+    start = run_docker(["start", name], timeout=40.0)
+    if start.returncode != 0:
+        err = (start.stderr or start.stdout or "").strip()
+        print(f"matter: start {name} failed: {err[:240]}", flush=True)
+        _note_unavailable_restart(ok=False, runtime=name, reason=reason, error=err or "docker start failed")
+        return False
+    if not wait_matter_port(60.0):
         print(f"matter: {name} did not open the Matter port after restart", flush=True)
         _note_unavailable_restart(
             ok=False,
@@ -1570,13 +1620,15 @@ def restart_matter_runtime_for_unavailable(
         )
         return False
     reset_ws()
-    # Kick listening quickly; do not sit here for minutes — that made Look for
-    # devices die with Safari "Load failed" while the UI waited on scan_status.
-    time.sleep(5.0)
+    time.sleep(6.0)
     try:
-        kick_listening()
+        ensure_listening()
     except Exception as exc:  # noqa: BLE001
         print(f"matter: listen after unavailable restart failed: {exc}", flush=True)
+        try:
+            kick_listening()
+        except Exception:  # noqa: BLE001
+            pass
     refresh_live_from_nodes()
     watch = unavailable_light_node_ids() or [
         row_node_id(row)
@@ -1585,22 +1637,23 @@ def restart_matter_runtime_for_unavailable(
     ]
     watch = [nid for nid in watch if nid > 0]
     if watch:
-        interview_node_ids(watch[:SCAN_NODE_CAP], timeout=20.0)
+        interview_node_ids(watch[:SCAN_NODE_CAP], timeout=25.0)
         wait_any_node_available(watch[:SCAN_NODE_CAP], UNAVAILABLE_POST_RESTART_WAIT_S)
         refresh_live_from_nodes()
     leftover = unavailable_light_node_ids()
     hue_left = [nid for nid in leftover if node_id_looks_hue(nid)]
-    # Docker + port up counts as success. Hue may still be Unavailable for a
-    # few minutes while CHIP re-subscribes the Bridge in the background.
     ok = True
     note = ""
     if hue_left:
-        note = f"Hue still subscribing: {hue_left}"
+        note = "Hue still subscribing — leave Home open"
         print(
             f"matter: Hue still unavailable after restart of {name} "
-            f"(subscriptions continue in background): {hue_left}",
+            f"(subscribe watch armed): {hue_left}",
             flush=True,
         )
+        _arm_hue_subscribe_watch()
+    else:
+        _unavailable_subscribe_watch_until = 0.0
     _note_unavailable_restart(
         ok=ok,
         runtime=name,
@@ -1667,6 +1720,9 @@ def hue_bridge_summary() -> dict[str, Any]:
         "fail_counts": fails,
         "down_for_s": down_for,
         "reload_cooldown_s": cooldown,
+        "subscribe_watch_s": max(0, int(_unavailable_subscribe_watch_until - time.time()))
+        if _unavailable_subscribe_watch_until > 0
+        else 0,
         "auto_restart": bool(UNAVAILABLE_AUTO_RESTART),
         "last_restart_at": last.get("at") or 0,
         "last_restart_ok": last.get("ok"),
@@ -7019,7 +7075,7 @@ def _scan_worker(job_id: str) -> None:
             )
             restarted = restart_matter_runtime_for_unavailable(
                 reason="look-for-devices",
-                force=False,
+                force=True,
             )
             last = dict(_unavailable_last_restart)
             if restarted:
@@ -7169,8 +7225,9 @@ def start_state_poll() -> None:
                     poll_climate_attributes()
                     _climate_poll_at = time.time() + CLIMATE_POLL_INTERVAL_S
                 expire_stale_motion()
-                # Do not auto-interview unavailable Hue here — that thrash was
-                # today's regression. Periodic scan stays on the 15m timer.
+                # Passive get_nodes only while a post-restart Hue watch is armed.
+                # Do not auto-interview — that thrash was today's regression.
+                maybe_watch_hue_subscriptions()
                 maybe_scan_new_endpoints()
             except Exception as exc:  # noqa: BLE001
                 print(f"matter state poll failed: {exc}", flush=True)

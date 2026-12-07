@@ -28,7 +28,7 @@ def wait_job(job_id: str, timeout: float = 2.0) -> dict:
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 140, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 141, agent.AGENT_VERSION
 
     gate = {"hold": True}
     interviews: list[int] = []
@@ -120,6 +120,7 @@ def main() -> None:
     done = wait_job(str(started.get("job_id") or ""), timeout=3.0)
     assert done.get("status") == "ok", done
     assert restarts and restarts[0]["reason"] == "look-for-devices", restarts
+    assert restarts[0].get("force") is True, restarts
     assert "Matter restarted" in str(done.get("message") or ""), done  # reconnect note
 
     print("ok: async Look for devices scan_start/status")
