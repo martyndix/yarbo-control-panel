@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.167] - 2026-12-07
+
+### Fixed
+- Home: Hue rematch fuzzy-matches custom names (e.g. Spot 2 Vestaboard → Matter Spot 2) and shows home/live label samples when rematch finds nothing. Light taps no longer run a blocking get_node rematch (that caused **Matter command timed out**). Matter agent **v155**.
+
 ## [5.0.166] - 2026-12-07
 
 ### Fixed

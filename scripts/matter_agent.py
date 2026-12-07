@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 154
+AGENT_VERSION = 155
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -726,6 +726,40 @@ def _hue_skip_endpoint_label(name: str) -> bool:
     return False
 
 
+def match_hue_live_id(label: str, live_by_name: dict[str, str]) -> str | None:
+    """Map a Home display name onto a live Hue endpoint id.
+
+    Exact match first. Then longest live Matter label that is a prefix/extension
+    of the Home name ("Spot 2" ↔ "Spot 2 Vestaboard").
+    """
+    key = normalize_hue_label(label)
+    if not key or _hue_skip_endpoint_label(key) or not isinstance(live_by_name, dict):
+        return None
+    hit = live_by_name.get(key)
+    if hit:
+        return hit
+    scored: list[tuple[int, str, str]] = []
+    for live_name, device_id in live_by_name.items():
+        live_key = normalize_hue_label(live_name)
+        if not live_key or len(live_key) < 2 or not device_id:
+            continue
+        if key == live_key:
+            return device_id
+        if key.startswith(live_key + " ") or live_key.startswith(key + " "):
+            scored.append((len(live_key), live_key, str(device_id)))
+    if not scored:
+        return None
+    scored.sort(reverse=True)
+    top_len, _top_name, top_id = scored[0]
+    # Ambiguous equal-length prefix matches — do not guess.
+    for length, _name, device_id in scored[1:]:
+        if length < top_len:
+            break
+        if device_id != top_id:
+            return None
+    return top_id
+
+
 def hue_named_endpoints_from_attributes(node_id: int, attributes: dict[str, Any]) -> dict[str, str]:
     """normalized light name -> device id from a Matter node attribute dump.
 
@@ -788,10 +822,34 @@ def hue_endpoint_labels_from_attributes(attributes: dict[str, Any]) -> dict[int,
     return labels
 
 
-def _matter_node_by_id(node_id: int) -> dict[str, Any] | None:
-    """Prefer a live get_node, then disk fabric, for Hue endpoint names."""
+def _matter_node_by_id(node_id: int, *, allow_rpc: bool = True) -> dict[str, Any] | None:
+    """Prefer a rich disk dump, then live get_node, for Hue endpoint names.
+
+    Disk-first keeps adopt rematch under the panel timeout and avoids CMD stalls.
+    """
     if node_id <= 0:
         return None
+    best: dict[str, Any] | None = None
+    best_n = -1
+    for row in nodes_from_disk():
+        if not isinstance(row, dict):
+            continue
+        try:
+            nid = int(row.get("node_id") or row.get("nodeId") or 0)
+        except (TypeError, ValueError):
+            nid = 0
+        if nid != node_id:
+            continue
+        attrs = row.get("attributes") if isinstance(row.get("attributes"), dict) else {}
+        n = len(attrs)
+        if n > best_n:
+            best = row
+            best_n = n
+    # Rich enough to rematch without waiting on CHIP.
+    if best is not None and best_n >= 20:
+        return best
+    if not allow_rpc:
+        return best
     rpc = matter_rpc(
         "get_node",
         {"node_id": node_id},
@@ -802,17 +860,10 @@ def _matter_node_by_id(node_id: int) -> dict[str, Any] | None:
     )
     node = rpc.get("result") if rpc.get("ok") else None
     if isinstance(node, dict):
-        return node
-    for row in nodes_from_disk():
-        if not isinstance(row, dict):
-            continue
-        try:
-            nid = int(row.get("node_id") or row.get("nodeId") or 0)
-        except (TypeError, ValueError):
-            nid = 0
-        if nid == node_id:
-            return row
-    return None
+        attrs = node.get("attributes") if isinstance(node.get("attributes"), dict) else {}
+        if len(attrs) >= best_n:
+            return node
+    return best
 
 
 def hue_named_endpoints(node_id: int, *, prefer_attributes: bool = False) -> dict[str, str]:
@@ -874,7 +925,7 @@ def hue_named_endpoints(node_id: int, *, prefer_attributes: bool = False) -> dic
 
 
 def home_device_labels() -> dict[str, str]:
-    """device id -> display name from home.json names + live rows."""
+    """device id -> display name from home.json names + last_devices + live rows."""
     labels: dict[str, str] = {}
     path = ROOT / "data" / "home.json"
     try:
@@ -888,6 +939,14 @@ def home_device_labels() -> dict[str, str]:
             label = normalize_hue_label(str(value or ""))
             if looks_like_matter_device_id(kid) and label:
                 labels[kid] = label
+    if isinstance(store, dict):
+        for row in store.get("last_devices") or []:
+            if not isinstance(row, dict):
+                continue
+            device_id = str(row.get("id") or "")
+            label = normalize_hue_label(str(row.get("name") or ""))
+            if looks_like_matter_device_id(device_id) and label and device_id not in labels:
+                labels[device_id] = label
     for row in current_live_devices():
         if not isinstance(row, dict):
             continue
@@ -1019,32 +1078,47 @@ def rematch_home_to_live_hue_node(
         matched.append({"from": device_id, "to": new_id, "name": label})
         already.add(device_id)
 
+    home_sample = sorted({labels[d] for d in candidates if labels.get(d)})[:8]
+    live_sample = sorted(live_by_name.keys())[:8]
+
     for device_id in sorted(candidates):
         try:
             ep = int(device_id.split(":", 1)[1])
         except (IndexError, ValueError):
             continue
-        label = labels.get(device_id) or old_ep_name.get(ep) or ""
+        label = labels.get(device_id) or ""
         if not label:
-            # Live row name as last resort.
             for row in current_live_devices():
                 if isinstance(row, dict) and str(row.get("id") or "") == device_id:
                     label = normalize_hue_label(str(row.get("name") or ""))
                     break
-        if not label or _hue_skip_endpoint_label(label):
-            continue
-        new_id = live_by_name.get(label)
+        new_id = match_hue_live_id(label, live_by_name) if label else None
+        used = label
+        if not new_id:
+            # Custom Home names often differ from Matter labels — use the old
+            # Bridge endpoint label ("Spot 2" vs "Spot 2 Vestaboard").
+            bridge_label = old_ep_name.get(ep) or ""
+            new_id = match_hue_live_id(bridge_label, live_by_name) if bridge_label else None
+            used = bridge_label or label
         if not new_id or new_id == device_id:
             continue
-        apply_remap(device_id, new_id, label)
+        apply_remap(device_id, new_id, used or label)
 
+    err = None
+    if not (changed or matched):
+        err = (
+            "Home names did not match live Hue endpoint labels. "
+            f"home={home_sample or ['(none)']} live={live_sample or ['(none)']}."
+        )
     return {
         "ok": True,
         "changed": changed,
         "matched": matched,
         "live_names": len(live_by_name),
+        "home_sample": home_sample,
+        "live_sample": live_sample,
         "node_id": node_id,
-        "error": None if changed or matched else "Home names did not match live Hue endpoint labels.",
+        "error": err,
     }
 
 
@@ -13490,13 +13564,10 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                 if not rpc.get("ok") and (
                     is_unsupported_cluster(rpc) or is_transport_error(rpc)
                 ):
-                    # Wrong Hue endpoint after re-pair times out. Rematch once from
-                    # Bridge labels (disk/get_node), then try alt PartsList sibling.
+                    # Disk-only remap for this light (no get_node — keeps PHP <12s).
                     if is_transport_error(rpc) and is_hue_bridge_node(node_id):
                         try:
                             before = device_id
-                            rematch_home_to_live_hue_node(node_id)
-                            live_map = hue_named_endpoints(node_id, prefer_attributes=True)
                             label = normalize_hue_label(
                                 str(
                                     (live_row(before) or {}).get("name")
@@ -13504,13 +13575,20 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                                     or ""
                                 )
                             )
-                            mapped = live_map.get(label) if label else None
+                            disk_map = {}
+                            node = _matter_node_by_id(node_id, allow_rpc=False)
+                            if isinstance(node, dict):
+                                attrs = node.get("attributes") if isinstance(node.get("attributes"), dict) else {}
+                                disk_map = hue_named_endpoints_from_attributes(node_id, attrs)
+                            mapped = match_hue_live_id(label, disk_map) if label else None
                             if mapped and mapped != before:
+                                persist_remapped_endpoint(before, mapped)
+                                remap_live_device_id(before, mapped)
                                 device_id = mapped
                                 node_id, endpoint = parse_id(device_id)
                                 rpc = device_command(node_id, endpoint, ON_OFF, cmd_name, {})
                         except Exception as exc:  # noqa: BLE001
-                            print(f"matter: on-demand Hue rematch failed: {exc}", flush=True)
+                            print(f"matter: disk Hue remap failed: {exc}", flush=True)
                     if not rpc.get("ok"):
                         rpc, device_id = retry_lighting_command(
                             node_id,

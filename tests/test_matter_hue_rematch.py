@@ -48,9 +48,11 @@ def _attrs_for_lights(lights: dict[int, str], *, bridged: bool = False) -> dict[
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 154, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 155, agent.AGENT_VERSION
     assert agent.looks_like_matter_device_id("13:10") is True
     assert agent.looks_like_matter_id("13:10") is False
+    assert agent.match_hue_live_id("Spot 2 Vestaboard", {"spot 2": "13:111"}) == "13:111"
+    assert agent.match_hue_live_id("Downlight", {"downlight": "13:5"}) == "13:5"
 
     # Bridged Node parent names must drive rematch (not BSB leftover child labels).
     bridged = _attrs_for_lights({10: "Spot 1", 11: "Landing"}, bridged=True)
@@ -120,6 +122,38 @@ def main() -> None:
         # Children are 96+100 / 97+100
         assert ("13:10", "13:196") in remaps, remaps
         assert ("13:11", "13:197") in remaps, remaps
+
+
+    # Custom Home name must fuzzy-match the shorter Matter label.
+    with tempfile.TemporaryDirectory() as tmp2:
+        root = Path(tmp2)
+        data = root / "data"
+        data.mkdir()
+        home = {
+            "names": {"13:11": "Spot 2 Vestaboard", "13:10": "Downlight"},
+            "rooms": {"13:11": "landing", "13:10": "landing"},
+            "groups": {},
+            "hidden": [],
+            "last_devices": [],
+        }
+        (data / "home.json").write_text(json.dumps(home), encoding="utf-8")
+        (data / "home-automations.json").write_text("{}", encoding="utf-8")
+        agent.ROOT = root
+        agent._live_devices = []
+        live_node = {
+            "node_id": 13,
+            "available": True,
+            "is_bridge": True,
+            "attributes": _attrs_for_lights({20: "Spot 2", 21: "Downlight"}, bridged=True),
+        }
+        agent.matter_rpc = lambda *a, **k: {"ok": True, "result": live_node}  # type: ignore
+        agent.nodes_from_disk = lambda: [live_node]  # type: ignore
+        remaps = []
+        agent.persist_remapped_endpoint = (lambda o, n: remaps.append((o, n)) or 1)  # type: ignore
+        result = agent.rematch_home_to_live_hue_node(13)
+        assert ("13:11", "13:120") in remaps, (remaps, result)  # child = 20+100
+        assert ("13:10", "13:121") in remaps, (remaps, result)
+        print("ok: Vestaboard rematch")
 
     src = Path(ROOT / "scripts" / "matter_agent.py").read_text(encoding="utf-8")
     assert "Do not interview_node on CMD here" in src
