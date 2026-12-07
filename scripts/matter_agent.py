@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 179
+AGENT_VERSION = 180
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -260,12 +260,14 @@ _unavailable_recovering = False
 _hue_bridge_ready_lock = threading.Lock()
 _hue_bridge_ready_running = False
 # Bridged-child CHIP timeouts while Bridge looks healthy (listening/available).
-# First failure → short POLL poke; repeat within the window → full Hue ready
-# (interview + rematch, and Matter restart when the session is still empty).
+# Keep a short POLL poke only — full Hue ready blocked every other light after a
+# reboot once two flaky taps hit (runtime: reconnecting toast on Pond while Spot
+# worked). Escalate to ready only when listen/available is already down.
 _hue_child_timeout_lock = threading.Lock()
 _hue_child_timeout_events: list[float] = []
 HUE_CHILD_TIMEOUT_WINDOW_S = 90.0
-HUE_CHILD_TIMEOUT_ESCALATE_N = 2
+# Kept for metrics/tests; healthy Bridges never escalate on count alone (v180).
+HUE_CHILD_TIMEOUT_ESCALATE_N = 5
 # Background reads share the Matter server with light commands. Keep each one
 # short, and leave a node alone after it fails to answer so the next tap is
 # not queued behind another full-bridge colour read.
@@ -10951,6 +10953,12 @@ def note_hue_child_chip_timeout() -> int:
         return len(keep)
 
 
+def clear_hue_child_chip_timeouts() -> None:
+    """Successful Hue taps clear the streak so one later miss does not escalate."""
+    with _hue_child_timeout_lock:
+        _hue_child_timeout_events.clear()
+
+
 def start_background_hue_session_poke(node_id: int, *, reason: str = "hue-cmd-timeout") -> None:
     """Short POLL interview after CHIP On/Off times out despite listening=True.
 
@@ -10987,23 +10995,22 @@ def recover_after_hue_tap_timeout(
 ) -> None:
     """Off-CMD recovery after a Hue Bridged-child CHIP timeout.
 
-    Runtime (v177): listening/available looked fine but 13:150 busy and 13:49
-    timed out — weak POLL poke alone never restored children. Match the Dec 1
-    shape on the tap (one CHIP try), then escalate: first failure pokes the
-    session; a second failure in ~90s runs full Hue ready (can restart Matter).
+    After a Pi reboot Hue works again; a couple of flaky child taps used to
+    escalate to full Hue ready and toast "reconnecting" on every other light.
+    While listen+available looks healthy: POLL poke only. Full ready only when
+    the Bridge is already down (or diag/adopt kicks it).
     """
     live = hue_bridge_replacement_fast(node_id) or node_id
     if live <= 0:
         return
     count = note_hue_child_chip_timeout()
     hue = hue_bridge_summary()
-    need_ready = (
-        count >= HUE_CHILD_TIMEOUT_ESCALATE_N
-        or not _listening
+    bridge_down = (
+        not _listening
         or not hue.get("present")
         or not hue.get("available")
     )
-    if need_ready:
+    if bridge_down:
         if hue_bridge_ready_in_flight():
             print(
                 f"matter: Hue ready already running after {reason} (timeouts={count})",
@@ -11011,15 +11018,19 @@ def recover_after_hue_tap_timeout(
             )
             return
         print(
-            f"matter: Hue escalate to ready after {reason} (timeouts={count})",
+            f"matter: Hue ready after {reason} (bridge down, timeouts={count})",
             flush=True,
         )
         start_background_hue_bridge_ready(
             live,
             also_from_nodes=[node_id] if node_id != live else [],
-            reason=f"{reason}-escalate" if count >= HUE_CHILD_TIMEOUT_ESCALATE_N else reason,
+            reason=reason,
         )
         return
+    print(
+        f"matter: Hue session poke only after {reason} (healthy bridge, timeouts={count})",
+        flush=True,
+    )
     start_background_hue_session_poke(live, reason=reason)
 
 
@@ -14800,6 +14811,8 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                         _, endpoint = parse_id(device_id)
                     except ValueError:
                         pass
+                if rpc.get("ok") and hue_tap:
+                    clear_hue_child_chip_timeouts()
             if not rpc.get("ok"):
                 return rpc
             # Hue wall-module relays often accept On/Off without echoing state.

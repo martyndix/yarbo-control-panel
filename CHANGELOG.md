@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.193] - 2026-12-07
+
+### Fixed
+- Home: after a Pi reboot Hue worked again, then a couple of flaky light taps toasted **Hue Bridge is reconnecting [matter v179]** and blocked the rest — healthy Bridges no longer escalate those misses to full Hue ready (POLL poke only; ready still runs when listen/available is down). Successful taps clear the miss streak. Matter agent **v180**.
+
 ## [5.0.192] - 2026-12-07
 
 ### Added

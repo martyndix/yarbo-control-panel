@@ -19,7 +19,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 179, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 180, agent.AGENT_VERSION
     src = (ROOT / "scripts" / "matter_agent.py").read_text(encoding="utf-8")
     assert "deadline=hue_cmd_deadline" in src or "deadline=bright_deadline" in src
     assert "hue_cmd_deadline" in src
