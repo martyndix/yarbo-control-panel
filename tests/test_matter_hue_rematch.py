@@ -48,7 +48,7 @@ def _attrs_for_lights(lights: dict[int, str], *, bridged: bool = False) -> dict[
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 155, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 156, agent.AGENT_VERSION
     assert agent.looks_like_matter_device_id("13:10") is True
     assert agent.looks_like_matter_id("13:10") is False
     assert agent.match_hue_live_id("Spot 2 Vestaboard", {"spot 2": "13:111"}) == "13:111"

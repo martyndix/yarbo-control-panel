@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 155
+AGENT_VERSION = 156
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -823,9 +823,10 @@ def hue_endpoint_labels_from_attributes(attributes: dict[str, Any]) -> dict[int,
 
 
 def _matter_node_by_id(node_id: int, *, allow_rpc: bool = True) -> dict[str, Any] | None:
-    """Prefer a rich disk dump, then live get_node, for Hue endpoint names.
+    """Live get_node when allowed, else richest disk dump.
 
-    Disk-first keeps adopt rematch under the panel timeout and avoids CMD stalls.
+    Stale disk for a re-paired Hue Bridge made rematch no-op onto the same wrong
+    endpoint numbers. Adopt must prefer a live attribute dump.
     """
     if node_id <= 0:
         return None
@@ -845,15 +846,12 @@ def _matter_node_by_id(node_id: int, *, allow_rpc: bool = True) -> dict[str, Any
         if n > best_n:
             best = row
             best_n = n
-    # Rich enough to rematch without waiting on CHIP.
-    if best is not None and best_n >= 20:
-        return best
     if not allow_rpc:
         return best
     rpc = matter_rpc(
         "get_node",
         {"node_id": node_id},
-        timeout=8.0,
+        timeout=10.0,
         channel=POLL_CHANNEL,
         listen=False,
         retries=1,
@@ -861,7 +859,7 @@ def _matter_node_by_id(node_id: int, *, allow_rpc: bool = True) -> dict[str, Any
     node = rpc.get("result") if rpc.get("ok") else None
     if isinstance(node, dict):
         attrs = node.get("attributes") if isinstance(node.get("attributes"), dict) else {}
-        if len(attrs) >= best_n:
+        if len(attrs) >= max(1, best_n):
             return node
     return best
 
@@ -1072,6 +1070,38 @@ def rematch_home_to_live_hue_node(
             return
         n = persist_remapped_endpoint(device_id, new_id)
         remap_live_device_id(device_id, new_id)
+        try:
+            new_ep = int(new_id.split(":", 1)[1])
+        except (IndexError, ValueError):
+            new_ep = 0
+        with _live_lock:
+            found = False
+            for row in _live_devices:
+                if not isinstance(row, dict):
+                    continue
+                if str(row.get("id") or "") in (device_id, new_id):
+                    row["id"] = new_id
+                    row["node_id"] = node_id
+                    if new_ep:
+                        row["endpoint"] = new_ep
+                    row["available"] = True
+                    row["has_on_off"] = True
+                    if label and not _hue_skip_endpoint_label(label):
+                        row["name"] = label
+                    found = True
+            if not found and new_ep:
+                _live_devices.append(
+                    {
+                        "id": new_id,
+                        "node_id": node_id,
+                        "endpoint": new_ep,
+                        "name": label,
+                        "kind": "light",
+                        "available": True,
+                        "has_on_off": True,
+                        "bridge": True,
+                    }
+                )
         if n <= 0:
             n = 1
         changed += n
@@ -2039,7 +2069,14 @@ def adopt_live_hue_bridge() -> dict[str, Any]:
             f"{', '.join(str(item['from']) for item in adopted)} onto live node {new_node}."
         )
     if matched:
-        parts.append(f"Rematched {len(matched)} lights by name onto the live Bridge endpoints.")
+        names = ", ".join(
+            str(item.get("name") or item.get("to") or "") for item in matched[:8]
+        )
+        more = f" (+{len(matched) - 8} more)" if len(matched) > 8 else ""
+        parts.append(
+            f"Rematched {len(matched)} lights by name onto the live Bridge endpoints"
+            + (f": {names}{more}." if names else ".")
+        )
     elif rematch_error:
         parts.append(f"Name rematch skipped: {rematch_error} (live_names={live_names}).")
     if not parts:
@@ -9753,7 +9790,8 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
                 "command_name": name,
                 "payload": payload,
             },
-            timeout=8.0,
+            # Stay under PHP Home's ~12s command timeout (one try only).
+            timeout=5.0,
             retries=1,
             # Do not block a light tap behind start_listening/flatten (~Hue scale).
             listen=False,
@@ -9767,7 +9805,8 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
         finally:
             end_command()
 
-    if not _command_slots.acquire(timeout=COMMAND_SLOT_WAIT_S):
+    # Short slot wait — a 12s wait here alone toasted Matter command timed out.
+    if not _command_slots.acquire(timeout=min(3.0, COMMAND_SLOT_WAIT_S)):
         return {"ok": False, "error": "Matter server is busy — try again"}
     try:
         result = attempt(node_id)
@@ -13557,52 +13596,63 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                     (row for row in current_live_devices() if str(row.get("id") or "") == device_id),
                     {},
                 ) or {}
-                if not held.get("has_on_off") and not held.get("dimmable"):
-                    read_hue_child_controls(node_id, [endpoint])
+                # Never read_hue_child_controls here — that used a 15s CHIP read and
+                # every unready Hue tap toasted PHP "Matter command timed out".
                 cmd_name = name if action != "toggle" else ("On" if on else "Off")
-                rpc = device_command(node_id, endpoint, ON_OFF, cmd_name, {})
-                if not rpc.get("ok") and (
-                    is_unsupported_cluster(rpc) or is_transport_error(rpc)
+                # Disk-only endpoint correction before the first CHIP try when the
+                # live row still looks unready after a Bridge re-pair.
+                if (
+                    is_hue_bridge_node(node_id)
+                    and not held.get("has_on_off")
+                    and not held.get("dimmable")
                 ):
-                    # Disk-only remap for this light (no get_node — keeps PHP <12s).
-                    if is_transport_error(rpc) and is_hue_bridge_node(node_id):
-                        try:
-                            before = device_id
-                            label = normalize_hue_label(
-                                str(
-                                    (live_row(before) or {}).get("name")
-                                    or home_device_labels().get(before)
-                                    or ""
-                                )
+                    try:
+                        label = normalize_hue_label(
+                            str(
+                                held.get("name")
+                                or home_device_labels().get(device_id)
+                                or ""
                             )
-                            disk_map = {}
-                            node = _matter_node_by_id(node_id, allow_rpc=False)
-                            if isinstance(node, dict):
-                                attrs = node.get("attributes") if isinstance(node.get("attributes"), dict) else {}
-                                disk_map = hue_named_endpoints_from_attributes(node_id, attrs)
-                            mapped = match_hue_live_id(label, disk_map) if label else None
-                            if mapped and mapped != before:
-                                persist_remapped_endpoint(before, mapped)
-                                remap_live_device_id(before, mapped)
-                                device_id = mapped
-                                node_id, endpoint = parse_id(device_id)
-                                rpc = device_command(node_id, endpoint, ON_OFF, cmd_name, {})
-                        except Exception as exc:  # noqa: BLE001
-                            print(f"matter: disk Hue remap failed: {exc}", flush=True)
-                    if not rpc.get("ok"):
-                        rpc, device_id = retry_lighting_command(
-                            node_id,
-                            endpoint,
-                            device_id,
-                            ON_OFF,
-                            cmd_name,
-                            {},
-                            on=on,
                         )
-                        try:
-                            _, endpoint = parse_id(device_id)
-                        except ValueError:
-                            pass
+                        node = _matter_node_by_id(node_id, allow_rpc=False)
+                        disk_map: dict[str, str] = {}
+                        if isinstance(node, dict):
+                            attrs = (
+                                node.get("attributes")
+                                if isinstance(node.get("attributes"), dict)
+                                else {}
+                            )
+                            disk_map = hue_named_endpoints_from_attributes(node_id, attrs)
+                        mapped = match_hue_live_id(label, disk_map) if label else None
+                        if mapped and mapped != device_id:
+                            persist_remapped_endpoint(device_id, mapped)
+                            remap_live_device_id(device_id, mapped)
+                            device_id = mapped
+                            node_id, endpoint = parse_id(device_id)
+                            patch_live_device(
+                                device_id,
+                                {"has_on_off": True, "available": True},
+                                sticky=True,
+                            )
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"matter: pre-command Hue remap failed: {exc}", flush=True)
+                rpc = device_command(node_id, endpoint, ON_OFF, cmd_name, {})
+                if not rpc.get("ok") and is_unsupported_cluster(rpc):
+                    # Alt endpoint only for unsupported cluster — not for timeouts
+                    # (retry_lighting stacked more 8s CHIP waits past PHP 12s).
+                    rpc, device_id = retry_lighting_command(
+                        node_id,
+                        endpoint,
+                        device_id,
+                        ON_OFF,
+                        cmd_name,
+                        {},
+                        on=on,
+                    )
+                    try:
+                        _, endpoint = parse_id(device_id)
+                    except ValueError:
+                        pass
             if not rpc.get("ok"):
                 return rpc
             # Hue wall-module relays often accept On/Off without echoing state.

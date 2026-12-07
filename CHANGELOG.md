@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.168] - 2026-12-07
+
+### Fixed
+- Home: Hue taps no longer run a 15s `read_hue_child_controls` before On/Off (that was the **Matter command timed out** toast on Spot lights still marked Reading). Rematch prefers a live Bridge attribute dump over stale disk. Matter agent **v156**.
+
 ## [5.0.167] - 2026-12-07
 
 ### Fixed
