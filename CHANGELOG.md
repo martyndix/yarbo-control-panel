@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.187] - 2026-12-07
+
+### Fixed
+- Home: after alt rematch, CHIP still failed with **Matter server timed out (13:150 On)** — Bridge children can look subscribed while `device_command` has no usable session. Prefer PartsList over same-name siblings, never rewrite plugs onto light alts, and poke a short Hue interview on the POLL channel after light timeouts (does not wedge CMD). Matter agent **v175**.
+
 ## [5.0.186] - 2026-12-07
 
 ### Fixed

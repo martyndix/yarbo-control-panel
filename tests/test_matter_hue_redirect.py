@@ -19,7 +19,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 174, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 175, agent.AGENT_VERSION
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         data = root / "data"
