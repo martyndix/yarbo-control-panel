@@ -6208,10 +6208,6 @@ const homeHeaterSetpointTimers = new Map();
 const homeHeaterPending = new Map();
 const homeHeaterBusy = new Set();
 const HOME_HEATER_TIMEOUT_MS = 90000;
-// Hue Bridge may queue behind a room toggle on the same node.
-// Keep above PHP Home command timeout (70s) so the browser is not first to abort.
-const HOME_COMMAND_TIMEOUT_MS = 80000;
-const HOME_ROOM_COMMAND_TIMEOUT_MS = 180000;
 const HOME_HEATER_DEBOUNCE_MS = 450;
 
 function abortPanelGets() {
@@ -8209,9 +8205,6 @@ function homeCommandErrorMessage(err, fallback, heater = false) {
             ? 'Heater is still changing — try again in a moment'
             : 'That command timed out. Try again.';
     }
-    if (/matter command timed out/i.test(msg)) {
-        return 'Hue is busy — try that light again';
-    }
     return err?.message || fallback;
 }
 
@@ -8477,28 +8470,21 @@ async function sendHomeDeviceToggle(id, button, forceOn) {
         setHomeDeviceOn(id, nextOn);
     }
     if (button) button.disabled = true;
-    const payload = {
-        action: 'command',
-        id,
-        command: nextOn ? 'on' : 'off',
-        kind: device?.kind || '',
-        ...(heater && nextOn
-            ? {
-                mode: 'heat',
-                ...(device?.heating_setpoint != null
-                    ? { celsius: Number(device.heating_setpoint) }
-                    : {}),
-            }
-            : {}),
-    };
-    const waitMs = heater ? HOME_HEATER_TIMEOUT_MS : HOME_COMMAND_TIMEOUT_MS;
     try {
-        let data = await homeApi(payload, waitMs);
-        // One quiet retry when Hue Bridge was mid-write — avoids a raw Matter timeout toast.
-        if (!data.ok && !heater && /matter (command timed out|server is busy)/i.test(String(data.error || ''))) {
-            await new Promise((r) => setTimeout(r, 600));
-            data = await homeApi(payload, waitMs);
-        }
+        const data = await homeApi({
+            action: 'command',
+            id,
+            command: nextOn ? 'on' : 'off',
+            kind: device?.kind || '',
+            ...(heater && nextOn
+                ? {
+                    mode: 'heat',
+                    ...(device?.heating_setpoint != null
+                        ? { celsius: Number(device.heating_setpoint) }
+                        : {}),
+                }
+                : {}),
+        }, heater ? HOME_HEATER_TIMEOUT_MS : 25000);
         if (!data.ok) throw new Error(data.error || 'Failed');
         if (device) device.motor_pending_off = Boolean(data.motor_pending_off);
         if (typeof data.on === 'boolean') setHomeDeviceOn(id, data.on);
@@ -9015,21 +9001,16 @@ function bindHomeDashboard() {
             (homeDash.devices || []).filter((d) => d.group_id === id && homeIsLight(d)).forEach((d) => setHomeDeviceOn(d.id, nextOn));
             groupToggle.disabled = true;
             try {
-                const payload = {
+                const data = await homeApi({
                     action: 'group_command',
                     group_id: id,
                     command: nextOn ? 'on' : 'off',
-                };
-                let data = await homeApi(payload, HOME_ROOM_COMMAND_TIMEOUT_MS);
-                if (!data.ok && /matter (command timed out|server is busy)|busy|timed out/i.test(String(data.error || ''))) {
-                    await new Promise((r) => setTimeout(r, 800));
-                    data = await homeApi(payload, HOME_ROOM_COMMAND_TIMEOUT_MS);
-                }
+                }, 90000);
                 if (!data.ok) throw new Error(data.error || 'Failed');
             } catch (err) {
                 if (group) group.on = currentlyOn;
                 (homeDash.devices || []).filter((d) => d.group_id === id && homeIsLight(d)).forEach((d) => setHomeDeviceOn(d.id, currentlyOn));
-                showToast(homeCommandErrorMessage(err, 'Group command failed'), 'error');
+                showToast(err.message || 'Group command failed', 'error');
             } finally {
                 groupToggle.disabled = false;
             }
@@ -9048,21 +9029,16 @@ function bindHomeDashboard() {
             (homeDash.devices || []).filter((d) => d.room_id === id && homeIsLight(d)).forEach((d) => setHomeDeviceOn(d.id, nextOn));
             roomToggle.disabled = true;
             try {
-                const payload = {
+                const data = await homeApi({
                     action: 'room_command',
                     room_id: id,
                     command: nextOn ? 'on' : 'off',
-                };
-                let data = await homeApi(payload, HOME_ROOM_COMMAND_TIMEOUT_MS);
-                if (!data.ok && /matter (command timed out|server is busy)|busy|timed out/i.test(String(data.error || ''))) {
-                    await new Promise((r) => setTimeout(r, 800));
-                    data = await homeApi(payload, HOME_ROOM_COMMAND_TIMEOUT_MS);
-                }
+                }, 90000);
                 if (!data.ok) throw new Error(data.error || 'Failed');
             } catch (err) {
                 if (room) room.on = currentlyOn;
                 (homeDash.devices || []).filter((d) => d.room_id === id && homeIsLight(d)).forEach((d) => setHomeDeviceOn(d.id, currentlyOn));
-                showToast(homeCommandErrorMessage(err, 'Room command failed'), 'error');
+                showToast(err.message || 'Room command failed', 'error');
             } finally {
                 roomToggle.disabled = false;
             }
@@ -9207,10 +9183,10 @@ function bindHomeDashboard() {
                     group_id: groupBright.getAttribute('data-home-group-bright'),
                     command: 'brightness',
                     brightness: Number(groupBright.value),
-                }, HOME_ROOM_COMMAND_TIMEOUT_MS);
+                }, 90000);
                 if (!data.ok) throw new Error(data.error || 'Failed');
             } catch (err) {
-                showToast(homeCommandErrorMessage(err, 'Group brightness failed'), 'error');
+                showToast(err.message || 'Group brightness failed', 'error');
             }
             return;
         }
@@ -9222,10 +9198,10 @@ function bindHomeDashboard() {
                     room_id: roomBright.getAttribute('data-home-room-bright'),
                     command: 'brightness',
                     brightness: Number(roomBright.value),
-                }, HOME_ROOM_COMMAND_TIMEOUT_MS);
+                }, 90000);
                 if (!data.ok) throw new Error(data.error || 'Failed');
             } catch (err) {
-                showToast(homeCommandErrorMessage(err, 'Room brightness failed'), 'error');
+                showToast(err.message || 'Room brightness failed', 'error');
             }
             return;
         }
@@ -9265,7 +9241,7 @@ function bindHomeDashboard() {
                     group_id: id,
                     command: 'adaptive',
                     adaptive: on,
-                }, HOME_ROOM_COMMAND_TIMEOUT_MS);
+                }, 90000);
                 if (!data.ok) throw new Error(data.error || 'Failed');
                 await loadHomeDashboard();
             } catch (err) {
@@ -9286,7 +9262,7 @@ function bindHomeDashboard() {
                     room_id: id,
                     command: 'adaptive',
                     adaptive: on,
-                }, HOME_ROOM_COMMAND_TIMEOUT_MS);
+                }, 90000);
                 if (!data.ok) throw new Error(data.error || 'Failed');
                 await loadHomeDashboard();
             } catch (err) {

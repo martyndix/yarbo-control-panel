@@ -1557,9 +1557,9 @@ final class YarboHome
                 $this->cancelMotorPendingOff($id);
             }
         }
-        // Must exceed agent node-wait + one device_command (see matter_agent.py).
-        // Room toggles queue several Hue endpoints on one Bridge lock.
-        $timeout = 70.0;
+        // Long enough for a heater write, short enough that a stuck Matter
+        // server cannot occupy a panel worker until the browser aborts.
+        $timeout = $kind === self::KIND_HEATER ? 20.0 : 12.0;
         // Vacuum Start needs the current agent binary after Settings update.
         if ($kind === self::KIND_VACUUM) {
             $probe = $agent->ping();
@@ -1616,14 +1616,7 @@ final class YarboHome
             $this->patchCachedDeviceState($id, $patch);
         }
         $out = ['ok' => true] + $patch;
-        // Room/group/scene already walk every member — a follow-up colour write
-        // per light doubled Hue Bridge traffic and toasted busy on Landing On.
-        $via = strtolower(trim((string) ($this->commandTrigger['via'] ?? 'home')));
-        if (
-            in_array($action, ['on', 'toggle'], true)
-            && empty($input['adaptive'])
-            && !in_array($via, ['room', 'group', 'scene'], true)
-        ) {
+        if (in_array($action, ['on', 'toggle'], true) && empty($input['adaptive'])) {
             $follow = $this->followAdaptiveAfterOn($id);
             if ($follow !== []) {
                 $out = $follow + $out;
@@ -3054,14 +3047,6 @@ final class YarboHome
                 $payload['kelvin'] = (int) $input['kelvin'];
             }
             $result = $this->command($payload);
-            $err = strtolower((string) ($result['error'] ?? ''));
-            if (
-                !($result['ok'] ?? false)
-                && (str_contains($err, 'busy') || str_contains($err, 'timed out') || str_contains($err, 'timeout'))
-            ) {
-                usleep(400000);
-                $result = $this->command($payload);
-            }
             if (!($result['ok'] ?? false)) {
                 $errors[] = (string) ($result['error'] ?? 'failed');
             }

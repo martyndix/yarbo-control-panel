@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.160] - 2026-12-07
+
+### Fixed
+
+- Hue On/Off still failed after **5.0.156–5.0.159**: per-Bridge locking, long waits, and soft retries made Landing/Spot taps toast busy/timeout while the light stayed unchanged. Restored the pre-tonight slot-based command path (4 concurrent slots, 8s CHIP try, 12s/20s PHP waits, no soft retries). Matter agent **v148**.
+
 ## [5.0.159] - 2026-12-07
 
 ### Fixed

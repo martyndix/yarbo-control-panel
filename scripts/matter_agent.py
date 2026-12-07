@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 147
+AGENT_VERSION = 148
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -313,16 +313,11 @@ _plug_power_off_at = 0.0
 _plug_power_cursor = 0
 _reading_poll = False
 _occupancy_idle: set[str] = set()
-# Hue Bridge is one CHIP node with many endpoints — pile-on On/Off all hit the
-# same session. Serialize per node_id and wait long enough that a room toggle
-# (several endpoints) ahead of this tap does not toast "busy".
-# Do not also take a global command slot while holding the node lock — that
-# parked other Bridge taps and made Landing On fail for everyone else.
-NODE_COMMAND_WAIT_S = 55.0
-DEVICE_COMMAND_TIMEOUT_S = 10.0
-DEVICE_COMMAND_ATTEMPTS = 1
-_node_command_locks: dict[int, threading.Lock] = {}
-_node_command_locks_guard = threading.Lock()
+# Parallel light taps / room commands share these. Keep a few free so one stuck
+# recover cannot toast "Matter server is busy" for every other control.
+COMMAND_SLOTS = 4
+COMMAND_SLOT_WAIT_S = 12.0
+_command_slots = threading.BoundedSemaphore(COMMAND_SLOTS)
 _commission_job_lock = threading.Lock()
 _commission_job: dict[str, Any] | None = None
 _command_busy = 0
@@ -331,16 +326,6 @@ _listen_starting = False
 _listen_start_lock = threading.Lock()
 _listen_fail_streak = 0
 _listen_backoff_until = 0.0
-
-
-def node_command_lock(node_id: int) -> threading.Lock:
-    """One in-flight lighting command per Matter node (Hue Bridge endpoints share it)."""
-    with _node_command_locks_guard:
-        lock = _node_command_locks.get(node_id)
-        if lock is None:
-            lock = threading.Lock()
-            _node_command_locks[node_id] = lock
-        return lock
 
 
 def attr_key(endpoint: int, cluster: int, attr: int) -> str:
@@ -9083,11 +9068,12 @@ def color_payload(attributes: dict[str, Any], endpoint: int, type_ids: list[int]
 
 
 def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Send a lighting/plug cluster command, serialized per Matter node.
+    """Send a lighting/plug cluster command with a short queue of concurrent slots.
 
-    Hue Bridge endpoints share one CHIP session. Queue on that node lock so a
-    Landing room toggle and a single Spot tap do not race into "busy". Recover
-    wait does not hold the lock so other nodes stay controllable.
+    Wait for a free slot instead of failing after a fraction of a second — room
+    toggles and back-to-back taps used to toast "Matter server is busy" while a
+    recover still held both slots. The slot is released before a long recover
+    wait so other lights stay controllable.
     """
 
     def send(nid: int | None = None) -> dict[str, Any]:
@@ -9101,9 +9087,8 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
                 "command_name": name,
                 "payload": payload,
             },
-            timeout=DEVICE_COMMAND_TIMEOUT_S,
-            retries=DEVICE_COMMAND_ATTEMPTS,
-            listen=False,
+            timeout=8.0,
+            retries=1,
         )
         return rpc if not rpc.get("ok") else {"ok": True}
 
@@ -9114,31 +9099,35 @@ def device_command(node_id: int, endpoint: int, cluster: int, name: str, payload
         finally:
             end_command()
 
-    def with_node(nid: int, run) -> dict[str, Any]:
-        lock = node_command_lock(nid)
-        if not lock.acquire(timeout=NODE_COMMAND_WAIT_S):
-            return {"ok": False, "error": "Matter server is busy — try again"}
-        try:
-            return run(nid)
-        finally:
-            lock.release()
-
-    result = with_node(node_id, attempt)
-    if result.get("ok") or not node_unavailable(result):
-        return result
+    if not _command_slots.acquire(timeout=COMMAND_SLOT_WAIT_S):
+        return {"ok": False, "error": "Matter server is busy — try again"}
+    try:
+        result = attempt(node_id)
+        if result.get("ok") or not node_unavailable(result):
+            return result
+    finally:
+        _command_slots.release()
 
     start_background_recover()
     use_id = recover_unavailable_node(node_id)
     _recover_done.wait(timeout=20.0)
     wait_node_available(use_id, 8.0)
 
-    result = with_node(use_id, attempt)
-    if result.get("ok") or not node_unavailable(result):
-        return result
-    return {
-        "ok": False,
-        "error": friendly_unavailable_error(use_id, result.get("error")),
-    }
+    if not _command_slots.acquire(timeout=COMMAND_SLOT_WAIT_S):
+        return {
+            "ok": False,
+            "error": friendly_unavailable_error(use_id, result.get("error")),
+        }
+    try:
+        result = attempt(use_id)
+        if result.get("ok") or not node_unavailable(result):
+            return result
+        return {
+            "ok": False,
+            "error": friendly_unavailable_error(use_id, result.get("error")),
+        }
+    finally:
+        _command_slots.release()
 
 
 def _endpoint_has_on_off(attributes: dict[str, Any], endpoint: int) -> bool:
