@@ -28,7 +28,7 @@ def wait_job(job_id: str, timeout: float = 2.0) -> dict:
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 138, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 139, agent.AGENT_VERSION
 
     gate = {"hold": True}
     interviews: list[int] = []
@@ -80,6 +80,47 @@ def main() -> None:
 
     other = agent.dispatch({"op": "scan_status", "job_id": "not-this-job"})
     assert other.get("ok") is False, other
+
+    # Hue stuck: restart must run from inside the scan worker (not raced by scan_job).
+    restarts: list[dict] = []
+    agent._unavailable_reload_at = 0.0
+    agent._live_devices = [
+        {
+            "id": "9:2",
+            "node_id": 9,
+            "endpoint": 2,
+            "kind": "light",
+            "available": False,
+            "name": "Bathroom 1",
+            "vendor": "Signify Netherlands B.V.",
+            "product": "Hue Bridge",
+            "bridge": True,
+        }
+    ]
+
+    def fake_restart(*, reason="", force=False):
+        # Prove we are inside an active scan job when restart runs.
+        assert agent.scan_job_is_running(), "restart must run under the scan worker"
+        restarts.append({"reason": reason, "force": force})
+        return True
+
+    def quick_scan(*, force: bool = False):
+        return {
+            "ok": True,
+            "interviewed": [9],
+            "devices": list(agent._live_devices),
+        }
+
+    agent.restart_matter_runtime_for_unavailable = fake_restart  # type: ignore[method-assign]
+    agent.scan_existing_nodes = quick_scan  # type: ignore[method-assign]
+    with agent._scan_job_lock:
+        agent._scan_job = None
+    started = agent.dispatch({"op": "scan_start"})
+    assert "reconnect Hue" in str(started.get("recover_message") or ""), started
+    done = wait_job(str(started.get("job_id") or ""), timeout=3.0)
+    assert done.get("status") == "ok", done
+    assert restarts and restarts[0]["reason"] == "look-for-devices", restarts
+    assert "Matter restarted" in str(done.get("message") or ""), done
 
     print("ok: async Look for devices scan_start/status")
 

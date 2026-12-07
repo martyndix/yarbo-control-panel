@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.150] - 2026-12-07
+
+### Fixed
+
+- Hue still stuck **Unavailable** after Look for devices: starting a Matter restart and the scan job at the same time made the restart bail out because `scan_job_is_running()` was already true — a silent no-op. Look for devices now restarts Matter **inside** the scan worker first, then interviews. Status shows the last reconnect error/cooldown. Matter agent **v139**.
+
 ## [5.0.149] - 2026-12-07
 
 ### Fixed

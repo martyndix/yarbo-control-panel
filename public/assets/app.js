@@ -8007,6 +8007,13 @@ function renderHomeDashboard(data, opts = {}) {
                 line += n > 0
                     ? ` · Hue Bridge unavailable (${n})`
                     : ' · Hue Bridge unavailable';
+                const restartErr = String(hue.last_restart_error || '').trim();
+                if (restartErr) {
+                    line += ` · ${restartErr.slice(0, 80)}`;
+                } else if (Number(hue.reload_cooldown_s || 0) > 0) {
+                    const mins = Math.max(1, Math.ceil(Number(hue.reload_cooldown_s) / 60));
+                    line += ` · Matter reconnect cooldown ${mins}m`;
+                }
             }
         }
         if (devices.length === 0) {

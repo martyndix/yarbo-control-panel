@@ -19,7 +19,7 @@ function assert_true(bool $ok, string $message): void
 assert_true(YarboHome::normalizeMatterPairingCode('2462-204-0808') === '24622040808', 'dashed code');
 assert_true(YarboHome::normalizeMatterPairingCode('2462 204 0808') === '24622040808', 'spaced code');
 assert_true(YarboHome::normalizeMatterPairingCode('MT:abc') === 'MT:abc', 'MT code kept');
-assert_true(YarboMatterAgentClient::MIN_VERSION === 138, 'min agent 138');
+assert_true(YarboMatterAgentClient::MIN_VERSION === 139, 'min agent 139');
 
 $index = (string) file_get_contents(__DIR__ . '/../public/index.php');
 $js = (string) file_get_contents(__DIR__ . '/../public/assets/app.js');
@@ -50,7 +50,7 @@ assert_true(str_contains($home, 'Look for devices only finds Hue lights'), 'scan
 assert_true(str_contains($api, "'commission_start'"), 'API commission_start');
 assert_true(str_contains($api, "commission_start' || \$action === 'commission_status'"), 'pairing start survives a browser abort');
 assert_true(str_contains($api, "'commission_status'"), 'API commission_status');
-assert_true(str_contains($agent, 'AGENT_VERSION = 138'), 'agent v138');
+assert_true(str_contains($agent, 'AGENT_VERSION = 139'), 'agent v139');
 assert_true(str_contains($agent, 'recover_commission_stack'), 'pase incorrect-state recovery');
 assert_true(str_contains($agent, 'commission_log_looks_pase_failed'), 'pase log detector');
 assert_true(str_contains($agent, 'normal for MYGGBETT'), 'thread-only sensor toast');
@@ -104,7 +104,7 @@ assert_true(str_contains($docs, 'error 28'), 'docs error 28');
 assert_true(str_contains($docs, 'error_code 1'), 'docs error_code 1');
 assert_true(str_contains($docs, 'gateway 524'), 'docs gateway 524');
 assert_true(str_contains($docs, '5.0.145+'), 'docs Look for devices async 524');
-assert_true(str_contains($docs, '5.0.149+'), 'docs restore pre-today Hue path');
+assert_true(str_contains($docs, '5.0.150+'), 'docs restore pre-today Hue path');
 assert_true(str_contains($agent, 'start_scan_job'), 'async Look for devices job');
 assert_true(str_contains($agent, 'start_recover_runtime_job'), 'recover_runtime job');
 assert_true(str_contains($api, "'scan_start'"), 'API scan_start');

@@ -19,7 +19,7 @@ def qname(parts):
 
 def main() -> int:
     agent = load()
-    assert agent.AGENT_VERSION == 138, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 139, agent.AGENT_VERSION
     agent.browse_mdns_sources = lambda label, seconds=1.0: []
     sample = """
 Soliciting ff02::2 on eth0...

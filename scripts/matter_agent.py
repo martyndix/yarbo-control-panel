@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 138
+AGENT_VERSION = 139
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -1536,7 +1536,14 @@ def restart_matter_runtime_for_unavailable(
             flush=True,
         )
         return False
-    if command_in_flight() or commission_job_is_running() or scan_job_is_running():
+    # Do not gate on scan_job_is_running — Look for devices runs restart from
+    # inside the scan worker. Blocking on the scan job was a silent no-op race.
+    if command_in_flight() or commission_job_is_running():
+        print(
+            f"matter: skip runtime restart (command/commission in flight)"
+            f"{(': ' + reason) if reason else ''}",
+            flush=True,
+        )
         return False
     name = matter_runtime_container()
     detail = f" ({reason})" if reason else ""
@@ -6990,20 +6997,46 @@ def _set_scan_job(**fields: Any) -> None:
 
 
 def _scan_worker(job_id: str) -> None:
-    _set_scan_job(status="running", message="Looking for new Hue lights…")
     print(f"matter: scan job {job_id} running", flush=True)
+    recover_note = ""
     try:
+        # When Hue is stuck Unavailable, restart Matter first so CHIP re-subscribes.
+        # Soft interview alone never sets available=True on a large Bridge.
+        stuck = unavailable_light_node_ids()
+        if any(node_id_looks_hue(nid) for nid in stuck):
+            _set_scan_job(
+                status="running",
+                message="Restarting Matter to reconnect Hue (leave Home open)…",
+            )
+            restarted = restart_matter_runtime_for_unavailable(
+                reason="look-for-devices",
+                force=False,
+            )
+            last = dict(_unavailable_last_restart)
+            if restarted:
+                recover_note = "Matter restarted; Hue should come back in a few minutes."
+            elif last.get("error"):
+                recover_note = f"Matter restart: {last.get('error')}"
+            elif time.time() < _unavailable_reload_at:
+                left = max(1, int(_unavailable_reload_at - time.time()))
+                recover_note = f"Matter was restarted recently — wait ~{left // 60}m, then try again."
+            else:
+                recover_note = "Matter restart did not run (busy)."
+        _set_scan_job(status="running", message="Looking for new Hue lights…")
         outcome = scan_existing_nodes(force=True)
     except Exception as exc:  # noqa: BLE001
         outcome = {"ok": False, "error": str(exc)}
     finished = time.time()
     if outcome.get("ok") and not outcome.get("busy"):
+        message = "Looked for devices."
+        if recover_note:
+            message = f"{recover_note} {message}".strip()
         _set_scan_job(
             status="ok",
             finished_at=finished,
             devices=list(outcome.get("devices") or current_live_devices()),
             interviewed=list(outcome.get("interviewed") or []),
-            message="Looked for devices.",
+            message=message,
             error=None,
         )
         print(f"matter: scan job {job_id} ok", flush=True)
@@ -7017,10 +7050,13 @@ def _scan_worker(job_id: str) -> None:
             interviewed=[],
         )
         return
+    err = str(outcome.get("error") or "Look for devices failed")
+    if recover_note:
+        err = f"{recover_note} {err}".strip()
     _set_scan_job(
         status="error",
         finished_at=finished,
-        error=str(outcome.get("error") or "Look for devices failed"),
+        error=err,
         devices=[],
         interviewed=[],
     )
@@ -12222,16 +12258,16 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
         # Cloudflare Funnel never waits ~100s+ for the Hue Bridge interview.
         return scan_existing_nodes(force=True)
     if op == "scan_start":
-        # One Matter restart when Hue is stuck (45m cooldown). Soft interview
-        # alone never sets available=True; CHIP needs a fresh subscribe.
-        recover_info: dict[str, Any] = {}
+        # Hue reconnect (Matter restart) runs inside the scan worker so it is
+        # not raced by scan_job_is_running() — that race made Look for devices
+        # a silent no-op while Hue stayed Unavailable.
+        started = start_scan_job()
         stuck = unavailable_light_node_ids()
         if any(node_id_looks_hue(nid) for nid in stuck):
-            recover_info = start_recover_runtime_job(reason="look-for-devices", force=False)
-        started = start_scan_job()
-        msg = str(recover_info.get("message") or "")
-        if msg:
-            started = {**started, "recover_message": msg}
+            started = {
+                **started,
+                "recover_message": "Restarting Matter to reconnect Hue (leave Home open a few minutes)…",
+            }
         return started
     if op == "scan_status":
         want = str(body.get("job_id") or "").strip()
