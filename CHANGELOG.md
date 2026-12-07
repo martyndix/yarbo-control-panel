@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.197] - 2026-12-08
+
+### Fixed
+- Home: renaming lights and moving them into rooms/groups looked saved, then vanished — Matter rematch/plug repair rewrote `home.json` without a lock and could drop room/name keys on endpoint remap. PHP and the agent now share a `home.json.lock`, rematch keeps the device’s room/name/group, and Manage waits for in-flight meta saves before refresh. Matter agent **v184**.
+
 ## [5.0.196] - 2026-12-08
 
 ### Fixed

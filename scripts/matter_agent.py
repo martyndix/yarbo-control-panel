@@ -12,6 +12,8 @@ Usage:
 from __future__ import annotations
 
 import base64
+import contextlib
+import fcntl
 import hashlib
 import ipaddress
 import json
@@ -42,7 +44,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 183
+AGENT_VERSION = 184
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -1496,7 +1498,16 @@ def remap_home_node_id(store: dict[str, Any], old_node: int, new_node: int) -> i
         mapping = store.get(key)
         if not isinstance(mapping, dict):
             continue
-        store[key] = {one(k): v for k, v in mapping.items()}
+        next_map: dict[str, Any] = {}
+        for map_key, map_val in mapping.items():
+            if rewrite_device_id(str(map_key), old_node, new_node) == str(map_key):
+                next_map[str(map_key)] = map_val
+        for map_key, map_val in mapping.items():
+            new_key = one(map_key)
+            if new_key == map_key:
+                continue
+            next_map[str(new_key)] = map_val
+        store[key] = next_map
     hidden = store.get("hidden")
     if isinstance(hidden, list):
         store["hidden"] = [one(item) for item in hidden]
@@ -1593,6 +1604,7 @@ def rematch_one_hue_device(device_id: str, *, allow_rpc: bool = False) -> str | 
     ):
         home_kind = "plug"
     if home_kind == "plug":
+        # Never search light map for plugs — Hue types many plugs as On/Off lights.
         name_map = plug_fallback
     elif home_kind == "switch":
         name_map = hue_unique_name_map(flat, target, kinds={"switch"})
@@ -1663,24 +1675,80 @@ def matter_command_timed_out(result: dict[str, Any]) -> bool:
 
 
 
-def persist_remapped_home(old_node: int, new_node: int) -> int:
+@contextlib.contextmanager
+def home_store_lock(timeout: float = 8.0):
+    """Exclusive lock shared with PHP so rematch cannot wipe room/name saves."""
+    path = ROOT / "data" / "home.json.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fh = open(path, "a+", encoding="utf-8")
+    deadline = time.time() + max(0.5, timeout)
+    locked = False
+    try:
+        while True:
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                locked = True
+                break
+            except BlockingIOError:
+                if time.time() >= deadline:
+                    break
+                time.sleep(0.05)
+        yield locked
+    finally:
+        if locked:
+            try:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+        fh.close()
+
+
+def read_home_store() -> dict[str, Any] | None:
     path = ROOT / "data" / "home.json"
     try:
         store = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return 0
-    if not isinstance(store, dict):
-        return 0
-    changed = remap_home_node_id(store, old_node, new_node)
-    if changed:
-        backup = path.with_suffix(".json.pre-remap")
-        if not backup.exists():
-            try:
-                shutil.copy2(path, backup)
-            except OSError:
-                pass
-        path.write_text(json.dumps(store, indent=2) + "\n", encoding="utf-8")
-    return changed
+        return None
+    return store if isinstance(store, dict) else None
+
+
+def write_home_store(store: dict[str, Any]) -> bool:
+    """Atomic home.json write (caller should hold home_store_lock)."""
+    path = ROOT / "data" / "home.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(store, indent=2) + "\n"
+    tmp = path.with_suffix(".json.tmp")
+    try:
+        tmp.write_text(raw, encoding="utf-8")
+        os.replace(tmp, path)
+        return True
+    except OSError:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+
+
+def persist_remapped_home(old_node: int, new_node: int) -> int:
+    with home_store_lock() as locked:
+        if not locked:
+            print("matter: home.json lock busy — skip node remap persist", flush=True)
+            return 0
+        store = read_home_store()
+        if store is None:
+            return 0
+        changed = remap_home_node_id(store, old_node, new_node)
+        if changed:
+            path = ROOT / "data" / "home.json"
+            backup = path.with_suffix(".json.pre-remap")
+            if not backup.exists():
+                try:
+                    shutil.copy2(path, backup)
+                except OSError:
+                    pass
+            write_home_store(store)
+        return changed
 
 
 def rewrite_exact_device_id(value: Any, old_id: str, new_id: str) -> Any:
@@ -1707,9 +1775,15 @@ def remap_home_endpoint_id(store: dict[str, Any], old_id: str, new_id: str) -> i
         if not isinstance(mapping, dict):
             continue
         next_map: dict[str, Any] = {}
+        # Pass 1: keep entries that stay on the same id.
+        for map_key, map_val in mapping.items():
+            if rewrite_exact_device_id(map_key, old_id, new_id) == map_key:
+                next_map[str(map_key)] = map_val
+        # Pass 2: remapped devices overwrite leftovers on the live id so rooms
+        # and names follow the light (skipping used to drop assigns).
         for map_key, map_val in mapping.items():
             new_key = one(map_key)
-            if new_key in next_map and new_key != map_key:
+            if new_key == map_key:
                 continue
             next_map[str(new_key)] = map_val
         store[key] = next_map
@@ -1931,52 +2005,52 @@ def persist_home_device_kind(device_id: str, kind: str) -> bool:
         "sensor",
     ):
         return False
-    path = ROOT / "data" / "home.json"
-    try:
-        store = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return False
-    if not isinstance(store, dict):
-        return False
-    devices = store.get("last_devices")
-    if not isinstance(devices, list):
-        return False
-    changed = False
-    for row in devices:
-        if not isinstance(row, dict):
-            continue
-        if str(row.get("id") or "") != device_id:
-            continue
-        if str(row.get("kind") or "").strip().lower() != want:
-            row["kind"] = want
-            changed = True
-        if want in ("plug", "relay", "switch"):
-            for key in ("dimmable", "colorable", "color_hs", "color_xy", "color_ct"):
-                if row.get(key):
-                    row[key] = False
+    with home_store_lock() as locked:
+        if not locked:
+            print("matter: home.json lock busy — skip kind persist", flush=True)
+            return False
+        store = read_home_store()
+        if store is None:
+            return False
+        devices = store.get("last_devices")
+        if not isinstance(devices, list):
+            return False
+        changed = False
+        for row in devices:
+            if not isinstance(row, dict):
+                continue
+            if str(row.get("id") or "") != device_id:
+                continue
+            if str(row.get("kind") or "").strip().lower() != want:
+                row["kind"] = want
+                changed = True
+            if want in ("plug", "relay", "switch"):
+                for key in ("dimmable", "colorable", "color_hs", "color_xy", "color_ct"):
+                    if row.get(key):
+                        row[key] = False
+                        changed = True
+                if row.get("brightness") is not None:
+                    row["brightness"] = None
                     changed = True
-            if row.get("brightness") is not None:
-                row["brightness"] = None
-                changed = True
-            if row.get("color_hex"):
-                row["color_hex"] = ""
-                changed = True
-    if changed:
-        path.write_text(json.dumps(store, indent=2) + "\n", encoding="utf-8")
-    return changed
+                if row.get("color_hex"):
+                    row["color_hex"] = ""
+                    changed = True
+        if changed:
+            write_home_store(store)
+        return changed
 
 
 def persist_remapped_endpoint(old_id: str, new_id: str) -> int:
-    path = ROOT / "data" / "home.json"
-    try:
-        store = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return 0
-    if not isinstance(store, dict):
-        return 0
-    changed = remap_home_endpoint_id(store, old_id, new_id)
-    if changed:
-        path.write_text(json.dumps(store, indent=2) + "\n", encoding="utf-8")
+    with home_store_lock() as locked:
+        if not locked:
+            print("matter: home.json lock busy — skip endpoint remap persist", flush=True)
+            return 0
+        store = read_home_store()
+        if store is None:
+            return 0
+        changed = remap_home_endpoint_id(store, old_id, new_id)
+        if changed:
+            write_home_store(store)
     autos_path = ROOT / "data" / "home-automations.json"
     try:
         autos = json.loads(autos_path.read_text(encoding="utf-8"))

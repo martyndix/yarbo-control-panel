@@ -6200,7 +6200,14 @@ function homeColorInputsHtml(d, on, hex, kelvin, colorAttr, kelvinAttr) {
 
 const HOME_CONTROL_ACTIONS = new Set(['command', 'room_command', 'group_command', 'scene_run', 'scene_off']);
 const HOME_WRITE_ACTIONS = new Set(['automation_enable', 'automation_save', 'automation_delete']);
-const HOME_ASSIGN_ACTIONS = new Set(['room', 'group']);
+const HOME_ASSIGN_ACTIONS = new Set(['room', 'group', 'rename', 'room_save', 'group_save']);
+let homeMetaSaveChain = Promise.resolve();
+
+function enqueueHomeMetaSave(task) {
+    const run = homeMetaSaveChain.then(() => task(), () => task());
+    homeMetaSaveChain = run.catch(() => {});
+    return run;
+}
 let homeDashEpoch = 0;
 let homeAbort = null;
 let homeControlBusy = 0;
@@ -8154,19 +8161,21 @@ async function saveHomeDeviceName(input) {
         .find((d) => d.id === id);
     if (current && String(current.name || '') === name) return;
     input.dataset.homeNameSaving = '1';
-    try {
-        const data = await homeApi({ action: 'rename', id, name });
-        if (!data.ok) throw new Error(data.error || 'Could not rename');
-        const next = name || String(current?.default_name || name);
-        if (current) current.name = next;
-        if (!name && current?.default_name) input.value = current.default_name;
-        showToast('Name saved', 'success');
-    } catch (err) {
-        showToast(err.message || 'Could not rename', 'error');
-        if (current) input.value = current.name || '';
-    } finally {
-        delete input.dataset.homeNameSaving;
-    }
+    return enqueueHomeMetaSave(async () => {
+        try {
+            const data = await homeApi({ action: 'rename', id, name });
+            if (!data.ok) throw new Error(data.error || 'Could not rename');
+            const next = name || String(current?.default_name || name);
+            if (current) current.name = next;
+            if (!name && current?.default_name) input.value = current.default_name;
+            showToast('Name saved', 'success');
+        } catch (err) {
+            showToast(err.message || 'Could not rename', 'error');
+            if (current) input.value = current.name || '';
+        } finally {
+            delete input.dataset.homeNameSaving;
+        }
+    });
 }
 
 async function saveHomeRoomName(input) {
@@ -8176,17 +8185,19 @@ async function saveHomeRoomName(input) {
     const current = (homeDash.rooms || []).find((r) => r.id === id);
     if (current && String(current.name || '') === name) return;
     input.dataset.homeNameSaving = '1';
-    try {
-        const data = await homeApi({ action: 'room_save', id, name });
-        if (!data.ok) throw new Error(data.error || 'Could not rename room');
-        if (current && data.room?.name) current.name = data.room.name;
-        showToast('Room name saved', 'success');
-    } catch (err) {
-        showToast(err.message || 'Could not rename room', 'error');
-        if (current) input.value = current.name || '';
-    } finally {
-        delete input.dataset.homeNameSaving;
-    }
+    return enqueueHomeMetaSave(async () => {
+        try {
+            const data = await homeApi({ action: 'room_save', id, name });
+            if (!data.ok) throw new Error(data.error || 'Could not rename room');
+            if (current && data.room?.name) current.name = data.room.name;
+            showToast('Room name saved', 'success');
+        } catch (err) {
+            showToast(err.message || 'Could not rename room', 'error');
+            if (current) input.value = current.name || '';
+        } finally {
+            delete input.dataset.homeNameSaving;
+        }
+    });
 }
 
 async function saveHomeGroupName(input) {
@@ -8196,17 +8207,19 @@ async function saveHomeGroupName(input) {
     const current = (homeDash.rooms || []).flatMap((r) => r.groups || []).find((g) => g.id === id);
     if (current && String(current.name || '') === name) return;
     input.dataset.homeNameSaving = '1';
-    try {
-        const data = await homeApi({ action: 'group_save', id, name });
-        if (!data.ok) throw new Error(data.error || 'Could not rename group');
-        if (current && data.group?.name) current.name = data.group.name;
-        showToast('Group name saved', 'success');
-    } catch (err) {
-        showToast(err.message || 'Could not rename group', 'error');
-        if (current) input.value = current.name || '';
-    } finally {
-        delete input.dataset.homeNameSaving;
-    }
+    return enqueueHomeMetaSave(async () => {
+        try {
+            const data = await homeApi({ action: 'group_save', id, name });
+            if (!data.ok) throw new Error(data.error || 'Could not rename group');
+            if (current && data.group?.name) current.name = data.group.name;
+            showToast('Group name saved', 'success');
+        } catch (err) {
+            showToast(err.message || 'Could not rename group', 'error');
+            if (current) input.value = current.name || '';
+        } finally {
+            delete input.dataset.homeNameSaving;
+        }
+    });
 }
 
 function homeCommandErrorMessage(err, fallback, heater = false) {
@@ -8267,27 +8280,29 @@ function refreshHomeRoomCounts() {
 }
 
 async function saveHomeAssignment(payload, id, prevRoom, prevGroup, fallback) {
-    try {
-        const data = await homeApi(payload);
-        if (!data.ok) throw new Error(data.error || fallback);
-        return true;
-    } catch (err) {
-        let failed = err;
-        if (isAbortError(err)) {
-            try {
-                const data = await homeApi(payload);
-                if (!data.ok) throw new Error(data.error || fallback);
-                return true;
-            } catch (retryErr) {
-                failed = retryErr;
+    return enqueueHomeMetaSave(async () => {
+        try {
+            const data = await homeApi(payload);
+            if (!data.ok) throw new Error(data.error || fallback);
+            return true;
+        } catch (err) {
+            let failed = err;
+            if (isAbortError(err)) {
+                try {
+                    const data = await homeApi(payload);
+                    if (!data.ok) throw new Error(data.error || fallback);
+                    return true;
+                } catch (retryErr) {
+                    failed = retryErr;
+                }
             }
+            applyHomeDeviceRoom(id, prevRoom);
+            applyHomeDeviceGroup(id, prevGroup);
+            renderHomeDashboard(homeDash, { replace: true });
+            showToast(homeMetaErrorMessage(failed, fallback), 'error');
+            return false;
         }
-        applyHomeDeviceRoom(id, prevRoom);
-        applyHomeDeviceGroup(id, prevGroup);
-        renderHomeDashboard(homeDash, { replace: true });
-        showToast(homeMetaErrorMessage(failed, fallback), 'error');
-        return false;
-    }
+    });
 }
 
 function applyHomeDeviceGroup(id, groupId) {
@@ -8756,20 +8771,24 @@ function bindHomeDashboard() {
     els.settingsUnifiDoorsTileSensors?.addEventListener('change', (event) => {
         saveHomeDoorsTileSensors(Boolean(event.currentTarget?.checked));
     });
-    document.getElementById('home-manage-toggle')?.addEventListener('click', () => {
+    document.getElementById('home-manage-toggle')?.addEventListener('click', async () => {
         homeManageOpen = !homeManageOpen;
         if (homeManageOpen) abortPanelGets();
         applyHomeManageUi();
         if (homeDash) renderHomeDashboard(homeDash);
-        if (!homeManageOpen) loadHomeDashboard({ patch: true });
+        if (!homeManageOpen) {
+            // Wait for in-flight rename/room saves before refreshing from disk.
+            await homeMetaSaveChain.catch(() => {});
+            loadHomeDashboard({ patch: true });
+        }
     });
     document.getElementById('home-card')?.addEventListener('focusout', (event) => {
         const deviceName = event.target.closest?.('[data-home-name]');
-        if (deviceName) saveHomeDeviceName(deviceName);
+        if (deviceName) void saveHomeDeviceName(deviceName);
         const roomName = event.target.closest?.('[data-home-room-name]');
-        if (roomName) saveHomeRoomName(roomName);
+        if (roomName) void saveHomeRoomName(roomName);
         const groupName = event.target.closest?.('[data-home-group-name]');
-        if (groupName) saveHomeGroupName(groupName);
+        if (groupName) void saveHomeGroupName(groupName);
     });
     document.getElementById('home-card')?.addEventListener('keydown', (event) => {
         if (event.key !== 'Enter') return;

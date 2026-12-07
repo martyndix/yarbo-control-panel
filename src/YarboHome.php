@@ -54,6 +54,11 @@ final class YarboHome
 
     private int $loadedSize = -1;
 
+    /** @var resource|null Exclusive flock for home.json mutations (shared with Matter agent). */
+    private $storeLockFh = null;
+
+    private int $storeLockDepth = 0;
+
     /** @var array{via: string, name: string}|null */
     private ?array $commandTrigger = null;
 
@@ -79,6 +84,89 @@ final class YarboHome
     public function storePath(): string
     {
         return $this->projectRoot . '/data/home.json';
+    }
+
+    public function storeLockPath(): string
+    {
+        return $this->storePath() . '.lock';
+    }
+
+    /**
+     * Run a home.json read-modify-write under the lock shared with matter_agent.
+     * Forces a fresh load so rematch cannot clobber a just-saved room/name.
+     *
+     * @template T
+     * @param callable(array<string, mixed> &$store): T $mutator
+     * @return T
+     */
+    private function withStoreLock(callable $mutator): mixed
+    {
+        $this->acquireStoreLock();
+        try {
+            $this->forgetLoadedStore();
+            $store = $this->load();
+            // Mutators take &$store so room/name edits persist into write().
+            $result = $mutator($store);
+            if ($result !== false) {
+                $this->write($store);
+            }
+
+            return $result;
+        } finally {
+            $this->releaseStoreLock();
+        }
+    }
+
+    private function forgetLoadedStore(): void
+    {
+        $this->loadedStore = null;
+        $this->loadedMtime = -1;
+        $this->loadedSize = -1;
+    }
+
+    private function acquireStoreLock(): void
+    {
+        if ($this->storeLockDepth > 0) {
+            $this->storeLockDepth++;
+
+            return;
+        }
+        $path = $this->storeLockPath();
+        $dir = dirname($path);
+        if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) {
+            return;
+        }
+        $fh = @fopen($path, 'c+');
+        if ($fh === false) {
+            return;
+        }
+        $deadline = microtime(true) + 8.0;
+        while (!@flock($fh, LOCK_EX | LOCK_NB)) {
+            if (microtime(true) >= $deadline) {
+                fclose($fh);
+
+                return;
+            }
+            usleep(50000);
+        }
+        $this->storeLockFh = $fh;
+        $this->storeLockDepth = 1;
+    }
+
+    private function releaseStoreLock(): void
+    {
+        if ($this->storeLockDepth <= 0) {
+            return;
+        }
+        $this->storeLockDepth--;
+        if ($this->storeLockDepth > 0) {
+            return;
+        }
+        if (is_resource($this->storeLockFh)) {
+            @flock($this->storeLockFh, LOCK_UN);
+            @fclose($this->storeLockFh);
+        }
+        $this->storeLockFh = null;
     }
 
     /**
@@ -300,58 +388,61 @@ final class YarboHome
      */
     public function saveMeta(array $input): bool
     {
-        $store = $this->load();
-        if (isset($input['names']) && is_array($input['names'])) {
-            foreach ($input['names'] as $id => $name) {
-                $id = trim((string) $id);
-                $name = YarboHub::normalizeDisplayName((string) $name, 48);
-                if ($id === '') {
-                    continue;
-                }
-                if ($name === '') {
-                    unset($store['names'][$id]);
-                } else {
-                    $store['names'][$id] = $name;
-                }
-            }
-        }
-        if (isset($input['rooms']) && is_array($input['rooms'])) {
-            $known = [];
-            foreach ($store['room_defs'] as $def) {
-                $known[(string) ($def['id'] ?? '')] = true;
-            }
-            foreach ($input['rooms'] as $id => $room) {
-                $id = trim((string) $id);
-                $room = trim((string) $room);
-                if ($id === '') {
-                    continue;
-                }
-                if ($room === '' || !isset($known[$room])) {
-                    unset($store['rooms'][$id]);
-                    unset($store['groups'][$id]);
-                } else {
-                    $store['rooms'][$id] = $room;
-                    $gid = (string) ($store['groups'][$id] ?? '');
-                    if ($gid !== '' && ($this->groupRoomId($store, $gid) !== $room)) {
-                        unset($store['groups'][$id]);
+        $ok = $this->withStoreLock(function (array &$store) use ($input): bool {
+            if (isset($input['names']) && is_array($input['names'])) {
+                foreach ($input['names'] as $id => $name) {
+                    $id = trim((string) $id);
+                    $name = YarboHub::normalizeDisplayName((string) $name, 48);
+                    if ($id === '') {
+                        continue;
+                    }
+                    if ($name === '') {
+                        unset($store['names'][$id]);
+                    } else {
+                        $store['names'][$id] = $name;
                     }
                 }
             }
-        }
-        if (isset($input['contact_kind']) && is_array($input['contact_kind'])) {
-            if (!isset($store['contact_kind']) || !is_array($store['contact_kind'])) {
-                $store['contact_kind'] = [];
-            }
-            foreach ($input['contact_kind'] as $id => $role) {
-                $id = trim((string) $id);
-                if ($id === '') {
-                    continue;
+            if (isset($input['rooms']) && is_array($input['rooms'])) {
+                $known = [];
+                foreach ($store['room_defs'] as $def) {
+                    $known[(string) ($def['id'] ?? '')] = true;
                 }
-                $store['contact_kind'][$id] = self::normalizeContactRole($role);
+                foreach ($input['rooms'] as $id => $room) {
+                    $id = trim((string) $id);
+                    $room = trim((string) $room);
+                    if ($id === '') {
+                        continue;
+                    }
+                    if ($room === '' || !isset($known[$room])) {
+                        unset($store['rooms'][$id]);
+                        unset($store['groups'][$id]);
+                    } else {
+                        $store['rooms'][$id] = $room;
+                        $gid = (string) ($store['groups'][$id] ?? '');
+                        if ($gid !== '' && ($this->groupRoomId($store, $gid) !== $room)) {
+                            unset($store['groups'][$id]);
+                        }
+                    }
+                }
             }
-        }
+            if (isset($input['contact_kind']) && is_array($input['contact_kind'])) {
+                if (!isset($store['contact_kind']) || !is_array($store['contact_kind'])) {
+                    $store['contact_kind'] = [];
+                }
+                foreach ($input['contact_kind'] as $id => $role) {
+                    $id = trim((string) $id);
+                    if ($id === '') {
+                        continue;
+                    }
+                    $store['contact_kind'][$id] = self::normalizeContactRole($role);
+                }
+            }
 
-        return $this->write($store);
+            return true;
+        });
+
+        return $ok === true;
     }
 
     /**
@@ -2750,16 +2841,18 @@ final class YarboHome
      */
     public function saveRoom(array $input): array
     {
-        $store = $this->load();
         $id = trim((string) ($input['id'] ?? ''));
         $name = YarboHub::normalizeDisplayName((string) ($input['name'] ?? ''), 32);
         if ($name === '') {
             return ['ok' => false, 'error' => 'Room needs a name'];
         }
-        if ($id === '') {
-            $id = 'r' . bin2hex(random_bytes(3));
-            $store['room_defs'][] = ['id' => $id, 'name' => $name];
-        } else {
+        $out = $this->withStoreLock(function (array &$store) use (&$id, $name): array|false {
+            if ($id === '') {
+                $id = 'r' . bin2hex(random_bytes(3));
+                $store['room_defs'][] = ['id' => $id, 'name' => $name];
+
+                return ['ok' => true, 'room' => ['id' => $id, 'name' => $name]];
+            }
             $found = false;
             foreach ($store['room_defs'] as $i => $def) {
                 if (($def['id'] ?? '') === $id) {
@@ -2769,12 +2862,16 @@ final class YarboHome
                 }
             }
             if (!$found) {
-                return ['ok' => false, 'error' => 'Unknown room'];
+                return false;
             }
-        }
-        $this->write($store);
 
-        return ['ok' => true, 'room' => ['id' => $id, 'name' => $name]];
+            return ['ok' => true, 'room' => ['id' => $id, 'name' => $name]];
+        });
+        if ($out === false) {
+            return ['ok' => false, 'error' => 'Unknown room'];
+        }
+
+        return is_array($out) ? $out : ['ok' => false, 'error' => 'Could not save'];
     }
 
     /**
@@ -2816,11 +2913,14 @@ final class YarboHome
         if ($deviceId === '') {
             return ['ok' => false, 'error' => 'Pick a device'];
         }
-        $store = $this->load();
-        if ($roomId === '') {
-            unset($store['rooms'][$deviceId]);
-            unset($store['groups'][$deviceId]);
-        } else {
+
+        $out = $this->withStoreLock(function (array &$store) use ($deviceId, $roomId): array|false {
+            if ($roomId === '') {
+                unset($store['rooms'][$deviceId]);
+                unset($store['groups'][$deviceId]);
+
+                return ['ok' => true];
+            }
             $known = false;
             foreach ($store['room_defs'] as $def) {
                 if (($def['id'] ?? '') === $roomId) {
@@ -2829,17 +2929,21 @@ final class YarboHome
                 }
             }
             if (!$known) {
-                return ['ok' => false, 'error' => 'Unknown room'];
+                return false;
             }
             $store['rooms'][$deviceId] = $roomId;
             $gid = (string) ($store['groups'][$deviceId] ?? '');
             if ($gid !== '' && $this->groupRoomId($store, $gid) !== $roomId) {
                 unset($store['groups'][$deviceId]);
             }
-        }
-        $this->write($store);
 
-        return ['ok' => true];
+            return ['ok' => true];
+        });
+        if ($out === false) {
+            return ['ok' => false, 'error' => 'Unknown room'];
+        }
+
+        return is_array($out) ? $out : ['ok' => false, 'error' => 'Could not save'];
     }
 
     /**
@@ -2888,27 +2992,30 @@ final class YarboHome
      */
     public function saveGroup(array $input): array
     {
-        $store = $this->load();
         $id = trim((string) ($input['id'] ?? ''));
         $roomId = trim((string) ($input['room_id'] ?? ''));
         $name = YarboHub::normalizeDisplayName((string) ($input['name'] ?? ''), 32);
         if ($name === '') {
             return ['ok' => false, 'error' => 'Group needs a name'];
         }
-        if ($id === '') {
-            $knownRoom = false;
-            foreach ($store['room_defs'] as $def) {
-                if (($def['id'] ?? '') === $roomId) {
-                    $knownRoom = true;
-                    break;
+        $creating = $id === '';
+        $out = $this->withStoreLock(function (array &$store) use (&$id, &$roomId, $name): array|false {
+            if ($id === '') {
+                $knownRoom = false;
+                foreach ($store['room_defs'] as $def) {
+                    if (($def['id'] ?? '') === $roomId) {
+                        $knownRoom = true;
+                        break;
+                    }
                 }
+                if (!$knownRoom) {
+                    return false;
+                }
+                $id = 'g' . bin2hex(random_bytes(3));
+                $store['group_defs'][] = ['id' => $id, 'name' => $name, 'room_id' => $roomId];
+
+                return ['ok' => true, 'group' => ['id' => $id, 'name' => $name, 'room_id' => $roomId]];
             }
-            if (!$knownRoom) {
-                return ['ok' => false, 'error' => 'Pick a room first'];
-            }
-            $id = 'g' . bin2hex(random_bytes(3));
-            $store['group_defs'][] = ['id' => $id, 'name' => $name, 'room_id' => $roomId];
-        } else {
             $found = false;
             foreach ($store['group_defs'] as $i => $def) {
                 if (($def['id'] ?? '') === $id) {
@@ -2919,12 +3026,16 @@ final class YarboHome
                 }
             }
             if (!$found) {
-                return ['ok' => false, 'error' => 'Unknown group'];
+                return false;
             }
-        }
-        $this->write($store);
 
-        return ['ok' => true, 'group' => ['id' => $id, 'name' => $name, 'room_id' => $roomId]];
+            return ['ok' => true, 'group' => ['id' => $id, 'name' => $name, 'room_id' => $roomId]];
+        });
+        if ($out === false) {
+            return ['ok' => false, 'error' => $creating ? 'Pick a room first' : 'Unknown group'];
+        }
+
+        return is_array($out) ? $out : ['ok' => false, 'error' => 'Could not save'];
     }
 
     /**
@@ -2961,22 +3072,27 @@ final class YarboHome
         if ($deviceId === '') {
             return ['ok' => false, 'error' => 'Pick a device'];
         }
-        $store = $this->load();
-        if ($groupId === '') {
-            unset($store['groups'][$deviceId]);
-            $this->write($store);
+
+        $out = $this->withStoreLock(function (array &$store) use ($deviceId, $groupId): array|false {
+            if ($groupId === '') {
+                unset($store['groups'][$deviceId]);
+
+                return ['ok' => true];
+            }
+            $roomId = $this->groupRoomId($store, $groupId);
+            if ($roomId === '') {
+                return false;
+            }
+            $store['groups'][$deviceId] = $groupId;
+            $store['rooms'][$deviceId] = $roomId;
 
             return ['ok' => true];
-        }
-        $roomId = $this->groupRoomId($store, $groupId);
-        if ($roomId === '') {
+        });
+        if ($out === false) {
             return ['ok' => false, 'error' => 'Unknown group'];
         }
-        $store['groups'][$deviceId] = $groupId;
-        $store['rooms'][$deviceId] = $roomId;
-        $this->write($store);
 
-        return ['ok' => true];
+        return is_array($out) ? $out : ['ok' => false, 'error' => 'Could not save'];
     }
 
     /**
