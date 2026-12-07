@@ -1557,9 +1557,9 @@ final class YarboHome
                 $this->cancelMotorPendingOff($id);
             }
         }
-        // Long enough for a heater write, short enough that a stuck Matter
-        // server cannot occupy a panel worker until the browser aborts.
-        $timeout = $kind === self::KIND_HEATER ? 20.0 : 12.0;
+        // Long enough for a Hue Bridge device_command retry under subscribe load
+        // (agent may wait ~12s twice). Keep below the browser abort window.
+        $timeout = 28.0;
         // Vacuum Start needs the current agent binary after Settings update.
         if ($kind === self::KIND_VACUUM) {
             $probe = $agent->ping();

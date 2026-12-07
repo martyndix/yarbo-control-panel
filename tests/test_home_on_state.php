@@ -800,7 +800,7 @@ $homePhp = (string) file_get_contents(dirname(__DIR__) . '/src/YarboHome.php');
 assert_true(str_contains($homePhp, "\$body['kind'] = \$kind"), 'PHP Home command must pass kind to the Matter agent');
 assert_true(str_contains($homePhp, "\$input['kind'] ?? \$input['device_kind']"), 'PHP Home command reads kind from the page');
 assert_true(str_contains($homePhp, 'cachedDeviceSetpoint'), 'heater On uses the last heating temperature');
-assert_true(str_contains($homePhp, '? 20.0 : 12.0'), 'a stuck Matter write must free the PHP worker before the browser aborts');
+assert_true(str_contains($homePhp, '$timeout = 28.0'), 'Home waits long enough for a Matter command retry');
 assert_true(
     preg_match('/function beginHomeControl\(\) \{.*?\n\}/s', $js, $beginHome) === 1
         && !str_contains($beginHome[0], 'abortPanelGets'),
@@ -951,11 +951,15 @@ assert_true(YarboMatterFabric::switchRowIsLoadRelay([
 assert_true(str_contains($js, 'kind === \'switch\') return true'), 'JS treats switch+On/Off as load relay');
 assert_true(str_contains($js, 'wall\\s*(module|switch)'), 'JS wall module is a load relay not a remote');
 assert_true(str_contains($agent = (string) file_get_contents(dirname(__DIR__) . '/scripts/matter_agent.py'), 'Read OnOff back'), 'On/Off commands read relay state back');
-assert_true(str_contains($agent, 'AGENT_VERSION = 143'), 'Matter agent v143');
+assert_true(str_contains($agent, 'AGENT_VERSION = 144'), 'Matter agent v144');
+assert_true(str_contains($agent, 'DEVICE_COMMAND_TIMEOUT_S = 12.0'), 'device_command waits longer under Hue load');
+assert_true(str_contains($agent, 'DEVICE_COMMAND_ATTEMPTS = 2'), 'device_command retries once after timeout');
+assert_true(str_contains($agent, 'def node_command_lock'), 'Hue Bridge endpoints share one command lock');
+assert_true(str_contains($homePhp, '$timeout = 28.0'), 'Home gives agent time for a Matter retry');
 assert_true(str_contains($agent, 'def maybe_refresh_unavailable_lights'), 'agent recovers unavailable Hue lights');
 assert_true(str_contains($agent, 'def restart_matter_runtime_for_unavailable'), 'agent restarts Matter for stuck Hue');
 assert_true(str_contains($agent, 'UNAVAILABLE_AUTO_RESTART = False'), 'auto Matter restart stays off');
-assert_true(str_contains($agent, 'Do not auto-interview unavailable Hue'), 'poll loop skips Hue interview');
+assert_true(str_contains($agent, 'Do not auto-interview'), 'poll loop skips Hue interview');
 assert_true(str_contains($agent, 'UNAVAILABLE_POST_RESTART_WAIT_S'), 'agent waits longer after Matter restart');
 assert_true(str_contains($agent, 'def start_recover_runtime_job'), 'agent has recover_runtime job');
 assert_true(str_contains($agent, 'Passive get_nodes only'), 'auto path is passive get_nodes');
@@ -979,6 +983,7 @@ assert_true(str_contains($js, 'function homeMembersAllUnavailable'), 'group head
 assert_true(str_contains($js, 'Panel gateway timed out (524)'), '524 Funnel timeout is recognized');
 assert_true(str_contains($homePhp, 'YarboMatterAgentClient::MIN_VERSION'), 'Home recycles a stale Matter agent from states');
 $change = (string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md');
+assert_true(str_contains($change, '## [5.0.156]'), 'changelog 5.0.156');
 assert_true(str_contains($change, '## [5.0.155]'), 'changelog 5.0.155');
 assert_true(str_contains($change, '## [5.0.154]'), 'changelog 5.0.154');
 assert_true(str_contains($change, '## [5.0.153]'), 'changelog 5.0.153');

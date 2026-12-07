@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.156] - 2026-12-07
+
+### Fixed
+
+- Home light / plug taps could toast **Matter server timed out** while the Hue Bridge was busy re-subscribing: On/Off used a single 8s wait and several endpoints could hit the same CHIP node at once. Commands now wait longer with one retry, serialize per Matter node, and the panel gives the agent enough time. Matter agent **v144**.
+
 ## [5.0.155] - 2026-12-07
 
 ### Fixed
