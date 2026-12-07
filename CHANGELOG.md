@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.165] - 2026-12-07
+
+### Fixed
+- Home: after a Hue Bridge re-pair, **Use live Hue Bridge** rematches rooms from the live Bridge attribute dump (not the stale live-list endpoint numbers), so taps stop aiming at the wrong CHIP endpoints. Light commands no longer wait on inline Matter recover (that was the PHP “Matter command timed out” toast). Matter agent **v153**.
+
 ## [5.0.164] - 2026-12-07
 
 ### Fixed

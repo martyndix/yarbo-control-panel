@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -31,24 +33,48 @@ def _node(node_id: int, *, available: bool, vendor: str, product: str, is_bridge
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 152, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 153, agent.AGENT_VERSION
+    with tempfile.TemporaryDirectory() as tmp:
+        _run_adopt(Path(tmp))
 
+
+def _run_adopt(root: Path) -> None:
+    data = root / "data"
+    data.mkdir()
+    home = {
+        "names": {"12:10": "Spot 1"},
+        "rooms": {"12:10": "landing"},
+        "groups": {},
+        "hidden": [],
+        "last_devices": [{"id": "12:10", "node_id": 12, "endpoint": 10, "name": "Spot 1"}],
+    }
+    (data / "home.json").write_text(json.dumps(home), encoding="utf-8")
+    (data / "home-automations.json").write_text("{}", encoding="utf-8")
+    agent.ROOT = root
+
+    live13 = _node(13, available=True, vendor="Signify Netherlands B.V.", product="BSB003")
+    live13["attributes"] = {
+        **live13["attributes"],
+        "96/6/0": False,
+        "96/57/5": "Spot 1",
+    }
     fabric = [
         _node(11, available=True, vendor="SwitchBot", product="Floor Cleaning Robot S10"),
         _node(12, available=False, vendor="Signify Netherlands B.V.", product="BSB003"),
-        _node(13, available=True, vendor="Signify Netherlands B.V.", product="BSB003"),
+        live13,
         _node(23, available=True, vendor="Roborock", product="K11+"),
     ]
     rpc_calls: list[str] = []
+    endpoint_remaps: list[tuple[str, str]] = []
 
     def fake_rpc(command, args=None, **kwargs):
         rpc_calls.append(f"{command}:{kwargs.get('channel')}")
         if command == "get_nodes":
-            # Simulate a slow Matter path: first call can fail; disk/live fallback
-            # still lets adopt finish without timing out the panel.
             if kwargs.get("channel") == agent.POLL_CHANNEL:
                 return {"ok": True, "result": fabric}
             return {"ok": False, "error": "busy"}
+        if command == "get_node" and (args or {}).get("node_id") == 13:
+            return {"ok": True, "result": live13}
         return {"ok": False, "error": f"unexpected {command}"}
 
     agent.matter_rpc = fake_rpc  # type: ignore[method-assign]
@@ -67,6 +93,9 @@ def main() -> None:
     remaps: list[tuple[int, int]] = []
     agent.persist_remapped_node = (  # type: ignore[method-assign]
         lambda old, new: remaps.append((old, new)) or 17
+    )
+    agent.persist_remapped_endpoint = (  # type: ignore[method-assign]
+        lambda old_id, new_id: endpoint_remaps.append((old_id, new_id)) or 2
     )
     live_rows = [
         {"id": "12:10", "node_id": 12, "available": False, "name": "Spot 1"},
@@ -96,6 +125,9 @@ def main() -> None:
     assert any(r.get("id") == "13:10" and r.get("available") is True for r in agent._live_devices), agent._live_devices
     assert "12" in str(row.get("message") or "") and "13" in str(row.get("message") or ""), row
     assert "try a light" in str(row.get("message") or "").lower(), row
+    assert ("12:10", "13:96") in endpoint_remaps or ("13:10", "13:96") in endpoint_remaps, endpoint_remaps
+    assert int(row.get("live_names") or 0) >= 1, row
+    assert "Rematched" in str(row.get("message") or ""), row
     subscribe_started.wait(1.0)
     assert subscribe_started.is_set()
     assert 13 in interviewed or subscribe_started.is_set()
