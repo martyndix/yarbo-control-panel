@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 132
+AGENT_VERSION = 133
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -227,7 +227,9 @@ SCAN_RETRY_WAIT_S = 10.0
 # Re-check them often enough that a Hue Bridge that comes back (or needs a
 # short interview) does not stay Unavailable until the 15-minute scan.
 UNAVAILABLE_REFRESH_S = 45.0
+UNAVAILABLE_ESCALATE_AFTER = 2
 _unavailable_refresh_at = 0.0
+_unavailable_fail_counts: dict[int, int] = {}
 # Background reads share the Matter server with light commands. Keep each one
 # short, and leave a node alone after it fails to answer so the next tap is
 # not queued behind another full-bridge colour read.
@@ -4980,6 +4982,10 @@ def remember_live_devices(devices: list[dict[str, Any]]) -> None:
             device_id = str(item.get("id") or "")
             prev = previous.get(device_id)
             item = stabilize_motion(prev, _prefer_richer_row(prev, item))
+            # Availability comes from the Matter server node list. Never keep a
+            # stale available=false because a thinner recovery snapshot scored lower.
+            if "available" in row:
+                item["available"] = bool(row.get("available"))
             patched_at = float((prev or {}).get("_patched_at") or 0)
             if prev is not None and patched_at > 0 and (now - patched_at) < STICKY_HOLD:
                 keys = prev.get("_sticky_keys") or STICKY_STATE_KEYS
@@ -6165,9 +6171,19 @@ def light_poll_groups() -> dict[int, list[int]]:
     return groups
 
 
+def _row_looks_hue_light(row: dict[str, Any]) -> bool:
+    if bool(row.get("bridge")):
+        return True
+    blob = " ".join(
+        str(row.get(key) or "")
+        for key in ("name", "product", "source", "vendor")
+    ).lower()
+    return "hue" in blob or "signify" in blob or "philips" in blob
+
+
 def unavailable_light_node_ids() -> list[int]:
-    """Matter node ids for lights/groups the server currently marks unavailable."""
-    found: list[int] = []
+    """Matter node ids for lights marked unavailable (Hue Bridge first)."""
+    scored: list[tuple[int, int]] = []
     seen: set[int] = set()
     for row in current_live_devices():
         if not isinstance(row, dict) or row.get("available") is not False:
@@ -6187,17 +6203,18 @@ def unavailable_light_node_ids() -> list[int]:
         if node_id <= 0 or node_id in seen:
             continue
         seen.add(node_id)
-        found.append(node_id)
-    return found
+        scored.append((0 if _row_looks_hue_light(row) else 1, node_id))
+    scored.sort()
+    return [node_id for _, node_id in scored]
 
 
 def maybe_refresh_unavailable_lights() -> None:
     """Bring Hue Bridge (and other) lights back when poll skips them as unavailable.
 
-    Poll correctly avoids reading available=false nodes. Without this, a Hue
-    Bridge that later becomes reachable can stay Unavailable while other Matter
-    devices still poll successfully — Hue/Apple apps keep working on other
-    fabrics, which is what the screenshot looked like.
+    Poll correctly avoids reading available=false nodes. A cheap get_nodes is
+    not enough when CHIP still marks the Hue Bridge unavailable — interview and
+    wait like a tap would, then escalate to a fabric reload (or forced scan on a
+    shared HA matter-server) after a couple of failures.
     """
     global _unavailable_refresh_at
     if poll_paused():
@@ -6207,16 +6224,54 @@ def maybe_refresh_unavailable_lights() -> None:
         return
     stuck = unavailable_light_node_ids()
     if not stuck:
+        for node_id in list(_unavailable_fail_counts):
+            _unavailable_fail_counts.pop(node_id, None)
         return
     _unavailable_refresh_at = now + UNAVAILABLE_REFRESH_S
     refresh_live_from_nodes()
     still = unavailable_light_node_ids()
     if not still or poll_paused():
+        for node_id in list(_unavailable_fail_counts):
+            if node_id not in still:
+                _unavailable_fail_counts.pop(node_id, None)
         return
-    interview_node_ids(still[:SCAN_NODE_CAP])
+    for node_id in still[:SCAN_NODE_CAP]:
+        if poll_paused():
+            return
+        recover_unavailable_node(node_id)
     if poll_paused():
         return
     refresh_live_from_nodes()
+    leftover = set(unavailable_light_node_ids())
+    for node_id in still:
+        if node_id in leftover:
+            _unavailable_fail_counts[node_id] = _unavailable_fail_counts.get(node_id, 0) + 1
+        else:
+            _unavailable_fail_counts.pop(node_id, None)
+    escalate = [
+        node_id
+        for node_id in still
+        if node_id in leftover and _unavailable_fail_counts.get(node_id, 0) >= UNAVAILABLE_ESCALATE_AFTER
+    ]
+    if not escalate or poll_paused():
+        return
+    print(
+        f"matter: escalating unavailable light recover for node(s) {escalate}",
+        flush=True,
+    )
+    if shared_matter_container():
+        scan_existing_nodes(force=True)
+    else:
+        restored = persist_node_stubs_and_reload()
+        if restored:
+            wait_any_node_available(escalate, 35.0)
+            interview_node_ids(escalate)
+            wait_any_node_available(escalate, 20.0)
+    if poll_paused():
+        return
+    refresh_live_from_nodes()
+    for node_id in escalate:
+        _unavailable_fail_counts[node_id] = 0
 
 
 def refresh_live_from_nodes() -> bool:
@@ -6489,6 +6544,8 @@ def _prefer_richer_row(current: dict[str, Any] | None, incoming: dict[str, Any])
             kept["on"] = item.get("on")
         if item.get("brightness") is not None:
             kept["brightness"] = item.get("brightness")
+    if "available" in item:
+        kept["available"] = item.get("available")
     return kept
 
 
@@ -11810,6 +11867,7 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
         return {
             "ok": True,
             "devices": current_live_devices(),
+            "version": AGENT_VERSION,
         }
     if op == "scan":
         return scan_existing_nodes(force=True)

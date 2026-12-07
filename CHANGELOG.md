@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.144] - 2026-12-07
+
+### Fixed
+
+- All Philips Hue lights stayed **Unavailable** while IKEA Matter lights still worked. The Hue Bridge Matter node needed a real interview+wait (and, after repeated failures, a fabric reload / forced scan), not only a quick `get_nodes`. Home also restarts a stale Matter agent when the live states reply is below min version **133**, so an update actually loads the recovery. Do not pair the Hue Bridge again — update the panel, then optionally tap ⚙️ → **Look for devices** once.
+
 ## [5.0.143] - 2026-12-07
 
 ### Fixed

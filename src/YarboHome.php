@@ -4572,6 +4572,13 @@ final class YarboHome
     {
         $agent = YarboMatterAgentClient::fromEnv();
         $result = $agent->request(['op' => 'states'], 2.5, false);
+        // Home polls with spawn=false so an old agent can sit on 8766 after an
+        // update. Recycle it when states reports a version below MIN_VERSION.
+        $version = (int) ($result['version'] ?? 0);
+        if ($version > 0 && $version < YarboMatterAgentClient::MIN_VERSION) {
+            $agent->ensureStarted();
+            $result = $agent->request(['op' => 'states'], 2.5, false);
+        }
         if (($result['ok'] ?? false) !== true) {
             return [];
         }

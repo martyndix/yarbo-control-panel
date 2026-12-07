@@ -947,10 +947,13 @@ assert_true(YarboMatterFabric::switchRowIsLoadRelay([
 assert_true(str_contains($js, 'kind === \'switch\') return true'), 'JS treats switch+On/Off as load relay');
 assert_true(str_contains($js, 'wall\\s*(module|switch)'), 'JS wall module is a load relay not a remote');
 assert_true(str_contains($agent = (string) file_get_contents(dirname(__DIR__) . '/scripts/matter_agent.py'), 'Read OnOff back'), 'On/Off commands read relay state back');
-assert_true(str_contains($agent, 'AGENT_VERSION = 132'), 'Matter agent v132');
+assert_true(str_contains($agent, 'AGENT_VERSION = 133'), 'Matter agent v133');
 assert_true(str_contains($agent, 'def maybe_refresh_unavailable_lights'), 'agent recovers unavailable Hue lights');
+assert_true(str_contains($agent, 'UNAVAILABLE_ESCALATE_AFTER'), 'agent escalates stuck Hue Bridge recover');
 assert_true(str_contains($js, 'function homeMembersAllUnavailable'), 'group headers notice all-unavailable members');
+assert_true(str_contains($homePhp, 'YarboMatterAgentClient::MIN_VERSION'), 'Home recycles a stale Matter agent from states');
 $change = (string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md');
+assert_true(str_contains($change, '## [5.0.144]'), 'changelog 5.0.144');
 assert_true(str_contains($change, '## [5.0.143]'), 'changelog 5.0.143');
 $index = (string) file_get_contents(dirname(__DIR__) . '/public/index.php');
 assert_true(str_contains($index, 'check Hidden, then Look for devices'), 'Home hint says to check Hidden for missing Hue lights');

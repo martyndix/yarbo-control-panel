@@ -495,13 +495,45 @@ def main() -> int:
     calls.clear()
     interviewed: list[int] = []
     agent._unavailable_refresh_at = 0.0
+    agent._unavailable_fail_counts.clear()
     agent._live_devices = [
-        {"id": "9:2", "node_id": 9, "endpoint": 2, "kind": "light", "on": True, "available": False, "name": "Bathroom 1"},
-        {"id": "9:3", "node_id": 9, "endpoint": 3, "kind": "light", "on": True, "available": False, "name": "Bathroom 2"},
+        {
+            "id": "9:2",
+            "node_id": 9,
+            "endpoint": 2,
+            "kind": "light",
+            "on": True,
+            "available": False,
+            "name": "Bathroom 1",
+            "vendor": "Signify Netherlands B.V.",
+            "product": "Hue Bridge",
+            "bridge": True,
+        },
+        {
+            "id": "9:3",
+            "node_id": 9,
+            "endpoint": 3,
+            "kind": "light",
+            "on": True,
+            "available": False,
+            "name": "Bathroom 2",
+            "vendor": "Signify Netherlands B.V.",
+            "bridge": True,
+        },
+        {
+            "id": "4:1",
+            "node_id": 4,
+            "endpoint": 1,
+            "kind": "light",
+            "on": True,
+            "available": False,
+            "name": "IKEA leftover",
+            "vendor": "IKEA of Sweden",
+        },
         {"id": "2:1", "node_id": 2, "endpoint": 1, "kind": "heater", "available": True},
     ]
-    if agent.unavailable_light_node_ids() != [9]:
-        raise SystemExit(f"unavailable light nodes {agent.unavailable_light_node_ids()}")
+    if agent.unavailable_light_node_ids() != [9, 4]:
+        raise SystemExit(f"Hue Bridge must recover before other lights {agent.unavailable_light_node_ids()}")
     if agent.light_poll_groups():
         raise SystemExit(f"unavailable lights must not enter poll groups {agent.light_poll_groups()}")
 
@@ -511,12 +543,16 @@ def main() -> int:
     def fake_recover(command, args=None, timeout=20.0, channel="cmd", listen=True, retries=2):
         calls.append((command, args, channel))
         if command == "get_nodes":
-            # First get_nodes still reports unavailable; interview then brings it back.
+            # First get_nodes still reports unavailable; after interview it is live.
             if not interviewed:
                 stuck = dict(recovered_bridge)
                 stuck["available"] = False
                 return {"ok": True, "result": [stuck]}
             return {"ok": True, "result": [recovered_bridge]}
+        if command == "get_node":
+            node = dict(recovered_bridge)
+            node["available"] = bool(interviewed)
+            return {"ok": True, "result": node}
         if command == "interview_node":
             interviewed.append(int((args or {}).get("node_id") or 0))
             return {"ok": True, "result": None}
@@ -526,7 +562,7 @@ def main() -> int:
     agent.maybe_refresh_unavailable_lights()
     if not any(command == "get_nodes" for command, _args, _ch in calls):
         raise SystemExit(f"unavailable refresh must get_nodes {calls}")
-    if interviewed != [9]:
+    if 9 not in interviewed:
         raise SystemExit(f"unavailable Hue node must be interviewed {interviewed}")
     recovered = agent.current_live_devices()
     if not any(
@@ -539,6 +575,40 @@ def main() -> int:
     agent.maybe_refresh_unavailable_lights()
     if calls or interviewed:
         raise SystemExit(f"unavailable refresh must wait before retrying {calls} {interviewed}")
+
+    # Stale available=false must not stick when a thinner get_nodes snapshot is available.
+    agent._live_devices = [
+        {
+            "id": "9:2",
+            "node_id": 9,
+            "endpoint": 2,
+            "kind": "light",
+            "available": False,
+            "has_on_off": True,
+            "dimmable": True,
+            "colorable": True,
+            "on": True,
+            "brightness": 80,
+            "color_hex": "#ffaa00",
+            "name": "Bathroom 1",
+        }
+    ]
+    agent.remember_live_devices(
+        [
+            {
+                "id": "9:2",
+                "node_id": 9,
+                "endpoint": 2,
+                "kind": "light",
+                "available": True,
+                "has_on_off": True,
+                "name": "Bathroom 1",
+            }
+        ]
+    )
+    sticky = agent.current_live_devices()
+    if not sticky or sticky[0].get("available") is not True:
+        raise SystemExit(f"available must follow get_nodes even when richer cache exists {sticky}")
 
     calls.clear()
     agent._poll_node_backoff.clear()
