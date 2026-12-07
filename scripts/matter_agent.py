@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 137
+AGENT_VERSION = 138
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -225,29 +225,15 @@ FIRST_SCAN_DELAY_S = 90.0
 SCAN_NODE_CAP = 2
 SCAN_POST_INTERVIEW_S = 6.0
 SCAN_RETRY_WAIT_S = 10.0
-# Light poll skips available=false nodes so they do not block the CHIP stack.
-# Re-check them often enough that a Hue Bridge that comes back (or needs a
-# short interview) does not stay Unavailable until the 15-minute scan.
-UNAVAILABLE_REFRESH_S = 45.0
-UNAVAILABLE_ESCALATE_AFTER = 2
-# Soft interview only on the auto path. Auto docker restart thrashed large Hue
-# Bridges (100+ lights): each restart marks every node unavailable, then CHIP
-# takes minutes to re-subscribe — so lights "worked then went off again".
-UNAVAILABLE_HUE_ESCALATE_AFTER = 3
-# Keep auto recover short so Funnel/Cloudflare (~100s origin) is never blocked
-# by interviews that used to run inline on the poll / HTTP path.
-UNAVAILABLE_INTERVIEW_TIMEOUT_S = 20.0
-UNAVAILABLE_WAIT_S = 8.0
-UNAVAILABLE_ESCALATE_WAIT_S = 12.0
+# Today's auto unavailable loop (interview / docker every ~45s) broke Hue.
+# Match the Dec 1 baseline: poll skips available=false; recover only on a tap
+# or a deliberate Look for devices restart. Never interview from the poll loop.
+UNAVAILABLE_REFRESH_S = 15 * 60
 # Manual Matter runtime restart only (Look for devices / recover_runtime).
 # Long cooldown so we never bounce CHIP while a Hue Bridge is still subscribing.
 UNAVAILABLE_RELOAD_COOLDOWN_S = 45 * 60
-UNAVAILABLE_RELOAD_RETRY_S = 45 * 60
 UNAVAILABLE_POST_RESTART_WAIT_S = 180.0
-# Hue must stay unavailable this long before even a manual-looking auto escalate
-# may schedule a runtime restart (still gated off by default below).
-UNAVAILABLE_SUSTAINED_S = 10 * 60
-# Auto path never restarts Docker. Set True only for experiments.
+# Auto path never restarts Docker and never interviews unavailable nodes.
 UNAVAILABLE_AUTO_RESTART = False
 _unavailable_refresh_at = 0.0
 _unavailable_reload_at = 0.0
@@ -1309,11 +1295,13 @@ def recover_unavailable_node(
     interview_timeout: float | None = None,
     wait_s: float | None = None,
 ) -> int:
-    """Interview the saved node, or remap Home + automations onto the live Hue node."""
-    interview_timeout = (
-        UNAVAILABLE_INTERVIEW_TIMEOUT_S if interview_timeout is None else float(interview_timeout)
-    )
-    wait_s = UNAVAILABLE_WAIT_S if wait_s is None else float(wait_s)
+    """Interview the saved node, or remap Home + automations onto the live Hue node.
+
+    Defaults match the pre-today baseline (45s interview, 15s wait). Used from
+    command retries only — not from the background poll loop.
+    """
+    interview_timeout = 45.0 if interview_timeout is None else float(interview_timeout)
+    wait_s = 15.0 if wait_s is None else float(wait_s)
     replacement = replacement_node_id(node_id)
     if replacement:
         persist_remapped_node(node_id, replacement)
@@ -6462,14 +6450,13 @@ def unavailable_light_node_ids() -> list[int]:
 
 
 def maybe_refresh_unavailable_lights(*, background: bool = True) -> None:
-    """Bring Hue Bridge (and other) lights back when poll skips them as unavailable.
+    """Passive get_nodes only — never interview from the poll loop.
 
-    Poll correctly avoids reading available=false nodes. A cheap get_nodes is
-    not enough when CHIP still marks the Hue Bridge unavailable — interview and
-    wait like a tap would. Runs in a background thread by default so Home/status
-    HTTP handlers (and Cloudflare Funnel) are never held for the interview.
+    Pre-today (Dec 1) behaviour: leave unavailable Hue alone until a tap or
+    Look for devices. Cheap get_nodes still lets the UI clear Unavailable once
+    CHIP re-subscribes on its own.
     """
-    global _unavailable_refresh_at
+    global _unavailable_refresh_at, _unavailable_hue_down_since
     if poll_paused() or unavailable_recover_in_flight() or scan_job_is_running():
         return
     now = time.time()
@@ -6477,107 +6464,42 @@ def maybe_refresh_unavailable_lights(*, background: bool = True) -> None:
         return
     stuck = unavailable_light_node_ids()
     if not stuck:
+        _unavailable_hue_down_since = 0.0
         for node_id in list(_unavailable_fail_counts):
             _unavailable_fail_counts.pop(node_id, None)
         return
+    if any(node_id_looks_hue(nid) for nid in stuck):
+        if _unavailable_hue_down_since <= 0:
+            _unavailable_hue_down_since = now
+    else:
+        _unavailable_hue_down_since = 0.0
     _unavailable_refresh_at = now + UNAVAILABLE_REFRESH_S
     if background:
         threading.Thread(
             target=refresh_unavailable_lights_now,
             daemon=True,
-            name="matter-unavailable-recover",
+            name="matter-unavailable-refresh",
         ).start()
         return
     refresh_unavailable_lights_now()
 
 
-def _unavailable_escalate_after(node_id: int) -> int:
-    return (
-        UNAVAILABLE_HUE_ESCALATE_AFTER
-        if node_id_looks_hue(node_id)
-        else UNAVAILABLE_ESCALATE_AFTER
-    )
-
-
 def refresh_unavailable_lights_now() -> None:
-    """Soft-interview stuck lights. Do not auto-restart Matter.
-
-    Auto docker restart made large Hue Bridges flap. Soft interview + get_nodes
-    stay on the auto path; runtime restart is manual (recover_runtime) only.
-    """
-    global _unavailable_recovering, _unavailable_refresh_at, _unavailable_hue_down_since
+    """Refresh live nodes without interviewing (baseline-safe)."""
+    global _unavailable_recovering, _unavailable_hue_down_since
     with _unavailable_recover_lock:
         if _unavailable_recovering:
             return
         _unavailable_recovering = True
     try:
         if command_in_flight() or commission_job_is_running() or scan_job_is_running():
-            # Do not burn the 45s slot when a tap/scan already owns Matter.
-            _unavailable_refresh_at = 0.0
             return
         refresh_live_from_nodes()
         still = unavailable_light_node_ids()
-        hue_still = [nid for nid in still if node_id_looks_hue(nid)]
-        now = time.time()
-        if hue_still:
-            if _unavailable_hue_down_since <= 0:
-                _unavailable_hue_down_since = now
-        else:
-            _unavailable_hue_down_since = 0.0
         if not still:
+            _unavailable_hue_down_since = 0.0
             for node_id in list(_unavailable_fail_counts):
                 _unavailable_fail_counts.pop(node_id, None)
-            return
-        for node_id in still[:SCAN_NODE_CAP]:
-            if command_in_flight() or commission_job_is_running():
-                _unavailable_refresh_at = 0.0
-                return
-            recover_unavailable_node(
-                node_id,
-                interview_timeout=UNAVAILABLE_INTERVIEW_TIMEOUT_S,
-                wait_s=UNAVAILABLE_WAIT_S,
-            )
-        if command_in_flight() or commission_job_is_running():
-            _unavailable_refresh_at = 0.0
-            return
-        refresh_live_from_nodes()
-        leftover = set(unavailable_light_node_ids())
-        for node_id in still:
-            if node_id in leftover:
-                _unavailable_fail_counts[node_id] = _unavailable_fail_counts.get(node_id, 0) + 1
-            else:
-                _unavailable_fail_counts.pop(node_id, None)
-        escalate = [
-            node_id
-            for node_id in still
-            if node_id in leftover
-            and _unavailable_fail_counts.get(node_id, 0) >= _unavailable_escalate_after(node_id)
-        ]
-        if not escalate:
-            return
-        # Soft escalate only: one more interview. Auto Matter restart is off —
-        # it thrashed Hue (worked → Unavailable → worked) on Bridges with 100+ lights.
-        print(
-            f"matter: soft-escalating unavailable light recover for node(s) {escalate} "
-            "(no Matter runtime restart)",
-            flush=True,
-        )
-        for node_id in escalate[:SCAN_NODE_CAP]:
-            if command_in_flight() or commission_job_is_running():
-                _unavailable_refresh_at = 0.0
-                return
-            interview_node_ids([node_id], timeout=UNAVAILABLE_INTERVIEW_TIMEOUT_S)
-            wait_node_available(node_id, UNAVAILABLE_ESCALATE_WAIT_S)
-        refresh_live_from_nodes()
-        if (
-            UNAVAILABLE_AUTO_RESTART
-            and hue_still
-            and _unavailable_hue_down_since > 0
-            and (now - _unavailable_hue_down_since) >= UNAVAILABLE_SUSTAINED_S
-        ):
-            restart_matter_runtime_for_unavailable(
-                reason=f"sustained Hue unavailable nodes {escalate}"
-            )
     finally:
         with _unavailable_recover_lock:
             _unavailable_recovering = False
@@ -7198,7 +7120,8 @@ def start_state_poll() -> None:
                     poll_climate_attributes()
                     _climate_poll_at = time.time() + CLIMATE_POLL_INTERVAL_S
                 expire_stale_motion()
-                maybe_refresh_unavailable_lights()
+                # Do not auto-interview unavailable Hue here — that thrash was
+                # today's regression. Periodic scan stays on the 15m timer.
                 maybe_scan_new_endpoints()
             except Exception as exc:  # noqa: BLE001
                 print(f"matter state poll failed: {exc}", flush=True)
@@ -12299,9 +12222,17 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
         # Cloudflare Funnel never waits ~100s+ for the Hue Bridge interview.
         return scan_existing_nodes(force=True)
     if op == "scan_start":
-        # Soft Hue Bridge interview only. Do not restart Matter here — that
-        # thrashed large Bridges (lights available, then all Unavailable again).
-        return start_scan_job()
+        # One Matter restart when Hue is stuck (45m cooldown). Soft interview
+        # alone never sets available=True; CHIP needs a fresh subscribe.
+        recover_info: dict[str, Any] = {}
+        stuck = unavailable_light_node_ids()
+        if any(node_id_looks_hue(nid) for nid in stuck):
+            recover_info = start_recover_runtime_job(reason="look-for-devices", force=False)
+        started = start_scan_job()
+        msg = str(recover_info.get("message") or "")
+        if msg:
+            started = {**started, "recover_message": msg}
+        return started
     if op == "scan_status":
         want = str(body.get("job_id") or "").strip()
         snap = scan_job_snapshot()

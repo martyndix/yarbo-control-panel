@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.149] - 2026-12-07
+
+### Fixed
+
+- Hue still **Unavailable** after today’s recover attempts: compared to the last stable main (**39c3c24**, Dec 1), the new poll-loop soft-interviews every ~45s were hammering the Hue Bridge. Restored baseline behaviour — no auto interview from the poll loop; tap-to-recover keeps the old 45s/15s timeouts. **Look for devices** may restart Matter **once** (45‑minute cooldown) so CHIP can re-subscribe. Matter agent **v138**.
+
 ## [5.0.148] - 2026-12-07
 
 ### Fixed

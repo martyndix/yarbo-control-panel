@@ -21370,10 +21370,13 @@ document.getElementById('home-scan')?.addEventListener('click', async () => {
     }
     const sleep = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
     try {
-        // Soft Bridge interview only. Auto Matter restart thrashed large Hue setups.
+        // scan_start may kick one Matter restart (45m cooldown) when Hue is stuck.
         // Background job + short polls — a sync 140s wait trips Cloudflare Funnel 524.
         let started = await homeApi({ action: 'scan_start' }, 20000);
         if (!started.ok) throw new Error(started.error || 'Look for devices failed');
+        if (started.recover_message && status) {
+            status.textContent = String(started.recover_message);
+        }
         // Older agent falls back to a finished sync scan inside scan_start.
         if (String(started.status || '') === 'ok' || Number.isFinite(Number(started.added))) {
             const message = started.message || 'Looked for devices';

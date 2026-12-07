@@ -558,29 +558,24 @@ def main() -> int:
             return {"ok": True, "result": None}
         return {"ok": False, "error": "no"}
 
+    # Passive refresh: get_nodes only — never interview (Dec 1 baseline).
     agent.matter_rpc = fake_recover
     agent.maybe_refresh_unavailable_lights(background=False)
     if not any(command == "get_nodes" for command, _args, _ch in calls):
         raise SystemExit(f"unavailable refresh must get_nodes {calls}")
-    if 9 not in interviewed:
-        raise SystemExit(f"unavailable Hue node must be interviewed {interviewed}")
-    recovered = agent.current_live_devices()
-    if not any(
-        row.get("available") is not False and str(row.get("id") or "").startswith("9:")
-        for row in recovered
-    ):
-        raise SystemExit(f"unavailable refresh did not bring Hue lights back {recovered}")
+    if interviewed:
+        raise SystemExit(f"passive refresh must not interview {interviewed}")
     calls.clear()
     interviewed.clear()
     agent.maybe_refresh_unavailable_lights(background=False)
     if calls or interviewed:
         raise SystemExit(f"unavailable refresh must wait before retrying {calls} {interviewed}")
 
-    # Auto path soft-interviews only — never restarts Matter (Hue thrash fix).
+    # Stuck Hue: still no auto interview / docker restart from the poll path.
     agent._unavailable_refresh_at = 0.0
     agent._unavailable_reload_at = 0.0
     agent._unavailable_hue_down_since = 0.0
-    agent._unavailable_fail_counts = {9: agent.UNAVAILABLE_HUE_ESCALATE_AFTER}
+    agent._unavailable_fail_counts.clear()
     stuck_bridge = {
         "id": "9:2",
         "node_id": 9,
@@ -622,8 +617,8 @@ def main() -> int:
         raise SystemExit(f"auto path must not stub-reload Matter container {reloads}")
     if restarts:
         raise SystemExit(f"auto path must not restart Matter runtime {restarts}")
-    if interviewed.count(9) < 2:
-        raise SystemExit(f"soft escalate must re-interview Hue without Docker restart {interviewed}")
+    if interviewed:
+        raise SystemExit(f"auto path must not interview Hue {interviewed}")
     if agent.UNAVAILABLE_AUTO_RESTART:
         raise SystemExit("auto Matter restart must stay off")
 
