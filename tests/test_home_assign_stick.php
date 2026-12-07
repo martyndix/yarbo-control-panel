@@ -81,9 +81,9 @@ assert_true(YarboHome::deviceAcceptsCommand('13:200', 'color', 'plug') === false
 $php = (string) file_get_contents(__DIR__ . '/../src/YarboHome.php');
 assert_true(str_contains($php, 'Never clobber live room_defs'), 'recover comment documents assign stick');
 $change = (string) file_get_contents(__DIR__ . '/../CHANGELOG.md');
-assert_true(str_contains($change, '## [5.0.198]'), 'changelog 5.0.198');
+assert_true(str_contains($change, '## [5.0.199]'), 'changelog 5.0.199');
 $agent = (string) file_get_contents(__DIR__ . '/../scripts/matter_agent.py');
-assert_true(str_contains($agent, 'AGENT_VERSION = 185'), 'Matter agent v185');
+assert_true(str_contains($agent, 'AGENT_VERSION = 186'), 'Matter agent v186');
 assert_true(str_contains($agent, 'fly\\s*killer'), 'agent nameLooksPlug includes Fly Killer');
 
 echo "ok: room/group/rename stick despite richer bak; plugs On/Off-only\n";

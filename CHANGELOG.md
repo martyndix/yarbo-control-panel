@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.199] - 2026-12-08
+
+### Fixed
+- Home: tapping **Fly Killer** (Hue plug stuck on junk endpoint `13:2`) toasted **Hue endpoint 13:2 is not a Bridged device — waiting for rematch** while **Fountain** (already on a Bridged child) worked — listen dumps often keep `BSB003` labels on the On/Off child, so rematch never saw the real name when other lights were already named. Junk-endpoint rematch now forces a live attribute flatten (Bridged-parent names), treats Fly Killer as a plug, and retries with RPC before refusing the tap. Matter agent **v186**.
+
 ## [5.0.198] - 2026-12-08
 
 ### Fixed

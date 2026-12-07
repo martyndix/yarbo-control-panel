@@ -44,7 +44,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 185
+AGENT_VERSION = 186
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -1553,13 +1553,18 @@ def rematch_one_hue_device(device_id: str, *, allow_rpc: bool = False) -> str | 
     blind 12:ep→13:ep still aims at the wrong CHIP endpoint.
     """
     try:
-        node_id, _endpoint = parse_id(device_id)
+        node_id, cur_ep = parse_id(device_id)
     except ValueError:
         return None
     live = hue_bridge_replacement_fast(node_id) or node_id
     if not (is_hue_bridge_node(node_id) or is_hue_bridge_node(live)):
         return None
     target = live
+    bad_ep = not hue_bridged_endpoint_ok(cur_ep)
+    # Junk Home endpoints (13:2) need a live get_node flatten — listen dumps often
+    # keep BSB003 labels on the On/Off child while "Fly Killer" sits on the parent.
+    if bad_ep:
+        allow_rpc = True
     labels = home_device_labels()
     kinds = home_device_kinds()
     label = normalize_hue_label(str(labels.get(device_id) or ""))
@@ -1569,6 +1574,8 @@ def rematch_one_hue_device(device_id: str, *, allow_rpc: bool = False) -> str | 
     if not label or _hue_label_is_generic(label):
         return None
     home_kind = _hue_rematch_kind_bucket(kinds.get(device_id) or "light")
+    if name_looks_plug(label):
+        home_kind = "plug"
     if home_kind not in ("light", "plug", "switch"):
         return None
     live_rows = [
@@ -1582,16 +1589,22 @@ def rematch_one_hue_device(device_id: str, *, allow_rpc: bool = False) -> str | 
         if r.get("has_on_off")
         and not _hue_label_is_generic(normalize_hue_label(str(r.get("name") or "")))
     )
-    flat: list[dict[str, Any]] = []
-    if named_live >= 3 or not allow_rpc:
-        # Prefer the listen dump — free, and correct after Hue ready.
-        flat = live_rows
-    if not flat:
-        node = _matter_node_by_id(target, allow_rpc=allow_rpc)
+    # Start from the listen dump, then overlay a live attribute flatten so
+    # Bridged-parent names (Fly Killer) replace BSB003 child labels. Junk Home
+    # endpoints always take that overlay — otherwise rematch stays on 13:2
+    # while Fountain (already on a Bridged child) keeps working.
+    by_id: dict[str, dict[str, Any]] = {}
+    for row in live_rows:
+        if isinstance(row, dict) and row.get("id"):
+            by_id[str(row["id"])] = row
+    want_attrs = bad_ep or allow_rpc or named_live < 3
+    if want_attrs:
+        node = _matter_node_by_id(target, allow_rpc=allow_rpc or bad_ep)
         if isinstance(node, dict):
-            flat = flatten_nodes([node])
-    if not flat:
-        flat = live_rows
+            for row in flatten_nodes([node]):
+                if isinstance(row, dict) and row.get("id"):
+                    by_id[str(row["id"])] = row
+    flat: list[dict[str, Any]] = list(by_id.values())
     if not flat:
         return None
     plug_map = hue_unique_name_map(flat, target, kinds={"plug"})
@@ -1600,7 +1613,7 @@ def rematch_one_hue_device(device_id: str, *, allow_rpc: bool = False) -> str | 
     # Live Bridge may still type the child as light — fall back by unique name.
     if match_hue_live_id(label, plug_map) or (
         match_hue_live_id(label, plug_fallback)
-        and (home_kind == "plug" or name_looks_plug(label))
+        and (home_kind == "plug" or name_looks_plug(label) or bad_ep)
     ):
         home_kind = "plug"
     if home_kind == "plug":
@@ -1612,6 +1625,13 @@ def rematch_one_hue_device(device_id: str, *, allow_rpc: bool = False) -> str | 
     else:
         name_map = hue_unique_name_map(flat, target, kinds={"light"})
     new_id = match_hue_live_id(label, name_map)
+    if not new_id and bad_ep:
+        # Last chance off 13:2: any Bridged On/Off child with this unique name.
+        new_id = match_hue_live_id(label, plug_fallback) or match_hue_live_id(
+            label, hue_unique_name_map(flat, target, kinds={"light", "plug", "switch"})
+        )
+        if new_id and (home_kind == "plug" or name_looks_plug(label)):
+            home_kind = "plug"
     if not new_id:
         return None
     try:
@@ -1918,7 +1938,9 @@ def repair_misclassified_plugs_by_name() -> int:
         if not wants_plug:
             continue
         if not hue_bridged_endpoint_ok(ep) or kind != "plug":
-            remapped = rematch_one_hue_device(device_id, allow_rpc=False)
+            remapped = rematch_one_hue_device(
+                device_id, allow_rpc=not hue_bridged_endpoint_ok(ep)
+            )
             if remapped:
                 fixed += 1
                 continue
@@ -1951,7 +1973,7 @@ def repair_misclassified_plugs_by_name() -> int:
         if not wants_plug:
             continue
         if not hue_bridged_endpoint_ok(ep):
-            remapped = rematch_one_hue_device(did, allow_rpc=False)
+            remapped = rematch_one_hue_device(did, allow_rpc=True)
             if remapped:
                 fixed += 1
                 continue
@@ -15030,7 +15052,11 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                         ),
                     }
                 if hue_tap:
-                    remapped = rematch_one_hue_device(device_id, allow_rpc=False)
+                    # Junk Home endpoints (13:2) need allow_rpc so rematch can read
+                    # Bridged-parent names — listen-only rematch left Fly Killer stuck
+                    # while Fountain (already on a Bridged child) kept working.
+                    need_rpc = not hue_bridged_endpoint_ok(endpoint)
+                    remapped = rematch_one_hue_device(device_id, allow_rpc=need_rpc)
                     if remapped and remapped != device_id:
                         device_id = remapped
                         try:
@@ -15039,7 +15065,7 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                             pass
                     # Refuse CHIP on Hue root/proxy endpoints (13:2) — rematch first.
                     if not hue_bridged_endpoint_ok(endpoint):
-                        remapped = rematch_one_hue_device(device_id, allow_rpc=False)
+                        remapped = rematch_one_hue_device(device_id, allow_rpc=True)
                         if remapped and remapped != device_id:
                             device_id = remapped
                             try:
