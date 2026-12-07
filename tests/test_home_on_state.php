@@ -905,6 +905,19 @@ assert_true(YarboMatterFabric::classifyByName('light', 'Hue dimmer switch 2') ==
 assert_true(YarboMatterFabric::classifyByName('light', 'Hue wall switch (s') === 'switch', 'wall switch name classifies as switch before promote');
 assert_true(YarboMatterFabric::classifyByName('light', 'Hue tap dial switch 3') === 'switch', 'tap dial name is a switch');
 assert_true(YarboMatterFabric::classifyByName('light', 'Hall') === 'light', 'Hall stays a light');
+assert_true(YarboMatterFabric::nameLooksPlug('GRILLPLATS Plug') === true, 'GRILLPLATS Plug name looks plug');
+assert_true(YarboMatterFabric::nameLooksPlug('INSPELNING') === true, 'INSPELNING product looks plug');
+assert_true(YarboMatterFabric::classifyByName('light', 'GRILLPLATS Plug 2', 'GRILLPLATS Plug') === 'plug', 'GRILLPLATS light type becomes plug');
+$grill = YarboMatterFabric::reclassifyRow([
+    'id' => '13:210',
+    'name' => 'GRILLPLATS Plug 2',
+    'product' => 'GRILLPLATS Plug',
+    'kind' => 'light',
+    'dimmable' => true,
+    'brightness' => 0,
+]);
+assert_true(($grill['kind'] ?? '') === 'plug', 'cached GRILLPLATS rows reclassify to plug');
+assert_true(empty($grill['dimmable']) && ($grill['brightness'] ?? null) === null, 'GRILLPLATS loses light slider');
 $dimmer = YarboMatterFabric::reclassifyRow([
     'id' => '1:8',
     'name' => 'Hue dimmer switch 2',
@@ -951,7 +964,9 @@ assert_true(YarboMatterFabric::switchRowIsLoadRelay([
 assert_true(str_contains($js, 'kind === \'switch\') return true'), 'JS treats switch+On/Off as load relay');
 assert_true(str_contains($js, 'wall\\s*(module|switch)'), 'JS wall module is a load relay not a remote');
 assert_true(str_contains($agent = (string) file_get_contents(dirname(__DIR__) . '/scripts/matter_agent.py'), 'Read OnOff back'), 'On/Off commands read relay state back');
-assert_true(str_contains($agent, 'AGENT_VERSION = 180'), 'Matter agent v176');
+assert_true(str_contains($agent, 'AGENT_VERSION = 181'), 'Matter agent v181');
+assert_true(str_contains($agent, 'def name_looks_plug'), 'agent classifies plugs by name');
+assert_true(str_contains($agent, 'def repair_misclassified_plugs_by_name'), 'agent repairs GRILLPLATS light rows');
 assert_true(str_contains($agent, 'COMMAND_SLOTS = 4'), 'device_command uses concurrent command slots');
 assert_true(str_contains($agent, 'COMMAND_SLOT_WAIT_S = 12.0'), 'command slots wait briefly for a free slot');
 assert_true(!str_contains($agent, 'def node_command_lock'), 'device_command has no per-Bridge lock');
@@ -1030,7 +1045,7 @@ assert_true(str_contains($js, 'function homeMembersAllUnavailable'), 'group head
 assert_true(str_contains($js, 'Panel gateway timed out (524)'), '524 Funnel timeout is recognized');
 assert_true(str_contains($homePhp, 'YarboMatterAgentClient::MIN_VERSION'), 'Home recycles a stale Matter agent from states');
 $change = (string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md');
-assert_true(str_contains($change, '## [5.0.193]'), 'changelog 5.0.193');
+assert_true(str_contains($change, '## [5.0.194]'), 'changelog 5.0.194');
 assert_true(str_contains($change, '## [5.0.192]'), 'changelog 5.0.192');
 assert_true(str_contains($change, '## [5.0.191]'), 'changelog 5.0.191');
 assert_true(str_contains($change, '## [5.0.190]'), 'changelog 5.0.190');

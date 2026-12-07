@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.194] - 2026-12-07
+
+### Fixed
+- Home: **GRILLPLATS Plug** (and other plugs whose Matter/Hue type is On/Off light) no longer shows as a light with a brightness slider — name/product `plug` / GRILLPLATS / INSPELNING classifies as plug and strips dimmers. Matter agent **v181**.
+
 ## [5.0.193] - 2026-12-07
 
 ### Fixed

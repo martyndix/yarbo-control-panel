@@ -874,6 +874,26 @@ final class YarboMatterFabric
     }
 
     /**
+     * Smart plugs often advertise as On/Off lights (Hue Bridge) or omit Plug in the Matter product.
+     * GRILLPLATS / INSPELNING are IKEA metering plugs; "Plug" in the Home/Hue label is enough.
+     */
+    public static function nameLooksPlug(string $text): bool
+    {
+        $text = strtolower($text);
+        if ($text === '') {
+            return false;
+        }
+        if (preg_match('/\b(smart\s*)?plugs?\b/', $text) === 1) {
+            return true;
+        }
+        if (preg_match('/\b(outlet|socket)\b/', $text) === 1) {
+            return true;
+        }
+
+        return preg_match('/\b(grillplats|inspelning)\b/', $text) === 1;
+    }
+
+    /**
      * On/Off switch actuators (Hue wall module / wall switch) are plain lights.
      * Dimmer / tap dial / button remotes stay switches. Custom names like
      * "Workbench" still qualify when kind is already switch and has_on_off.
@@ -910,6 +930,9 @@ final class YarboMatterFabric
         }
         if (self::nameLooksHeater($text)) {
             return 'heater';
+        }
+        if (self::nameLooksPlug($text)) {
+            return 'plug';
         }
         if (self::nameLooksSwitch($text)) {
             return 'switch';

@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 180
+AGENT_VERSION = 181
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -1767,6 +1767,61 @@ def repair_misclassified_hue_plugs() -> int:
     return fixed
 
 
+def repair_misclassified_plugs_by_name() -> int:
+    """Force GRILLPLATS / *Plug* rows off light sliders even when Matter says light.
+
+    Hue Bridge often advertises smart plugs as On/Off lights. Name/product must win.
+    """
+    fixed = 0
+    for row in list(current_live_devices()):
+        if not isinstance(row, dict):
+            continue
+        did = str(row.get("id") or "")
+        if not did:
+            continue
+        text = " ".join(
+            (
+                str(row.get("name") or ""),
+                str(row.get("product") or ""),
+                str(row.get("source") or ""),
+                str(row.get("vendor") or ""),
+            )
+        )
+        if not name_looks_plug(text):
+            continue
+        kind = str(row.get("kind") or "").lower()
+        if kind == "plug" and not row.get("dimmable") and not row.get("colorable"):
+            continue
+        patch_live_device(
+            did,
+            {
+                "kind": "plug",
+                "dimmable": False,
+                "colorable": False,
+                "color_hs": False,
+                "color_xy": False,
+                "color_ct": False,
+                "brightness": None,
+                "color_hex": "",
+            },
+            sticky=True,
+        )
+        persist_home_device_kind(did, "plug")
+        fixed += 1
+    labels = home_device_labels()
+    kinds = home_device_kinds()
+    for device_id, label in list(labels.items()):
+        if kinds.get(device_id) == "plug":
+            continue
+        if not name_looks_plug(label):
+            continue
+        if persist_home_device_kind(device_id, "plug"):
+            fixed += 1
+    if fixed:
+        print(f"matter: repaired {fixed} name-based plug row(s)", flush=True)
+    return fixed
+
+
 def maybe_repair_hue_plugs() -> None:
     """Throttle plug repairs so Home refresh does not rewrite home.json every tick."""
     global _plug_repair_at
@@ -1776,6 +1831,7 @@ def maybe_repair_hue_plugs() -> None:
     _plug_repair_at = now + 10.0
     try:
         repair_misclassified_hue_plugs()
+        repair_misclassified_plugs_by_name()
     except Exception as exc:  # noqa: BLE001
         print(f"matter: Hue plug repair failed: {exc}", flush=True)
 
@@ -8770,8 +8826,32 @@ def _prefer_richer_row(current: dict[str, Any] | None, incoming: dict[str, Any])
     item = dict(incoming)
     if _row_looks_switch(item) or (current is not None and _row_looks_switch(current)):
         return _strip_light_controls(item if _row_looks_switch(item) else current)
-    # Fly Killer etc.: a plug row must win over a dimmable light overlay with the
-    # same id (control-score preferred the wrong Hue light rematch).
+    # Fly Killer / GRILLPLATS: plugs must win over dimmable light overlays.
+    # Hue often advertises smart plugs as On/Off lights — name/product must win.
+    for candidate in (item, current or {}):
+        if not isinstance(candidate, dict):
+            continue
+        text = " ".join(
+            (
+                str(candidate.get("name") or ""),
+                str(candidate.get("product") or ""),
+                str(candidate.get("source") or ""),
+                str(candidate.get("vendor") or ""),
+            )
+        )
+        if name_looks_plug(text):
+            base = item if candidate is item else dict(current or item)
+            out = _strip_plug_light_controls(base)
+            if current is not None and "on" in current and candidate is item:
+                out["on"] = current.get("on")
+            if "on" in item and candidate is not item:
+                out["on"] = item.get("on")
+            if "available" in item:
+                out["available"] = item.get("available")
+            for key in ("power_w", "voltage_v", "current_a", "meter_endpoint"):
+                if item.get(key) is not None:
+                    out[key] = item.get(key)
+            return out
     inc_kind = str(item.get("kind") or "").strip().lower()
     cur_kind = str((current or {}).get("kind") or "").strip().lower() if current else ""
     if inc_kind in ("plug", "relay"):
@@ -10285,6 +10365,18 @@ def name_looks_switch(text: str) -> bool:
     return bool(re.search(r"\bswitch\b", t) and not re.search(r"\b(light|lamp|bulb|spot|downlight)\b", t))
 
 
+def name_looks_plug(text: str) -> bool:
+    """Smart plugs often advertise as On/Off lights; GRILLPLATS/INSPELNING omit 'plug'."""
+    t = (text or "").lower()
+    if not t:
+        return False
+    if re.search(r"\b(smart\s*)?plugs?\b", t):
+        return True
+    if re.search(r"\b(outlet|socket)\b", t):
+        return True
+    return bool(re.search(r"\b(grillplats|inspelning)\b", t))
+
+
 def switch_row_is_load_relay(row: dict[str, Any]) -> bool:
     """On/Off switch actuators (Hue wall module) behave as plain lights.
 
@@ -10313,6 +10405,8 @@ def classify_by_name(kind: str, *labels: str) -> str:
         return "vacuum"
     if name_looks_heater(text):
         return "heater"
+    if name_looks_plug(text):
+        return "plug"
     if name_looks_switch(text):
         return "switch"
     return kind or "light"

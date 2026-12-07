@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fly Killer must stay a Hue plug — never inherit light sliders."""
+"""Fly Killer / GRILLPLATS must stay plugs — never inherit light sliders."""
 
 from __future__ import annotations
 
@@ -19,7 +19,10 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 180, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 181, agent.AGENT_VERSION
+    assert agent.name_looks_plug("GRILLPLATS Plug 2")
+    assert agent.name_looks_plug("INSPELNING")
+    assert agent.classify_by_name("light", "GRILLPLATS Plug 2", "GRILLPLATS Plug") == "plug"
 
     # Richer light row must not beat a plug on the same id.
     plug = {
@@ -46,6 +49,22 @@ def main() -> None:
     kept = agent._prefer_richer_row(plug, light)
     assert kept.get("kind") == "plug", kept
     assert kept.get("dimmable") is False, kept
+
+    # Hue-advertised light whose product is a plug must still win.
+    grill_light = {
+        "id": "13:210",
+        "name": "GRILLPLATS Plug 2",
+        "product": "GRILLPLATS Plug",
+        "kind": "light",
+        "has_on_off": True,
+        "dimmable": True,
+        "brightness": 0,
+        "on": True,
+    }
+    grill = agent._prefer_richer_row(None, grill_light)
+    assert grill.get("kind") == "plug", grill
+    assert grill.get("dimmable") is False, grill
+    assert grill.get("brightness") is None, grill
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -157,7 +176,43 @@ def main() -> None:
         assert n >= 1, n
         assert any(a == "13:50" and b == "13:200" for a, b in remaps), remaps
 
-    print("ok: Fly Killer stays a Hue plug without light sliders")
+        # GRILLPLATS advertised as a light — name repair strips the slider.
+        home["last_devices"] = [
+            {
+                "id": "13:210",
+                "node_id": 13,
+                "endpoint": 210,
+                "name": "GRILLPLATS Plug 2",
+                "product": "GRILLPLATS Plug",
+                "kind": "light",
+                "dimmable": True,
+                "brightness": 0,
+            }
+        ]
+        home["names"] = {"13:210": "GRILLPLATS Plug 2"}
+        (data / "home.json").write_text(json.dumps(home), encoding="utf-8")
+        agent._live_devices = [
+            {
+                "id": "13:210",
+                "node_id": 13,
+                "endpoint": 210,
+                "name": "GRILLPLATS Plug 2",
+                "product": "GRILLPLATS Plug",
+                "kind": "light",
+                "has_on_off": True,
+                "dimmable": True,
+                "brightness": 0,
+            }
+        ]
+        agent._plug_repair_at = 0.0
+        assert agent.repair_misclassified_plugs_by_name() >= 1
+        store = json.loads((data / "home.json").read_text(encoding="utf-8"))
+        row = store["last_devices"][0]
+        assert row.get("kind") == "plug", row
+        assert row.get("dimmable") is False, row
+        assert row.get("brightness") is None, row
+
+    print("ok: Fly Killer / GRILLPLATS stay plugs without light sliders")
 
 
 if __name__ == "__main__":
