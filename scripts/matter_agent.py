@@ -42,7 +42,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 169
+AGENT_VERSION = 170
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -1274,6 +1274,8 @@ def rematch_home_to_live_hue_node(
         changed += n
         matched.append({"from": device_id, "to": new_id, "name": label, "kind": target_kind})
         already.add(device_id)
+        if target_kind in ("plug", "relay", "switch"):
+            persist_home_device_kind(new_id, target_kind)
 
     home_sample = sorted({labels[d] for d in candidates if labels.get(d) and not _hue_label_is_generic(labels[d])})[:12]
     live_sample = sorted(live_by_name.keys())[:12]
@@ -1287,6 +1289,17 @@ def rematch_home_to_live_hue_node(
         home_kind = _hue_rematch_kind_bucket(kinds.get(device_id) or "light")
         if home_kind not in ("light", "plug", "switch"):
             continue
+        label = labels.get(device_id) or ""
+        if not label:
+            for row in current_live_devices():
+                if isinstance(row, dict) and str(row.get("id") or "") == device_id:
+                    label = normalize_hue_label(str(row.get("name") or ""))
+                    break
+        # Prefer a unique live plug name even when Home still says light
+        # (Fly Killer dimmers after a bad rematch).
+        plug_bucket = live_by_bucket.get("plug") or {}
+        if label and match_hue_live_id(label, plug_bucket):
+            home_kind = "plug"
         bucket = live_by_bucket.get(home_kind) or {}
         # Load-relay switches can also match lights with On/Off.
         search_maps = [bucket]
@@ -1298,12 +1311,6 @@ def rematch_home_to_live_hue_node(
             # Never search light map for plugs — that created dimmers on Fly Killer.
             search_maps = [bucket]
 
-        label = labels.get(device_id) or ""
-        if not label:
-            for row in current_live_devices():
-                if isinstance(row, dict) and str(row.get("id") or "") == device_id:
-                    label = normalize_hue_label(str(row.get("name") or ""))
-                    break
         new_id = None
         used = label
         for name_map in search_maps:
@@ -1313,12 +1320,33 @@ def rematch_home_to_live_hue_node(
         if not new_id:
             bridge_label = old_ep_name.get(ep) or ""
             if bridge_label and not _hue_label_is_generic(bridge_label):
+                if match_hue_live_id(bridge_label, plug_bucket):
+                    home_kind = "plug"
+                    search_maps = [plug_bucket]
                 for name_map in search_maps:
                     new_id = match_hue_live_id(bridge_label, name_map)
                     if new_id:
                         used = bridge_label
                         break
-        if not new_id or new_id == device_id:
+        if not new_id:
+            continue
+        if new_id == device_id:
+            if home_kind == "plug":
+                patch_live_device(
+                    device_id,
+                    {
+                        "kind": "plug",
+                        "dimmable": False,
+                        "colorable": False,
+                        "color_hs": False,
+                        "color_xy": False,
+                        "color_ct": False,
+                        "brightness": None,
+                        "color_hex": "",
+                    },
+                    sticky=True,
+                )
+                persist_home_device_kind(device_id, "plug")
             continue
         if new_id in taken_live:
             continue
@@ -1449,18 +1477,21 @@ def rematch_one_hue_device(device_id: str, *, allow_rpc: bool = False) -> str | 
         flat = live_rows
     if not flat:
         return None
+    plug_map = hue_unique_name_map(flat, target, kinds={"plug"})
+    # Home last_devices may still say "light" after a bad rematch (Fly Killer).
+    # If the live Bridge has this name as a unique plug, keep it a plug.
+    if match_hue_live_id(label, plug_map):
+        home_kind = "plug"
     if home_kind == "plug":
-        name_map = hue_unique_name_map(flat, target, kinds={"plug"})
+        name_map = plug_map
     elif home_kind == "switch":
         name_map = hue_unique_name_map(flat, target, kinds={"switch"})
         name_map = {**hue_unique_name_map(flat, target, kinds={"light"}), **name_map}
     else:
         name_map = hue_unique_name_map(flat, target, kinds={"light"})
     new_id = match_hue_live_id(label, name_map)
-    if not new_id or new_id == device_id:
+    if not new_id:
         return None
-    persist_remapped_endpoint(device_id, new_id)
-    remap_live_device_id(device_id, new_id)
     target_row = next(
         (row for row in flat if isinstance(row, dict) and str(row.get("id") or "") == new_id),
         {},
@@ -1482,12 +1513,26 @@ def rematch_one_hue_device(device_id: str, *, allow_rpc: bool = False) -> str | 
                 "color_hex": "",
             }
         )
-    patch_live_device(new_id, patch, sticky=True)
-    print(
-        f"matter: Hue one-device rematch {device_id} -> {new_id} ({label})",
-        flush=True,
-    )
-    return new_id
+    if new_id != device_id:
+        persist_remapped_endpoint(device_id, new_id)
+        remap_live_device_id(device_id, new_id)
+        patch_live_device(new_id, patch, sticky=True)
+        if patch["kind"] in ("plug", "relay", "switch"):
+            persist_home_device_kind(new_id, patch["kind"])
+        print(
+            f"matter: Hue one-device rematch {device_id} -> {new_id} ({label})",
+            flush=True,
+        )
+        return new_id
+    # Same endpoint but wrong kind/sliders — still repair the live + home rows.
+    if patch["kind"] in ("plug", "relay", "switch"):
+        patch_live_device(device_id, patch, sticky=True)
+        persist_home_device_kind(device_id, patch["kind"])
+        print(
+            f"matter: Hue repaired {device_id} as {patch['kind']} ({label})",
+            flush=True,
+        )
+    return None
 
 
 def matter_command_timed_out(result: dict[str, Any]) -> bool:
@@ -1581,6 +1626,54 @@ def remap_home_endpoint_id(store: dict[str, Any], old_id: str, new_id: str) -> i
                 if new_ep > 0:
                     row["endpoint"] = new_ep
                 changed += 1
+    return changed
+
+
+def persist_home_device_kind(device_id: str, kind: str) -> bool:
+    """Write kind into home.json last_devices so plugs stop rendering as lights."""
+    want = str(kind or "").strip().lower()
+    if not looks_like_matter_device_id(device_id) or want not in (
+        "plug",
+        "light",
+        "switch",
+        "relay",
+        "heater",
+        "vacuum",
+        "sensor",
+    ):
+        return False
+    path = ROOT / "data" / "home.json"
+    try:
+        store = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    if not isinstance(store, dict):
+        return False
+    devices = store.get("last_devices")
+    if not isinstance(devices, list):
+        return False
+    changed = False
+    for row in devices:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("id") or "") != device_id:
+            continue
+        if str(row.get("kind") or "").strip().lower() != want:
+            row["kind"] = want
+            changed = True
+        if want in ("plug", "relay", "switch"):
+            for key in ("dimmable", "colorable", "color_hs", "color_xy", "color_ct"):
+                if row.get(key):
+                    row[key] = False
+                    changed = True
+            if row.get("brightness") is not None:
+                row["brightness"] = None
+                changed = True
+            if row.get("color_hex"):
+                row["color_hex"] = ""
+                changed = True
+    if changed:
+        path.write_text(json.dumps(store, indent=2) + "\n", encoding="utf-8")
     return changed
 
 
@@ -8504,10 +8597,43 @@ def _row_looks_switch(row: dict[str, Any]) -> bool:
     )
 
 
+def _strip_plug_light_controls(row: dict[str, Any]) -> dict[str, Any]:
+    """Hue plugs must never keep brightness/colour from a bad light rematch."""
+    item = dict(row)
+    item["kind"] = "plug"
+    item["dimmable"] = False
+    item["colorable"] = False
+    item["color_hs"] = False
+    item["color_xy"] = False
+    item["color_ct"] = False
+    item["brightness"] = None
+    item["color_hex"] = ""
+    return item
+
+
 def _prefer_richer_row(current: dict[str, Any] | None, incoming: dict[str, Any]) -> dict[str, Any]:
     item = dict(incoming)
     if _row_looks_switch(item) or (current is not None and _row_looks_switch(current)):
         return _strip_light_controls(item if _row_looks_switch(item) else current)
+    # Fly Killer etc.: a plug row must win over a dimmable light overlay with the
+    # same id (control-score preferred the wrong Hue light rematch).
+    inc_kind = str(item.get("kind") or "").strip().lower()
+    cur_kind = str((current or {}).get("kind") or "").strip().lower() if current else ""
+    if inc_kind in ("plug", "relay"):
+        out = _strip_plug_light_controls(item)
+        if current is not None and "on" in current and "on" not in out:
+            out["on"] = current.get("on")
+        return out
+    if cur_kind in ("plug", "relay") and inc_kind in ("light", ""):
+        kept = _strip_plug_light_controls(current or item)
+        if "on" in item:
+            kept["on"] = item.get("on")
+        if "available" in item:
+            kept["available"] = item.get("available")
+        for key in ("power_w", "voltage_v", "current_a", "meter_endpoint"):
+            if item.get(key) is not None:
+                kept[key] = item.get(key)
+        return kept
     item = promote_switch_load_to_light(item)
     if current is None:
         return item
@@ -14243,15 +14369,15 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                             node_id, endpoint = parse_id(device_id)
                         except ValueError:
                             pass
+                # One CHIP try only — an 8s try + retry blew PHP's 12s and
+                # toasted Matter command timed out again.
                 rpc = device_command(node_id, endpoint, ON_OFF, cmd_name, {})
                 if (
                     not rpc.get("ok")
                     and matter_command_timed_out(rpc)
                     and (is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id))
                 ):
-                    # Rematch may have been a no-op before live names loaded; try
-                    # once more from memory. Only one short CHIP retry if the
-                    # endpoint actually changed — stays under PHP's ~12s.
+                    # Rematch again in case live names just landed; do not CHIP retry.
                     remapped = rematch_one_hue_device(device_id, allow_rpc=False)
                     if remapped and remapped != device_id:
                         device_id = remapped
@@ -14259,27 +14385,7 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                             node_id, endpoint = parse_id(device_id)
                         except ValueError:
                             pass
-                        else:
-                            begin_command()
-                            try:
-                                rpc = matter_rpc(
-                                    "device_command",
-                                    {
-                                        "node_id": node_id,
-                                        "endpoint_id": endpoint,
-                                        "cluster_id": ON_OFF,
-                                        "command_name": cmd_name,
-                                        "payload": {},
-                                    },
-                                    timeout=3.0,
-                                    retries=1,
-                                    listen=False,
-                                )
-                                if rpc.get("ok"):
-                                    rpc = {"ok": True}
-                            finally:
-                                end_command()
-                    if not rpc.get("ok") and not hue_bridge_ready_in_flight():
+                    if not hue_bridge_ready_in_flight():
                         live = hue_bridge_replacement_fast(node_id) or node_id
                         start_background_hue_bridge_ready(
                             live,

@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.182] - 2026-12-07
+
+### Fixed
+- Home: Hue taps toasted **Matter command timed out** again from an 8s try plus a short retry. One CHIP try only. **Fly Killer** and other Hue plugs no longer keep brightness/colour after a bad light rematch — live plug kind wins and is written back to `home.json`. Matter agent **v170**.
+
 ## [5.0.181] - 2026-12-07
 
 ### Fixed
