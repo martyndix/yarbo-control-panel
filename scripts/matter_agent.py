@@ -44,7 +44,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 187
+AGENT_VERSION = 188
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -2071,6 +2071,87 @@ def repair_misclassified_plugs_by_name() -> int:
     return fixed
 
 
+def repair_orphaned_hidden() -> int:
+    """Move hidden flags onto rematched live ids so hid devices do not reappear.
+
+    After Hue rematch, a device can live at 13:200 while hidden still lists 13:50 —
+    the tile comes back until Manage is touched. Follow the name onto the live id.
+    """
+    with home_store_lock() as locked:
+        if not locked:
+            return 0
+        store = read_home_store()
+        if store is None:
+            return 0
+        hidden = store.get("hidden")
+        if not isinstance(hidden, list) or not hidden:
+            return 0
+        names = store.get("names") if isinstance(store.get("names"), dict) else {}
+        last_by_id: dict[str, str] = {}
+        last_by_name: dict[str, str] = {}
+        for row in store.get("last_devices") or []:
+            if not isinstance(row, dict):
+                continue
+            did = str(row.get("id") or "")
+            label = normalize_hue_label(str(row.get("name") or ""))
+            if did:
+                last_by_id[did] = label
+            if did and label and not _hue_label_is_generic(label):
+                last_by_name.setdefault(label, did)
+        live_by_id: dict[str, str] = {}
+        live_by_name: dict[str, str] = {}
+        for row in current_live_devices():
+            if not isinstance(row, dict):
+                continue
+            did = str(row.get("id") or "")
+            label = normalize_hue_label(str(row.get("name") or ""))
+            if did:
+                live_by_id[did] = label
+            if did and label and not _hue_label_is_generic(label):
+                live_by_name.setdefault(label, did)
+        next_hidden: list[str] = []
+        changed = 0
+        seen: set[str] = set()
+        for raw in hidden:
+            hid = str(raw or "").strip()
+            if not hid or hid in seen:
+                continue
+            # Still on the live fabric — keep as-is.
+            if hid in live_by_id:
+                next_hidden.append(hid)
+                seen.add(hid)
+                continue
+            label = normalize_hue_label(
+                str(names.get(hid) or last_by_id.get(hid) or "")
+            )
+            match = ""
+            if label and not _hue_label_is_generic(label):
+                match = str(
+                    live_by_name.get(label)
+                    or match_hue_live_id(label, live_by_name)
+                    or last_by_name.get(label)
+                    or ""
+                )
+            # Prefer the rematched live id even when last_devices still lists
+            # the old hidden endpoint — otherwise the tile reappears.
+            if match and match != hid:
+                if match not in seen:
+                    next_hidden.append(match)
+                    seen.add(match)
+                    changed += 1
+                    print(
+                        f"matter: hidden {hid} followed rematch onto {match} ({label})",
+                        flush=True,
+                    )
+                continue
+            next_hidden.append(hid)
+            seen.add(hid)
+        if changed:
+            store["hidden"] = next_hidden
+            write_home_store(store)
+        return changed
+
+
 def maybe_repair_hue_plugs() -> None:
     """Throttle plug repairs so Home refresh does not rewrite home.json every tick."""
     global _plug_repair_at
@@ -2081,6 +2162,7 @@ def maybe_repair_hue_plugs() -> None:
     try:
         repair_misclassified_hue_plugs()
         repair_misclassified_plugs_by_name()
+        repair_orphaned_hidden()
     except Exception as exc:  # noqa: BLE001
         print(f"matter: Hue plug repair failed: {exc}", flush=True)
 

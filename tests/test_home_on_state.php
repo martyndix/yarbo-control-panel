@@ -968,7 +968,7 @@ assert_true(YarboMatterFabric::switchRowIsLoadRelay([
 assert_true(str_contains($js, 'kind === \'switch\') return true'), 'JS treats switch+On/Off as load relay');
 assert_true(str_contains($js, 'wall\\s*(module|switch)'), 'JS wall module is a load relay not a remote');
 assert_true(str_contains($agent = (string) file_get_contents(dirname(__DIR__) . '/scripts/matter_agent.py'), 'Read OnOff back'), 'On/Off commands read relay state back');
-assert_true(str_contains($agent, 'AGENT_VERSION = 187'), 'Matter agent v185');
+assert_true(str_contains($agent, 'AGENT_VERSION = 188'), 'Matter agent v185');
 assert_true(str_contains($agent, 'def name_looks_plug'), 'agent classifies plugs by name');
 assert_true(str_contains($agent, 'def repair_misclassified_plugs_by_name'), 'agent repairs GRILLPLATS light rows');
 assert_true(str_contains($agent, 'COMMAND_SLOTS = 4'), 'device_command uses concurrent command slots');
@@ -991,6 +991,13 @@ assert_true(!str_contains($js, 'HOME_ROOM_COMMAND_TIMEOUT_MS'), 'browser uses de
 assert_true(str_contains($js, 'heater ? HOME_HEATER_TIMEOUT_MS : 25000'), 'light toggle waits 25s');
 assert_true(!str_contains($js, 'Hue is busy — try that light again'), 'no soft Hue busy toast rewrite');
 assert_true(!str_contains($homePhp, 'usleep(400000)'), 'room/group does not soft-retry busy members');
+assert_true(str_contains($homePhp, 'function commandBatchRetry'), 'scenes pace Matter taps with busy retry');
+assert_true(str_contains($homePhp, 'function batchCommandSummary'), 'majority scene success is soft-ok');
+assert_true(str_contains($homePhp, "'batch' => true"), 'scene/room/group mark batch commands');
+assert_true(str_contains($homePhp, 'usleep(120000)'), 'Matter scene taps are paced');
+assert_true(str_contains($homePhp, "\$batch = !empty(\$input['batch'])"), 'command skips version ping in batch');
+assert_true(str_contains($agent, 'def repair_orphaned_hidden'), 'agent repairs orphaned hidden ids');
+assert_true(str_contains($js, 'data.warning'), 'scene run shows soft majority warning');
 assert_true(str_contains($agent, 'def maybe_refresh_unavailable_lights'), 'agent recovers unavailable Hue lights');
 assert_true(str_contains($agent, 'def restart_matter_runtime_for_unavailable'), 'agent restarts Matter for stuck Hue');
 assert_true(str_contains($agent, 'UNAVAILABLE_AUTO_RESTART = False'), 'auto Matter restart stays off');
@@ -1052,6 +1059,7 @@ assert_true(str_contains($js, 'function homeMembersAllUnavailable'), 'group head
 assert_true(str_contains($js, 'Panel gateway timed out (524)'), '524 Funnel timeout is recognized');
 assert_true(str_contains($homePhp, 'YarboMatterAgentClient::MIN_VERSION'), 'Home recycles a stale Matter agent from states');
 $change = (string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md');
+assert_true(str_contains($change, '## [5.0.201]'), 'changelog 5.0.201');
 assert_true(str_contains($change, '## [5.0.200]'), 'changelog 5.0.200');
 assert_true(str_contains($change, '## [5.0.199]'), 'changelog 5.0.199');
 assert_true(str_contains($change, '## [5.0.198]'), 'changelog 5.0.198');

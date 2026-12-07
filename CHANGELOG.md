@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.201] - 2026-12-08
+
+### Fixed
+- Home: hidden devices came back after Hue rematch left `hidden` on the old id — hide/unhide now uses the shared `home.json` lock, and refresh repairs orphaned hidden entries onto the rematched live id.
+- Home: large scenes / room / group commands failed part-way (busy/timeout toast) — Matter version ping is skipped per device in a batch, Hue taps are paced (~120ms) with one busy/timeout retry, and majority success returns ok with a soft warning instead of failing the whole scene. Matter agent **v188**.
+
 ## [5.0.200] - 2026-12-08
 
 ### Fixed

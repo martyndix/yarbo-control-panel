@@ -20,7 +20,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 187, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 188, agent.AGENT_VERSION
     assert agent.name_looks_plug("Fountain")
     assert agent.name_looks_plug("Pond Fountain")
     assert not agent.name_looks_plug("Pond Wall Light")
@@ -163,7 +163,7 @@ def main() -> None:
     assert "home.json lock busy" in src
     assert "fountain" in src
     change = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert "## [5.0.200]" in change
+    assert "## [5.0.201]" in change or "## [5.0.200]" in change
 
     print("ok: rematch refuses Fountain→Pond collide; lock-busy keeps room assigns")
 

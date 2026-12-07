@@ -19,9 +19,10 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 187, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 188, agent.AGENT_VERSION
     assert hasattr(agent, "home_store_lock")
     assert hasattr(agent, "write_home_store")
+    assert hasattr(agent, "repair_orphaned_hidden")
 
     store = {
         "names": {"13:50": "Bookcase", "13:200": "Leftover"},
@@ -64,6 +65,41 @@ def main() -> None:
         assert disk["rooms"].get("13:200") == "r1", disk
         assert disk["names"].get("13:200") == "Fly Killer", disk
         assert (data / "home.json.lock").exists() or True  # lock file created on use
+
+        orphan = {
+            "names": {"13:50": "Bookcase"},
+            "rooms": {},
+            "groups": {},
+            "hidden": ["13:50", "13:50", "99:1"],
+            "last_devices": [
+                {
+                    "id": "13:50",
+                    "node_id": 13,
+                    "endpoint": 50,
+                    "name": "Bookcase",
+                    "kind": "light",
+                }
+            ],
+        }
+        (data / "home.json").write_text(json.dumps(orphan), encoding="utf-8")
+        agent.remember_live_devices(
+            [
+                {
+                    "id": "13:200",
+                    "node_id": 13,
+                    "endpoint": 200,
+                    "name": "Bookcase",
+                    "kind": "light",
+                }
+            ]
+        )
+        fixed = agent.repair_orphaned_hidden()
+        assert fixed >= 1, fixed
+        disk = json.loads((data / "home.json").read_text(encoding="utf-8"))
+        assert "13:50" not in disk["hidden"], disk["hidden"]
+        assert "13:200" in disk["hidden"], disk["hidden"]
+        assert "99:1" in disk["hidden"], disk["hidden"]
+        assert disk["hidden"].count("13:200") == 1, disk["hidden"]
 
     print("ok: rematch keeps rooms/names under home.json lock")
 

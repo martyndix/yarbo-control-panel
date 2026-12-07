@@ -1653,13 +1653,14 @@ final class YarboHome
         // Long enough for a heater write, short enough that a stuck Matter
         // server cannot occupy a panel worker until the browser aborts.
         $timeout = $kind === self::KIND_HEATER ? 20.0 : 12.0;
-        // Hue Spot taps also need the current agent after Settings update —
-        // a stale agent on 8766 still toasted PHP Matter command timed out.
-        if ($kind === self::KIND_VACUUM
+        // Scenes / room / group batches skip the per-device version ping — twenty
+        // lights used to each hit ping and then stack Hue CHIP until some failed.
+        $batch = !empty($input['batch']);
+        if (!$batch && ($kind === self::KIND_VACUUM
             || $kind === self::KIND_LIGHT
             || $kind === self::KIND_PLUG
             || $kind === ''
-        ) {
+        )) {
             $probe = $agent->ping();
             $version = (int) ($probe['version'] ?? 0);
             if ($version > 0 && $version < YarboMatterAgentClient::MIN_VERSION) {
@@ -2527,29 +2528,34 @@ final class YarboHome
                     : 'Shown on the Home dashboard again',
             ];
         }
-        $store = $this->load();
-        $list = $store['hidden'];
-        if ($hidden) {
-            if (!in_array($id, $list, true)) {
-                $list[] = $id;
+        $out = $this->withStoreLock(function (array &$store) use ($id, $hidden): array {
+            $list = is_array($store['hidden'] ?? null) ? $store['hidden'] : [];
+            if ($hidden) {
+                if (!in_array($id, $list, true)) {
+                    $list[] = $id;
+                }
+                foreach ($store['paper'] as $tid => $ids) {
+                    if (!is_array($ids)) {
+                        continue;
+                    }
+                    $store['paper'][$tid] = array_values(array_filter(
+                        $ids,
+                        static fn (string $item): bool => $item !== $id
+                    ));
+                }
+            } else {
+                $list = array_values(array_filter($list, static fn (string $item): bool => $item !== $id));
             }
-            foreach ($store['paper'] as $tid => $ids) {
-                $store['paper'][$tid] = array_values(array_filter(
-                    $ids,
-                    static fn (string $item): bool => $item !== $id
-                ));
-            }
-        } else {
-            $list = array_values(array_filter($list, static fn (string $item): bool => $item !== $id));
-        }
-        $store['hidden'] = $this->normalizeIdList($list);
-        $this->write($store);
+            $store['hidden'] = $this->normalizeIdList($list);
 
-        return [
-            'ok' => true,
-            'hidden' => $hidden,
-            'message' => $hidden ? 'Hidden on this panel' : 'Shown on the Home dashboard again',
-        ];
+            return [
+                'ok' => true,
+                'hidden' => $hidden,
+                'message' => $hidden ? 'Hidden on this panel' : 'Shown on the Home dashboard again',
+            ];
+        });
+
+        return is_array($out) ? $out : ['ok' => false, 'error' => 'Could not save'];
     }
 
     /**
@@ -2666,7 +2672,10 @@ final class YarboHome
         }
         return $this->withTrigger('scene', (string) ($scene['name'] ?? ''), function () use ($scene, $id) {
         $errors = [];
+        $okCount = 0;
+        $tried = 0;
         $kinds = $this->deviceKindMap();
+        $matterSeen = 0;
         foreach ($scene['actions'] as $action) {
             $deviceId = (string) ($action['id'] ?? '');
             if ($deviceId === '') {
@@ -2674,50 +2683,53 @@ final class YarboHome
             }
             $kind = $kinds[$deviceId] ?? '';
             $isHeater = $kind === self::KIND_HEATER;
-            if (YarboUnifi::isHomeId($deviceId)) {
-                $result = $this->command([
+            $isUnifi = YarboUnifi::isHomeId($deviceId);
+            if (!$isUnifi) {
+                // Pace Hue/Matter taps so a big scene does not overrun CHIP.
+                if ($matterSeen > 0) {
+                    usleep(120000);
+                }
+                $matterSeen++;
+            }
+            $batch = ['batch' => true];
+            if ($isUnifi) {
+                $this->commandBatchRetry(array_merge($batch, [
                     'id' => $deviceId,
                     'command' => empty($action['on']) ? 'off' : 'on',
-                ]);
-                if (!($result['ok'] ?? false)) {
-                    $errors[] = (string) ($result['error'] ?? 'failed');
-                }
+                ]), $errors, $okCount, $tried);
                 continue;
             }
             if (empty($action['on'])) {
-                $result = $this->command(['id' => $deviceId, 'command' => 'off']);
-                if (!($result['ok'] ?? false)) {
-                    $errors[] = (string) ($result['error'] ?? 'failed');
-                }
+                $this->commandBatchRetry(array_merge($batch, [
+                    'id' => $deviceId,
+                    'command' => 'off',
+                ]), $errors, $okCount, $tried);
                 continue;
             }
             if ($isHeater) {
                 $setpoint = self::optionalCelsius($action['heating_setpoint'] ?? $action['celsius'] ?? null);
                 if ($setpoint !== null) {
-                    $result = $this->command([
+                    $this->commandBatchRetry(array_merge($batch, [
                         'id' => $deviceId,
                         'command' => 'setpoint',
                         'celsius' => $setpoint,
-                    ]);
+                    ]), $errors, $okCount, $tried);
                 } else {
-                    $result = $this->command(['id' => $deviceId, 'command' => 'on']);
-                }
-                if (!($result['ok'] ?? false)) {
-                    $errors[] = (string) ($result['error'] ?? 'failed');
+                    $this->commandBatchRetry(array_merge($batch, [
+                        'id' => $deviceId,
+                        'command' => 'on',
+                    ]), $errors, $okCount, $tried);
                 }
                 continue;
             }
             $sent = false;
             if (array_key_exists('brightness', $action) && $action['brightness'] !== null) {
-                $result = $this->command([
+                $this->commandBatchRetry(array_merge($batch, [
                     'id' => $deviceId,
                     'command' => 'brightness',
                     'brightness' => (int) $action['brightness'],
-                ]);
+                ]), $errors, $okCount, $tried);
                 $sent = true;
-                if (!($result['ok'] ?? false)) {
-                    $errors[] = (string) ($result['error'] ?? 'failed');
-                }
             }
             $hex = $this->normalizeHex((string) ($action['color_hex'] ?? ''));
             $adaptive = !empty($action['adaptive']);
@@ -2737,40 +2749,52 @@ final class YarboHome
                 $kelvin = null;
             }
             if (($hex !== null || $kelvin) && !$sent) {
-                $result = $this->command(['id' => $deviceId, 'command' => 'on']);
+                $this->commandBatchRetry(array_merge($batch, [
+                    'id' => $deviceId,
+                    'command' => 'on',
+                ]), $errors, $okCount, $tried);
                 $sent = true;
-                if (!($result['ok'] ?? false)) {
-                    $errors[] = (string) ($result['error'] ?? 'failed');
-                }
             }
             if ($hex !== null) {
-                $result = $this->command(['id' => $deviceId, 'command' => 'color', 'hex' => $hex]);
-                $sent = true;
-                if (!($result['ok'] ?? false)) {
-                    $errors[] = (string) ($result['error'] ?? 'failed');
+                if ($sent) {
+                    usleep(80000);
                 }
+                $this->commandBatchRetry(array_merge($batch, [
+                    'id' => $deviceId,
+                    'command' => 'color',
+                    'hex' => $hex,
+                ]), $errors, $okCount, $tried);
+                $sent = true;
             } elseif ($kelvin) {
-                $result = $this->commandAdaptiveColor($deviceId, (int) $kelvin, $adaptive, $caps);
-                $sent = true;
+                if ($sent) {
+                    usleep(80000);
+                }
+                $result = $this->commandAdaptiveColor($deviceId, (int) $kelvin, $adaptive, $caps, true);
+                $tried++;
                 if (!($result['ok'] ?? false)) {
                     $errors[] = (string) ($result['error'] ?? 'failed');
-                } elseif ($adaptive) {
-                    $this->rememberAdaptiveApplied([$deviceId => (int) $kelvin]);
+                } else {
+                    $okCount++;
+                    if ($adaptive) {
+                        $this->rememberAdaptiveApplied([$deviceId => (int) $kelvin]);
+                    }
                 }
+                $sent = true;
             }
             if (!$sent) {
-                $result = $this->command(['id' => $deviceId, 'command' => 'on']);
-                if (!($result['ok'] ?? false)) {
-                    $errors[] = (string) ($result['error'] ?? 'failed');
-                }
+                $this->commandBatchRetry(array_merge($batch, [
+                    'id' => $deviceId,
+                    'command' => 'on',
+                ]), $errors, $okCount, $tried);
             }
         }
-        if ($errors !== []) {
-            return ['ok' => false, 'error' => 'Scene partly failed: ' . $errors[0]];
+        $summary = $this->batchCommandSummary($okCount, $tried, $errors, 'Scene');
+        if (!($summary['ok'] ?? false)) {
+            return $summary;
         }
         $this->setActiveSceneId($id);
 
-        return ['ok' => true, 'on' => true];
+        return array_merge($summary, ['on' => true]);
         });
     }
 
@@ -2788,24 +2812,35 @@ final class YarboHome
 
         return $this->withTrigger('scene', (string) ($scene['name'] ?? ''), function () use ($scene, $id) {
         $errors = [];
+        $okCount = 0;
+        $tried = 0;
+        $matterSeen = 0;
         foreach ($scene['actions'] as $action) {
             $deviceId = (string) ($action['id'] ?? '');
             if ($deviceId === '' || empty($action['on'])) {
                 continue;
             }
-            $result = $this->command(['id' => $deviceId, 'command' => 'off']);
-            if (!($result['ok'] ?? false)) {
-                $errors[] = (string) ($result['error'] ?? 'failed');
+            if (!YarboUnifi::isHomeId($deviceId)) {
+                if ($matterSeen > 0) {
+                    usleep(120000);
+                }
+                $matterSeen++;
             }
+            $this->commandBatchRetry([
+                'id' => $deviceId,
+                'command' => 'off',
+                'batch' => true,
+            ], $errors, $okCount, $tried);
         }
-        if ($errors !== []) {
-            return ['ok' => false, 'error' => 'Scene partly failed: ' . $errors[0]];
+        $summary = $this->batchCommandSummary($okCount, $tried, $errors, 'Scene');
+        if (!($summary['ok'] ?? false)) {
+            return $summary;
         }
         if ($this->load()['active_scene_id'] === $id) {
             $this->setActiveSceneId('');
         }
 
-        return ['ok' => true, 'on' => false];
+        return array_merge($summary, ['on' => false]);
         });
     }
 
@@ -3150,8 +3185,17 @@ final class YarboHome
             return ['ok' => false, 'error' => 'No controllable devices'];
         }
         $errors = [];
+        $okCount = 0;
+        $tried = 0;
+        $matterSeen = 0;
         foreach ($ids as $id) {
-            $payload = ['id' => $id, 'command' => $action];
+            if (!YarboUnifi::isHomeId($id)) {
+                if ($matterSeen > 0) {
+                    usleep(120000);
+                }
+                $matterSeen++;
+            }
+            $payload = ['id' => $id, 'command' => $action, 'batch' => true];
             if ($action === 'brightness' && array_key_exists('brightness', $input)) {
                 $payload['brightness'] = (int) $input['brightness'];
             }
@@ -3169,16 +3213,82 @@ final class YarboHome
             if (($action === 'color_temp' || $action === 'kelvin') && array_key_exists('kelvin', $input)) {
                 $payload['kelvin'] = (int) $input['kelvin'];
             }
-            $result = $this->command($payload);
-            if (!($result['ok'] ?? false)) {
-                $errors[] = (string) ($result['error'] ?? 'failed');
-            }
+            $this->commandBatchRetry($payload, $errors, $okCount, $tried);
         }
-        if ($errors !== []) {
-            return ['ok' => false, 'error' => $partialPrefix . $errors[0]];
+        $label = str_starts_with($partialPrefix, 'Room') ? 'Room'
+            : (str_starts_with($partialPrefix, 'Group') ? 'Group' : 'Batch');
+
+        return $this->batchCommandSummary($okCount, $tried, $errors, $label);
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @param list<string> $errors
+     */
+    private function commandBatchRetry(array $payload, array &$errors, int &$okCount, int &$tried): void
+    {
+        $tried++;
+        $result = $this->command($payload);
+        if ($result['ok'] ?? false) {
+            $okCount++;
+
+            return;
+        }
+        $err = (string) ($result['error'] ?? 'failed');
+        if ($this->isTransientMatterError($err)) {
+            usleep(200000);
+            $result = $this->command($payload);
+            if ($result['ok'] ?? false) {
+                $okCount++;
+
+                return;
+            }
+            $err = (string) ($result['error'] ?? $err);
+        }
+        $errors[] = $err;
+    }
+
+    /**
+     * @param list<string> $errors
+     * @return array<string, mixed>
+     */
+    private function batchCommandSummary(int $okCount, int $tried, array $errors, string $label): array
+    {
+        if ($tried === 0) {
+            return ['ok' => false, 'error' => 'No controllable devices'];
+        }
+        if ($errors === []) {
+            return ['ok' => true, 'ok_count' => $okCount, 'tried' => $tried];
+        }
+        // Big Hue scenes often get a couple of busy/timeouts after most lights
+        // already switched — treat majority success as ok with a soft warning.
+        if ($okCount > 0 && $okCount * 10 >= $tried * 7) {
+            return [
+                'ok' => true,
+                'partial' => true,
+                'ok_count' => $okCount,
+                'tried' => $tried,
+                'warning' => $label . ' mostly worked (' . $okCount . '/' . $tried . '): ' . $errors[0],
+            ];
         }
 
-        return ['ok' => true];
+        return [
+            'ok' => false,
+            'error' => $label . ' partly failed: ' . $errors[0],
+            'ok_count' => $okCount,
+            'tried' => $tried,
+        ];
+    }
+
+    private function isTransientMatterError(string $error): bool
+    {
+        $err = strtolower($error);
+
+        return str_contains($err, 'busy')
+            || str_contains($err, 'timed out')
+            || str_contains($err, 'timeout')
+            || str_contains($err, 'reconnecting')
+            || str_contains($err, 'try again');
     }
 
     /**
@@ -8355,8 +8465,13 @@ final class YarboHome
      * @param array{kind?: string, dimmable?: bool, colorable?: bool, color_ct?: bool} $caps
      * @return array<string, mixed>
      */
-    public function commandAdaptiveColor(string $id, int $kelvin, bool $adaptive = true, ?array $caps = null): array
-    {
+    public function commandAdaptiveColor(
+        string $id,
+        int $kelvin,
+        bool $adaptive = true,
+        ?array $caps = null,
+        bool $batch = false
+    ): array {
         $caps ??= $this->deviceControlCaps($id);
         $kelvin = max(1500, min(8000, $kelvin));
         if (!empty($caps['color_ct'])) {
@@ -8367,6 +8482,9 @@ final class YarboHome
             ];
             if ($adaptive) {
                 $payload['adaptive'] = true;
+            }
+            if ($batch) {
+                $payload['batch'] = true;
             }
 
             return $this->command($payload);
@@ -8379,6 +8497,9 @@ final class YarboHome
             ];
             if ($adaptive) {
                 $payload['adaptive'] = true;
+            }
+            if ($batch) {
+                $payload['batch'] = true;
             }
 
             return $this->command($payload);

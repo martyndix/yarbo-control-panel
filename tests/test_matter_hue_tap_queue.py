@@ -19,7 +19,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 187, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 188, agent.AGENT_VERSION
     assert hasattr(agent, "hue_bridge_cmd_gate")
     assert agent.HUE_CMD_PHP_BUDGET_S >= 10.0
 

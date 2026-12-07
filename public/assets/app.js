@@ -21733,7 +21733,11 @@ document.getElementById('home-scenes')?.addEventListener('click', async (event) 
         } else if (run) {
             const data = await homeApi({ action: 'scene_run', id: run.getAttribute('data-home-scene') });
             if (!data.ok) throw new Error(data.error || 'Scene failed');
-            showToast(data.message || (run.textContent === 'Off' ? 'Scene off' : 'Scene ran'), 'success');
+            if (data.warning) {
+                showToast(data.warning, 'error');
+            } else {
+                showToast(data.message || (run.textContent === 'Off' ? 'Scene off' : 'Scene ran'), 'success');
+            }
             await loadHomeDashboard();
         } else if (del) {
             const data = await homeApi({ action: 'scene_delete', id: del.getAttribute('data-home-scene-del') });
