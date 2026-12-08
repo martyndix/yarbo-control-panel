@@ -44,7 +44,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 192
+AGENT_VERSION = 193
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -15370,18 +15370,10 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                         ),
                     }
                 if hue_tap:
-                    # Junk Home endpoints (13:2) need allow_rpc so rematch can read
-                    # Bridged-parent names — listen-only rematch left Fly Killer stuck
-                    # while Fountain (already on a Bridged child) kept working.
-                    need_rpc = not hue_bridged_endpoint_ok(endpoint)
-                    remapped = rematch_one_hue_device(device_id, allow_rpc=need_rpc)
-                    if remapped and remapped != device_id:
-                        device_id = remapped
-                        try:
-                            node_id, endpoint = parse_id(device_id)
-                        except ValueError:
-                            pass
-                    # Refuse CHIP on Hue root/proxy endpoints (13:2) — rematch first.
+                    # Only rematch junk Home endpoints (13:2) on the tap path.
+                    # Rematching every On waited on home.json.lock (dashboard
+                    # auto-hide / room saves) for up to 8s, then CHIP, so PHP's
+                    # 12s cut-off toasted Matter command timed out [matter vNNN].
                     if not hue_bridged_endpoint_ok(endpoint):
                         remapped = rematch_one_hue_device(device_id, allow_rpc=True)
                         if remapped and remapped != device_id:

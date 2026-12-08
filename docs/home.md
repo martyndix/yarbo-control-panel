@@ -56,6 +56,7 @@ On a Mac, Matter pairing is optional and needs Docker Desktop; use the Pi for da
 - Panel **5.0.205+**: Hue dimmer / tap dial remotes stay off Home (auto-hidden with a `kind|name` fingerprint that survives rematch), and Manage node headings have **Hide all**.
 - Panel **5.0.206+** / Matter agent **v191**: Hue scene brightness skips the extra bare On (MoveToLevelWithOnOff alone).
 - Panel **5.0.207+** / Matter agent **v192**: scenes no longer hold the Hue Bridge gate for the whole wave (that made Off / room taps wait until **Matter command timed out**).
+- Panel **5.0.208+** / Matter agent **v193**: light taps no longer rematch on every On (that fought Home’s `home.json` lock / remote auto-hide and toasted **Matter command timed out**).
 - If Home looks wrong after recent Hue fixes (missing plugs, duplicate vacuums, an IKEA plug with a dimmer): restore a **Home backup** from before those fixes, Restart panel, then tap **Look for devices** once. Do not keep tapping Use live Hue Bridge / rematch.
 - Light taps that toasted **Matter server is busy** / timed out after tonight’s queue experiments: panel **5.0.160+** / Matter agent **v148** restores the working slot-based On/Off path (no per-Bridge lock, no soft retries). If a light stays Unavailable, use **Look for devices** / Hue Matter diag first.
 - If Add device fails with **error 28** / uninitialized: wait until the Matter server shows running, then Turn On Pairing Mode again and paste a **fresh** 11-digit code. Error **0x28** / in use means wait ~30 seconds and retry with a new pairing-mode code.
