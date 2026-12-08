@@ -6298,6 +6298,9 @@ async function homeApi(body, timeoutMs = 20000) {
         }, waitMs);
         return parseJsonResponse(res);
     } catch (err) {
+        if (body && isTimeoutError(err)) {
+            throw err;
+        }
         if (body && isAbortError(err)) {
             throw new Error('The panel is busy — try again');
         }
@@ -6376,7 +6379,8 @@ async function startHomeSetup(button) {
 async function loadHomeDashboard(opts = {}) {
     if (homeDrag) return;
     if (homeManageOpen && !opts.force) return;
-    if (opts.patch && homePollBlocked()) return;
+    // force:true must still refresh after a soft command failure (quiet window).
+    if (opts.patch && !opts.force && homePollBlocked()) return;
     if (homeLoadBusy && !opts.force) return;
     const card = document.getElementById('home-card');
     const homeEnabled = Boolean(document.querySelector('[data-module-id="home"]'));
@@ -8241,12 +8245,37 @@ async function saveHomeGroupName(input) {
 
 function homeCommandErrorMessage(err, fallback, heater = false) {
     const msg = String(err?.message || '');
-    if (isAbortError(err) || (heater && /timed out|timeout|not running/i.test(msg))) {
+    if (isTimeoutError(err) || (heater && /not running/i.test(msg))) {
         return heater
             ? 'Heater is still changing — try again in a moment'
             : 'That command timed out. Try again.';
     }
+    if (isAbortError(err)) {
+        return heater
+            ? 'Heater is still changing — try again in a moment'
+            : 'The panel is busy — try again';
+    }
     return err?.message || fallback;
+}
+
+/**
+ * After a soft command failure, prefer live On/Off over blind revert — the
+ * device often already moved while the HTTP wait timed out.
+ */
+async function reconcileHomeDeviceOn(id, expectedOn) {
+    rememberHomeSticky(id, expectedOn);
+    try {
+        await loadHomeDashboard({ patch: true, force: true });
+    } catch (_) {
+        /* keep expected */
+    }
+    const live = homeDeviceRecord(id);
+    if (live && typeof live.on === 'boolean') {
+        setHomeDeviceOn(id, live.on);
+        return Boolean(live.on);
+    }
+    setHomeDeviceOn(id, expectedOn);
+    return Boolean(expectedOn);
 }
 
 function homeMetaErrorMessage(err, fallback) {
@@ -8546,8 +8575,16 @@ async function sendHomeDeviceToggle(id, button, forceOn) {
                 renderHomeDashboard(homeDash);
             }
         } catch (err) {
-            if (!heater) setHomeDeviceOn(id, currentlyOn);
-            showToast(homeCommandErrorMessage(err, 'Home command failed', heater), 'error');
+            if (!heater && isHomeCommandSoftFailure(err)) {
+                const onNow = await reconcileHomeDeviceOn(id, nextOn);
+                if (onNow !== nextOn) {
+                    showToast(homeCommandErrorMessage(err, 'Home command failed', heater), 'error');
+                }
+                // Live matches the tap — device got it; skip the false failure toast.
+            } else {
+                if (!heater) setHomeDeviceOn(id, currentlyOn);
+                showToast(homeCommandErrorMessage(err, 'Home command failed', heater), 'error');
+            }
         } finally {
             if (button) button.disabled = false;
         }
@@ -9108,9 +9145,17 @@ function bindHomeDashboard() {
                 }, 120000);
                 if (!data.ok) throw new Error(data.error || 'Failed');
             } catch (err) {
-                if (group) group.on = currentlyOn;
-                (homeDash.devices || []).filter((d) => d.group_id === id && homeIsLight(d)).forEach((d) => setHomeDeviceOn(d.id, currentlyOn));
-                showToast(err.message || 'Group command failed', 'error');
+                if (isHomeCommandSoftFailure(err)) {
+                    try {
+                        await loadHomeDashboard({ patch: true, force: true });
+                    } catch (_) {
+                        /* keep optimistic group state */
+                    }
+                } else {
+                    if (group) group.on = currentlyOn;
+                    (homeDash.devices || []).filter((d) => d.group_id === id && homeIsLight(d)).forEach((d) => setHomeDeviceOn(d.id, currentlyOn));
+                    showToast(err.message || 'Group command failed', 'error');
+                }
             } finally {
                 groupToggle.disabled = false;
             }
@@ -9136,9 +9181,17 @@ function bindHomeDashboard() {
                 }, 120000);
                 if (!data.ok) throw new Error(data.error || 'Failed');
             } catch (err) {
-                if (room) room.on = currentlyOn;
-                (homeDash.devices || []).filter((d) => d.room_id === id && homeIsLight(d)).forEach((d) => setHomeDeviceOn(d.id, currentlyOn));
-                showToast(err.message || 'Room command failed', 'error');
+                if (isHomeCommandSoftFailure(err)) {
+                    try {
+                        await loadHomeDashboard({ patch: true, force: true });
+                    } catch (_) {
+                        /* keep optimistic room state */
+                    }
+                } else {
+                    if (room) room.on = currentlyOn;
+                    (homeDash.devices || []).filter((d) => d.room_id === id && homeIsLight(d)).forEach((d) => setHomeDeviceOn(d.id, currentlyOn));
+                    showToast(err.message || 'Room command failed', 'error');
+                }
             } finally {
                 roomToggle.disabled = false;
             }
@@ -17617,7 +17670,11 @@ function sleep(ms) {
 
 async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+    }, timeoutMs);
     const extra = options.signal;
     const onExtraAbort = () => controller.abort();
     if (extra) {
@@ -17627,6 +17684,16 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
     try {
         const { signal: _ignored, ...rest } = options;
         return await fetch(url, { ...rest, signal: controller.signal });
+    } catch (err) {
+        // Timeout aborts used to look like "panel is busy" and made successful
+        // Matter taps toast failure while the light already moved.
+        if (timedOut) {
+            const timeoutErr = new Error('That command timed out. Try again.');
+            timeoutErr.name = 'TimeoutError';
+            timeoutErr.timeout = true;
+            throw timeoutErr;
+        }
+        throw err;
     } finally {
         clearTimeout(timer);
         extra?.removeEventListener?.('abort', onExtraAbort);
@@ -17635,6 +17702,19 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
 
 function isAbortError(err) {
     return err?.name === 'AbortError' || String(err?.message || '').includes('aborted');
+}
+
+function isTimeoutError(err) {
+    return Boolean(err?.timeout) || err?.name === 'TimeoutError'
+        || /timed out|timeout/i.test(String(err?.message || ''));
+}
+
+/** Soft failures: command may have reached the device; do not blind-revert UI. */
+function isHomeCommandSoftFailure(err) {
+    const msg = String(err?.message || err || '');
+    return isTimeoutError(err)
+        || isAbortError(err)
+        || /panel is busy|busy — try|matter (server|command) timed out|try again/i.test(msg);
 }
 
 async function fetchUpdateProgress() {

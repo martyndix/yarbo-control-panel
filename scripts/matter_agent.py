@@ -44,7 +44,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 196
+AGENT_VERSION = 197
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -15497,6 +15497,39 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                 if rpc.get("ok") and hue_tap:
                     clear_hue_child_chip_timeouts()
             if not rpc.get("ok"):
+                # Hue Bridged On/Off often applied on the Bridge even when CHIP
+                # ack timed out — returning failure made the panel revert the
+                # tile and toast while the light already moved. Only assume when
+                # the Bridge still looks healthy (not the reconnecting path).
+                bridge_ok = bool((hue_bridge_summary() or {}).get("available")) and bool(
+                    _listening
+                )
+                if (
+                    hue_tap
+                    and on is not None
+                    and matter_command_timed_out(rpc)
+                    and bridge_ok
+                ):
+                    print(
+                        f"matter: Hue On/Off assume applied after timeout "
+                        f"{device_id} on={bool(on)}",
+                        flush=True,
+                    )
+                    patch_live_device(
+                        device_id,
+                        {
+                            "on": bool(on),
+                            **({"brightness": 0, "color_hex": ""} if not on else {}),
+                        },
+                        sticky=True,
+                    )
+                    clear_hue_child_chip_timeouts()
+                    return {
+                        "ok": True,
+                        "id": device_id,
+                        "on": bool(on),
+                        "assumed": True,
+                    }
                 return rpc
             # Hue wall-module relays often accept On/Off without echoing state.
             # Read OnOff back so the Home tile follows the hardware, not the tap guess.

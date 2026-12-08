@@ -19,7 +19,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 196, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 197, agent.AGENT_VERSION
     src = (ROOT / "scripts" / "matter_agent.py").read_text(encoding="utf-8")
     assert "recover_after_hue_tap_timeout" in src
     assert "clear_hue_child_chip_timeouts" in src
@@ -69,8 +69,9 @@ def main() -> None:
     agent.reset_ws = spy_reset  # type: ignore
 
     r1 = agent.dispatch({"op": "command", "id": "13:136", "action": "on", "kind": "light"})
-    assert not r1.get("ok"), r1
-    # First CHIP + quiet retry (alt skipped) → then poke once.
+    # Healthy Bridge + CHIP timeout → assume On applied (panel keeps the tile).
+    assert r1.get("ok") and r1.get("assumed"), r1
+    assert r1.get("on") is True, r1
     dc = [c for c in calls if c["command"] == "device_command"]
     assert len(dc) >= 2, calls
     assert all(c.get("reset_on_timeout") is False for c in dc), dc
@@ -81,7 +82,7 @@ def main() -> None:
     # Second timeout on a healthy Bridge still only pokes — no reconnecting lockout.
     calls.clear()
     r2 = agent.dispatch({"op": "command", "id": "13:49", "action": "on", "kind": "light"})
-    assert not r2.get("ok"), r2
+    assert r2.get("ok") and r2.get("assumed"), r2
     assert poke["n"] == 2, poke
     assert ready["n"] == 0, ready
 

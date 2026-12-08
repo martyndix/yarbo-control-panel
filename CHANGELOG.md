@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.214] - 2026-12-08
+
+### Fixed
+- Home: taps often toasted **The panel is busy — try again** or failed while the light already moved — HTTP timeouts were labeled busy, and soft failures reverted the optimistic On/Off. Timeouts are distinct from busy, soft failures reconcile live state instead of blind revert, and Hue Bridged On/Off that CHIP-acks late returns success with the intended state. Matter agent **v197**.
+
 ## [5.0.213] - 2026-12-08
 
 ### Fixed
