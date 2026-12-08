@@ -19,7 +19,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 189, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 190, agent.AGENT_VERSION
     assert agent.hue_bridged_endpoint_ok(96)
     assert agent.hue_bridged_endpoint_ok(150)
     assert not agent.hue_bridged_endpoint_ok(2)

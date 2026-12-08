@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.204] - 2026-12-08
+
+### Fixed
+- Home: a 20-light scene toasted **The panel is busy — try again** then finished ~30s later — the browser aborted at 20s while PHP kept going, and parallel Matter waiters burned the Hue Bridge budget. Scenes now use a 120s client wait, run as one Matter agent `commands` job with a shared Hue deadline, and say “still running” if the browser does abort. Matter agent **v190**.
+
 ## [5.0.203] - 2026-12-08
 
 ### Fixed

@@ -9065,7 +9065,7 @@ function bindHomeDashboard() {
                     action: 'group_command',
                     group_id: id,
                     command: nextOn ? 'on' : 'off',
-                }, 90000);
+                }, 120000);
                 if (!data.ok) throw new Error(data.error || 'Failed');
             } catch (err) {
                 if (group) group.on = currentlyOn;
@@ -9093,7 +9093,7 @@ function bindHomeDashboard() {
                     action: 'room_command',
                     room_id: id,
                     command: nextOn ? 'on' : 'off',
-                }, 90000);
+                }, 120000);
                 if (!data.ok) throw new Error(data.error || 'Failed');
             } catch (err) {
                 if (room) room.on = currentlyOn;
@@ -9243,7 +9243,7 @@ function bindHomeDashboard() {
                     group_id: groupBright.getAttribute('data-home-group-bright'),
                     command: 'brightness',
                     brightness: Number(groupBright.value),
-                }, 90000);
+                }, 120000);
                 if (!data.ok) throw new Error(data.error || 'Failed');
             } catch (err) {
                 showToast(err.message || 'Group brightness failed', 'error');
@@ -9258,7 +9258,7 @@ function bindHomeDashboard() {
                     room_id: roomBright.getAttribute('data-home-room-bright'),
                     command: 'brightness',
                     brightness: Number(roomBright.value),
-                }, 90000);
+                }, 120000);
                 if (!data.ok) throw new Error(data.error || 'Failed');
             } catch (err) {
                 showToast(err.message || 'Room brightness failed', 'error');
@@ -9305,7 +9305,7 @@ function bindHomeDashboard() {
                     group_id: id,
                     command: 'adaptive',
                     adaptive: on,
-                }, 90000);
+                }, 120000);
                 if (!data.ok) throw new Error(data.error || 'Failed');
                 await loadHomeDashboard();
             } catch (err) {
@@ -9326,7 +9326,7 @@ function bindHomeDashboard() {
                     room_id: id,
                     command: 'adaptive',
                     adaptive: on,
-                }, 90000);
+                }, 120000);
                 if (!data.ok) throw new Error(data.error || 'Failed');
                 await loadHomeDashboard();
             } catch (err) {
@@ -21759,12 +21759,27 @@ document.getElementById('home-scenes')?.addEventListener('click', async (event) 
             renderHomeSceneEditor();
             document.getElementById('home-scene-editor')?.scrollIntoView({ block: 'nearest' });
         } else if (run) {
-            const data = await homeApi({ action: 'scene_run', id: run.getAttribute('data-home-scene') });
+            const sceneId = run.getAttribute('data-home-scene') || '';
+            const turningOff = (run.textContent || '').trim() === 'Off';
+            // 20 Hue lights often need 30–60s under the Bridge gate. The old 20s
+            // homeApi budget aborted with "panel is busy" while PHP kept going.
+            showToast(turningOff ? 'Turning scene off…' : 'Running scene…', 'success');
+            let data;
+            try {
+                data = await homeApi({ action: 'scene_run', id: sceneId }, 120000);
+            } catch (err) {
+                if (isAbortError(err) || /panel is busy/i.test(String(err?.message || ''))) {
+                    showToast('Scene is still running on the panel — wait a moment', 'error');
+                    await loadHomeDashboard();
+                    return;
+                }
+                throw err;
+            }
             if (!data.ok) throw new Error(data.error || 'Scene failed');
             if (data.warning) {
                 showToast(data.warning, 'error');
             } else {
-                showToast(data.message || (run.textContent === 'Off' ? 'Scene off' : 'Scene ran'), 'success');
+                showToast(data.message || (turningOff ? 'Scene off' : 'Scene ran'), 'success');
             }
             await loadHomeDashboard();
         } else if (del) {

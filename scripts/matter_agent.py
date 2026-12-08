@@ -44,7 +44,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 189
+AGENT_VERSION = 190
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -341,6 +341,10 @@ _hue_bridge_cmd_gates_mu = threading.Lock()
 HUE_CMD_PHP_BUDGET_S = 10.5
 HUE_CMD_CHIP_RESERVE_S = 3.5
 HUE_CMD_CHIP_TRY_S = 5.0
+# Large scenes run as one agent `commands` job with a shared deadline so
+# Bridged-child taps do not each burn a fresh 10.5s waiter budget.
+HUE_CMD_BATCH_CHIP_TRY_S = 3.0
+_command_batch_ctx = threading.local()
 _commission_job_lock = threading.Lock()
 _commission_job: dict[str, Any] | None = None
 _command_busy = 0
@@ -363,6 +367,22 @@ def hue_bridge_cmd_gate(node_id: int) -> threading.Lock:
             gate = threading.Lock()
             _hue_bridge_cmd_gates[nid] = gate
         return gate
+
+
+def command_batch_deadline() -> float | None:
+    raw = getattr(_command_batch_ctx, "deadline", None)
+    try:
+        return float(raw) if raw is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def begin_command_batch(deadline: float) -> None:
+    _command_batch_ctx.deadline = float(deadline)
+
+
+def end_command_batch() -> None:
+    _command_batch_ctx.deadline = None
 
 
 def attr_key(endpoint: int, cluster: int, attr: int) -> str:
@@ -11266,15 +11286,18 @@ def device_command(
         node_id = redirect
 
     hue = bool(is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id))
-    # Hue must answer under PHP's ~12s. Parallel Bridged-child taps used to all
-    # hit CHIP at once and toast Matter server timed out (13:152 Off). Take the
-    # Bridge gate first, then give this tap a fresh CHIP window under the PHP
-    # budget (caller's `deadline` is a ceiling, not a pre-queue burn).
-    php_end = request_start + HUE_CMD_PHP_BUDGET_S
+    # Hue must answer under PHP's ~12s for single taps. Scene batches share one
+    # deadline so light #20 is not rejected because lights #1–#19 already ate
+    # a parallel waiter's 10.5s budget. Take the Bridge gate first, then CHIP.
+    batch_end = command_batch_deadline()
+    in_batch = batch_end is not None
+    php_end = float(batch_end) if in_batch else (request_start + HUE_CMD_PHP_BUDGET_S)
+    chip_try = HUE_CMD_BATCH_CHIP_TRY_S if in_batch else HUE_CMD_CHIP_TRY_S
     hue_gate: threading.Lock | None = None
     if hue:
         hue_gate = hue_bridge_cmd_gate(node_id)
-        wait_for = max(0.05, php_end - time.time() - HUE_CMD_CHIP_RESERVE_S)
+        reserve = 1.0 if in_batch else HUE_CMD_CHIP_RESERVE_S
+        wait_for = max(0.05, php_end - time.time() - reserve)
         if not hue_gate.acquire(timeout=wait_for):
             return {
                 "ok": False,
@@ -11286,14 +11309,16 @@ def device_command(
 
     try:
         if hue:
-            hue_deadline = min(time.time() + HUE_CMD_CHIP_TRY_S, php_end)
+            hue_deadline = min(time.time() + chip_try, php_end)
             if deadline is not None:
                 hue_deadline = min(hue_deadline, float(deadline))
         elif deadline is not None:
             hue_deadline = float(deadline)
         else:
             hue_deadline = None
-        chip_timeout = float(timeout) if timeout is not None else (4.0 if hue else 8.0)
+        if in_batch and hue_deadline is not None:
+            hue_deadline = min(hue_deadline, php_end)
+        chip_timeout = float(timeout) if timeout is not None else (3.0 if (hue and in_batch) else (4.0 if hue else 8.0))
 
         def tag(err: str, use: int | None = None) -> str:
             base = str(err or "Matter server timed out")
@@ -15018,7 +15043,7 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
             "ok": True,
             "engine": "matter-agent",
             "version": AGENT_VERSION,
-            "features": ["color", "color_temp", "thermostat", "vacuum", "scan"],
+            "features": ["color", "color_temp", "thermostat", "vacuum", "scan", "commands"],
         }
     if op == "status":
         probe = socket.socket()
@@ -15186,6 +15211,69 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
             return {"ok": False, "error": "node_id is required"}
         rpc = matter_rpc("remove_node", {"node_id": node_id}, timeout=20.0)
         return rpc if not rpc.get("ok") else {"ok": True}
+    if op == "commands":
+        # One HTTP job for a whole scene / room / group. Hue Bridged children
+        # still serialize on the Bridge gate, but share one deadline so the
+        # browser is not aborted at 20s while PHP finishes the rest.
+        raw_cmds = body.get("commands")
+        if not isinstance(raw_cmds, list) or not raw_cmds:
+            return {"ok": False, "error": "commands list is required", "results": []}
+        try:
+            budget = float(body.get("budget_s") or 90.0)
+        except (TypeError, ValueError):
+            budget = 90.0
+        budget = max(20.0, min(budget, 150.0))
+        deadline = time.time() + budget
+        begin_command_batch(deadline)
+        results: list[dict[str, Any]] = []
+        try:
+            for item in raw_cmds:
+                if time.time() >= deadline:
+                    results.append(
+                        {
+                            "ok": False,
+                            "error": f"Scene timed out [matter v{AGENT_VERSION}]",
+                        }
+                    )
+                    continue
+                if not isinstance(item, dict):
+                    results.append({"ok": False, "error": "Invalid command"})
+                    continue
+                sub = dict(item)
+                sub["op"] = "command"
+                if "batch" not in sub:
+                    sub["batch"] = True
+                try:
+                    results.append(dispatch(sub))
+                except Exception as exc:  # noqa: BLE001
+                    results.append({"ok": False, "error": str(exc) or "failed"})
+        finally:
+            end_command_batch()
+        ok_count = sum(1 for row in results if isinstance(row, dict) and row.get("ok"))
+        tried = len(results)
+        majority = ok_count > 0 and ok_count * 10 >= tried * 7
+        out: dict[str, Any] = {
+            "ok": majority or (tried > 0 and ok_count == tried),
+            "ok_count": ok_count,
+            "tried": tried,
+            "results": results,
+            "version": AGENT_VERSION,
+        }
+        if tried and ok_count < tried:
+            first_err = next(
+                (
+                    str(row.get("error") or "failed")
+                    for row in results
+                    if isinstance(row, dict) and not row.get("ok")
+                ),
+                "failed",
+            )
+            if majority:
+                out["partial"] = True
+                out["warning"] = f"Scene mostly worked ({ok_count}/{tried}): {first_err}"
+            else:
+                out["error"] = f"Scene partly failed: {first_err}"
+        return out
     if op == "command":
         device_id = str(body.get("id") or "")
         try:

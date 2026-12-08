@@ -3328,11 +3328,12 @@ final class YarboHome
         if ($matter === []) {
             return;
         }
-        // Overlap Matter HTTP calls. Chunk so a 40-light scene does not open
-        // forty sockets at once; 6 stays under COMMAND_SLOTS + Hue waiters.
+        // One agent `commands` job per wave — Hue Bridged children serialize on
+        // the Bridge gate under a shared deadline. curl_multi of 6 used to make
+        // later waiters hit "Hue Bridge is busy" while the browser aborted at 20s.
         $agent = YarboMatterAgentClient::fromEnv();
         $agent->ensureStarted();
-        foreach (array_chunk($matter, 6) as $chunk) {
+        foreach (array_chunk($matter, 24) as $chunk) {
             $this->commandMatterWave($agent, $chunk, $errors, $okCount, $tried);
         }
     }
@@ -3357,18 +3358,33 @@ final class YarboHome
                 $errors[] = 'Device and action are required';
                 continue;
             }
-            $bodies[] = $built['body'];
+            $body = $built['body'];
+            $body['batch'] = true;
+            $bodies[] = $body;
             $meta[] = $built;
             $tried++;
         }
         if ($bodies === []) {
             return;
         }
-        $results = $agent->requestMany($bodies, 12.0, false);
+        $budget = max(30.0, min(120.0, 8.0 + (count($bodies) * 4.0)));
+        $batch = $agent->request([
+            'op' => 'commands',
+            'batch' => true,
+            'budget_s' => $budget,
+            'commands' => $bodies,
+        ], $budget + 15.0, false);
+        $results = is_array($batch['results'] ?? null) ? $batch['results'] : [];
+        // Older agents without `commands` — fall back to overlapped singles.
+        if ($results === [] && YarboMatterAgentClient::isUnknownCommandError($batch)) {
+            $results = $agent->requestMany($bodies, 12.0, false);
+        } elseif ($results === [] && !($batch['ok'] ?? false) && count($bodies) === 1) {
+            $results = [$batch];
+        }
         $retryBodies = [];
         $retryMeta = [];
         foreach ($meta as $i => $built) {
-            $result = is_array($results[$i] ?? null) ? $results[$i] : ['ok' => false, 'error' => 'failed'];
+            $result = is_array($results[$i] ?? null) ? $results[$i] : ['ok' => false, 'error' => (string) ($batch['error'] ?? 'failed')];
             $applied = $this->applyMatterCommandResult($built['payload'], $built['body'], $built['action'], $result);
             if ($applied['ok'] ?? false) {
                 $okCount++;
@@ -3376,7 +3392,7 @@ final class YarboHome
             }
             $err = (string) ($applied['error'] ?? 'failed');
             if ($this->isTransientMatterError($err)) {
-                $retryBodies[] = $built['body'];
+                $retryBodies[] = $built['body'] + ['batch' => true];
                 $retryMeta[] = $built;
             } else {
                 $errors[] = $err;
@@ -3385,7 +3401,17 @@ final class YarboHome
         if ($retryBodies === []) {
             return;
         }
-        $retryResults = $agent->requestMany($retryBodies, 12.0, false);
+        $retryBudget = max(20.0, min(60.0, 5.0 + (count($retryBodies) * 4.0)));
+        $retryBatch = $agent->request([
+            'op' => 'commands',
+            'batch' => true,
+            'budget_s' => $retryBudget,
+            'commands' => $retryBodies,
+        ], $retryBudget + 10.0, false);
+        $retryResults = is_array($retryBatch['results'] ?? null) ? $retryBatch['results'] : [];
+        if ($retryResults === [] && YarboMatterAgentClient::isUnknownCommandError($retryBatch)) {
+            $retryResults = $agent->requestMany($retryBodies, 12.0, false);
+        }
         foreach ($retryMeta as $i => $built) {
             $result = is_array($retryResults[$i] ?? null) ? $retryResults[$i] : ['ok' => false, 'error' => 'failed'];
             $applied = $this->applyMatterCommandResult($built['payload'], $built['body'], $built['action'], $result);

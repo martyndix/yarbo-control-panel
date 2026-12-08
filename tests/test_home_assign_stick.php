@@ -83,7 +83,7 @@ assert_true(str_contains($php, 'Never clobber live room_defs'), 'recover comment
 $change = (string) file_get_contents(__DIR__ . '/../CHANGELOG.md');
 assert_true(str_contains($change, '## [5.0.201]') || str_contains($change, '## [5.0.200]'), 'changelog 5.0.201');
 $agent = (string) file_get_contents(__DIR__ . '/../scripts/matter_agent.py');
-assert_true(str_contains($agent, 'AGENT_VERSION = 189'), 'Matter agent v187');
+assert_true(str_contains($agent, 'AGENT_VERSION = 190'), 'Matter agent v187');
 assert_true(str_contains($agent, 'fly\\s*killer'), 'agent nameLooksPlug includes Fly Killer');
 assert_true(str_contains($agent, 'fountain'), 'agent nameLooksPlug includes Fountain');
 
