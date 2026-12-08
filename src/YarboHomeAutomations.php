@@ -619,6 +619,8 @@ final class YarboHomeAutomations
             $enabledById[(string) $rule['id']] = $rule;
         }
 
+        /** @var list<array{rule: array<string, mixed>, matched: list<int>}> $pendingFires */
+        $pendingFires = [];
         foreach ($enabled as $rule) {
             $id = (string) $rule['id'];
             if ($this->buttonStopFired($rule, $prev, $curr)) {
@@ -667,31 +669,59 @@ final class YarboHomeAutomations
             } else {
                 unset($state['resume'][$id]);
             }
-            $result = $this->runActions($rule['actions'] ?? [], [
-                'via' => 'automation',
-                'name' => (string) ($rule['name'] ?? ''),
-            ]);
-            $state['last_fire'][$id] = $now;
-            $this->markHoldFired($state, $id);
-            if (!($result['ok'] ?? false)) {
-                $err = (string) ($result['error'] ?? 'failed');
-                $errors[] = $err;
-                if (!isset($state['then_error']) || !is_array($state['then_error'])) {
-                    $state['then_error'] = [];
-                }
-                $state['then_error'][$id] = $err;
-            } else {
-                unset($state['then_error'][$id]);
-                $fired[] = $id;
-                $this->markFiredSlots($state, $id, $rule, $matched, $today, $hm);
-                $this->markDurationFired($state, $id, $rule, $matched);
-                $curr = $this->applyActionSnapshot($curr, $rule['actions'] ?? []);
-                if (!empty($rule['off_when_false']) && $this->followUpActions($rule, $rule['actions'] ?? [], $state) !== []) {
-                    $state['latched'][$id] = true;
-                    unset($state['release'][$id]);
+            // Defer Then until every matching rule this tick is known — then
+            // overlap their Matter commands instead of awaiting hallway before kitchen.
+            $pendingFires[] = [
+                'rule' => $rule,
+                'matched' => is_array($matched) ? $matched : [],
+            ];
+        }
+        if ($pendingFires !== []) {
+            $bundle = [];
+            $names = [];
+            foreach ($pendingFires as $item) {
+                $rule = $item['rule'];
+                $id = (string) $rule['id'];
+                $names[] = (string) ($rule['name'] ?? $id);
+                foreach ($rule['actions'] ?? [] as $action) {
+                    if (is_array($action)) {
+                        $bundle[] = $action;
+                    }
                 }
             }
-            $this->queueOffAfter($state, $rule, $now);
+            $result = $this->runActions($bundle, [
+                'via' => 'automation',
+                'name' => implode(' + ', array_filter($names)),
+            ]);
+            $ok = (bool) ($result['ok'] ?? false);
+            $err = (string) ($result['error'] ?? 'failed');
+            if (!$ok) {
+                $errors[] = $err;
+            }
+            foreach ($pendingFires as $item) {
+                $rule = $item['rule'];
+                $id = (string) $rule['id'];
+                $matched = $item['matched'];
+                $state['last_fire'][$id] = $now;
+                $this->markHoldFired($state, $id);
+                if (!$ok) {
+                    if (!isset($state['then_error']) || !is_array($state['then_error'])) {
+                        $state['then_error'] = [];
+                    }
+                    $state['then_error'][$id] = $err;
+                } else {
+                    unset($state['then_error'][$id]);
+                    $fired[] = $id;
+                    $this->markFiredSlots($state, $id, $rule, $matched, $today, $hm);
+                    $this->markDurationFired($state, $id, $rule, $matched);
+                    $curr = $this->applyActionSnapshot($curr, $rule['actions'] ?? []);
+                    if (!empty($rule['off_when_false']) && $this->followUpActions($rule, $rule['actions'] ?? [], $state) !== []) {
+                        $state['latched'][$id] = true;
+                        unset($state['release'][$id]);
+                    }
+                }
+                $this->queueOffAfter($state, $rule, $now);
+            }
         }
 
         $released = $this->releaseWhenFalse($state, $enabled, $enabledById, $prev, $curr, $now, $local, $today, $hm, $dow, $coords, $errors);
@@ -709,7 +739,12 @@ final class YarboHomeAutomations
             'errors' => $errors,
         ];
         $this->writeState($state);
-        $this->applyAdaptiveLighting($now);
+        // Sensor-driven Then already occupies the Hue/Matter queue — skip the
+        // adaptive pass this tick so hallway lights are not stuck behind CT
+        // updates for the rest of the house.
+        if ($fired === [] && $turnedOff === []) {
+            $this->applyAdaptiveLighting($now);
+        }
 
         return [
             'ok' => $errors === [],
@@ -3305,10 +3340,17 @@ final class YarboHomeAutomations
                     $rest[] = $action;
                 }
             }
-            foreach ($rest as $action) {
-                $result = $this->runOneAction($home, $action);
-                if (!($result['ok'] ?? false)) {
-                    $errors[] = $this->namedActionError($action, (string) ($result['error'] ?? 'failed'), $names);
+            // Overlap independent device Thens (and expand scenes) so walking
+            // room-to-room does not await each rule's lights one-by-one in PHP.
+            $result = $this->runActionsOverlapped($home, $rest);
+            if (!($result['ok'] ?? false)) {
+                foreach (($result['errors'] ?? []) as $err) {
+                    if (is_string($err) && $err !== '') {
+                        $errors[] = $err;
+                    }
+                }
+                if ($errors === []) {
+                    $errors[] = (string) ($result['error'] ?? 'failed');
                 }
             }
             if ($pulses !== []) {
@@ -3877,6 +3919,213 @@ final class YarboHomeAutomations
         }
 
         return $turnedOff;
+    }
+
+    /**
+     * Overlap device Then commands (and run scenes, which themselves overlap).
+     *
+     * @param list<array<string, mixed>> $actions
+     * @return array{ok: bool, error?: string, errors?: list<string>}
+     */
+    private function runActionsOverlapped(YarboHome $home, array $actions): array
+    {
+        if ($actions === []) {
+            return ['ok' => true];
+        }
+        if ($this->commandHandler !== null) {
+            $errors = [];
+            $store = $home->load();
+            $names = is_array($store['names'] ?? null) ? $store['names'] : [];
+            foreach ($actions as $action) {
+                if (!is_array($action)) {
+                    continue;
+                }
+                $result = $this->runOneAction($home, $action);
+                if (!($result['ok'] ?? false)) {
+                    $errors[] = $this->namedActionError($action, (string) ($result['error'] ?? 'failed'), $names);
+                }
+            }
+
+            return $errors === []
+                ? ['ok' => true]
+                : ['ok' => false, 'error' => $errors[0], 'errors' => $errors];
+        }
+        $store = $home->load();
+        $names = is_array($store['names'] ?? null) ? $store['names'] : [];
+        $errors = [];
+        $wave1 = [];
+        $wave2 = [];
+        $wave3 = [];
+        $special = [];
+        foreach ($actions as $action) {
+            if (!is_array($action)) {
+                continue;
+            }
+            $kind = (string) ($action['kind'] ?? '');
+            if ($kind === 'yarbo' || $kind === 'lymow' || $kind === 'scene') {
+                $special[] = $action;
+                continue;
+            }
+            if (!empty($action['adaptive']) && empty($action['adaptive_tick'])) {
+                $id = trim((string) ($action['id'] ?? ''));
+                if ($id !== '') {
+                    $home->addAdaptiveExtra($id);
+                }
+            }
+            $cmd = (string) ($action['command'] ?? 'on');
+            if ($cmd === 'lock') {
+                $cmd = 'unlock';
+            }
+            $deviceKind = strtolower(trim((string) ($action['device_kind'] ?? '')));
+            if ($deviceKind === 'tv' || str_starts_with((string) ($action['id'] ?? ''), YarboHisense::ID_PREFIX)) {
+                $special[] = $action;
+                continue;
+            }
+            if (in_array($cmd, ['on', 'brightness', 'color', 'color_temp', 'setpoint'], true)) {
+                [$first, $second, $third] = $this->deviceLookPayloads($home, $action);
+                foreach ($first as $payload) {
+                    $wave1[] = $payload;
+                }
+                foreach ($second as $payload) {
+                    $wave2[] = $payload;
+                }
+                foreach ($third as $payload) {
+                    $wave3[] = $payload;
+                }
+                continue;
+            }
+            $wave1[] = [
+                'id' => (string) ($action['id'] ?? ''),
+                'command' => $cmd,
+                'batch' => true,
+            ];
+        }
+        // Scenes / robots first (scenes already fan out in parallel).
+        foreach ($special as $action) {
+            $result = $this->runOneAction($home, $action);
+            if (!($result['ok'] ?? false)) {
+                $errors[] = $this->namedActionError($action, (string) ($result['error'] ?? 'failed'), $names);
+            }
+        }
+        foreach ([$wave1, $wave2, $wave3] as $wave) {
+            if ($wave === []) {
+                continue;
+            }
+            $result = $home->commandBatch($wave, 'Then');
+            if (!($result['ok'] ?? false)) {
+                $errors[] = (string) ($result['error'] ?? $result['warning'] ?? 'failed');
+            }
+        }
+
+        return $errors === []
+            ? ['ok' => true]
+            : ['ok' => false, 'error' => $errors[0], 'errors' => $errors];
+    }
+
+    /**
+     * Split a Then look into primary + follow-up Matter payloads (brightness
+     * alone turns the light on — skips a separate On CHIP round-trip).
+     *
+     * @param array<string, mixed> $action
+     * @return array{0: list<array<string, mixed>>, 1: list<array<string, mixed>>, 2: list<array<string, mixed>>}
+     */
+    private function deviceLookPayloads(YarboHome $home, array $action): array
+    {
+        $id = (string) ($action['id'] ?? '');
+        $caps = $home->deviceControlCaps($id);
+        $kind = strtolower(trim((string) ($action['device_kind'] ?? '')));
+        if ($kind === '') {
+            $kind = $caps['kind'];
+        }
+        $first = [];
+        $second = [];
+        $third = [];
+        if ($kind === 'heater') {
+            $celsius = $action['celsius'] ?? $action['heating_setpoint'] ?? null;
+            if ($celsius !== null && $celsius !== '') {
+                $first[] = [
+                    'id' => $id,
+                    'command' => 'setpoint',
+                    'celsius' => (float) $celsius,
+                    'batch' => true,
+                ];
+            } else {
+                $first[] = ['id' => $id, 'command' => 'on', 'batch' => true];
+            }
+
+            return [$first, $second, $third];
+        }
+        $acceptKind = $kind !== '' ? $kind : null;
+        $cmd = strtolower(trim((string) ($action['command'] ?? 'on')));
+        $wantBright = null;
+        if (YarboHome::deviceAcceptsCommand($id, 'brightness', $acceptKind)
+            && in_array($cmd, ['on', 'brightness'], true)) {
+            if (array_key_exists('brightness', $action) && $action['brightness'] !== null && $action['brightness'] !== '') {
+                $wantBright = max(1, min(100, (int) $action['brightness']));
+            } elseif ($cmd === 'on' || $cmd === 'brightness') {
+                $wantBright = 100;
+            }
+        }
+        $hex = trim((string) ($action['hex'] ?? $action['color_hex'] ?? ''));
+        if ($hex !== '' && !$caps['colorable']) {
+            $hex = '';
+        }
+        $kelvin = 0;
+        if (isset($action['kelvin']) && $action['kelvin'] !== '') {
+            $kelvin = (int) $action['kelvin'];
+        } elseif (isset($action['color_temp']) && $action['color_temp'] !== '') {
+            $kelvin = (int) $action['color_temp'];
+        }
+        $adaptive = !empty($action['adaptive']);
+        if ($adaptive) {
+            $hex = '';
+            if ($kelvin <= 0) {
+                $kelvin = $home->adaptiveKelvinForDevice($id);
+            }
+        } elseif ($kelvin > 0 && !$caps['color_ct'] && !$caps['colorable']) {
+            $kelvin = 0;
+        }
+        $hadColor = false;
+        if ($hex !== '' && YarboHome::deviceAcceptsCommand($id, 'color', $acceptKind)) {
+            $first[] = ['id' => $id, 'command' => 'on', 'batch' => true];
+            $second[] = ['id' => $id, 'command' => 'color', 'hex' => $hex, 'batch' => true];
+            $hadColor = true;
+        } elseif ($kelvin > 0 && ($adaptive || $caps['color_ct'] || $caps['colorable'])) {
+            // CT / adaptive alone — Matter colour-temp turns the load on.
+            $payload = [
+                'id' => $id,
+                'command' => !empty($caps['color_ct']) ? 'color_temp' : 'color',
+                'batch' => true,
+            ];
+            if (!empty($caps['color_ct'])) {
+                $payload['kelvin'] = $kelvin;
+            } else {
+                $payload['hex'] = YarboHome::kelvinToHex($kelvin);
+            }
+            if ($adaptive) {
+                $payload['adaptive'] = true;
+            }
+            $first[] = $payload;
+            $hadColor = true;
+        }
+        if ($wantBright !== null) {
+            $level = [
+                'id' => $id,
+                'command' => 'brightness',
+                'brightness' => $wantBright,
+                'batch' => true,
+            ];
+            // Level last so colour / Time of day cannot leave the bulb dim.
+            if ($hadColor) {
+                $third[] = $level;
+            } else {
+                $first[] = $level;
+            }
+        } elseif ($first === []) {
+            $first[] = ['id' => $id, 'command' => 'on', 'batch' => true];
+        }
+
+        return [$first, $second, $third];
     }
 
     /**

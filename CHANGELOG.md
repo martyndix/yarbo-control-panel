@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.202] - 2026-12-08
+
+### Fixed
+- Home: walking the house felt like a slow one-at-a-time queue — automation Thens that fire together now overlap Matter commands (curl_multi), scenes/rooms/groups fan out in parallel waves (Hue Bridged children still serialize safely inside the agent gate), brightness-only looks skip a separate On round-trip, and the adaptive colour pass waits until a tick that did not just fire sensor lights.
+
 ## [5.0.201] - 2026-12-08
 
 ### Fixed

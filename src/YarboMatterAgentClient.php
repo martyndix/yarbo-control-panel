@@ -45,6 +45,98 @@ final class YarboMatterAgentClient
     }
 
     /**
+     * Fire several Matter agent POSTs at once (ThreadingHTTPServer + Hue gate /
+     * COMMAND_SLOTS serialize what must stay serial). Scenes used to await each
+     * light in PHP, so the agent's free slots never overlapped.
+     *
+     * @param list<array<string, mixed>> $bodies
+     * @return list<array<string, mixed>>
+     */
+    public function requestMany(array $bodies, float $timeoutSeconds = 12.0, bool $spawn = true): array
+    {
+        if ($bodies === []) {
+            return [];
+        }
+        if ($spawn) {
+            $this->ensureStarted();
+        }
+        if (count($bodies) === 1) {
+            return [$this->request($bodies[0], $timeoutSeconds, false)];
+        }
+        if (!function_exists('curl_multi_init')) {
+            $out = [];
+            foreach ($bodies as $body) {
+                $out[] = $this->request(is_array($body) ? $body : [], $timeoutSeconds, false);
+            }
+
+            return $out;
+        }
+
+        $url = sprintf('http://%s:%d/', $this->host, $this->port);
+        $multi = curl_multi_init();
+        if ($multi === false) {
+            $out = [];
+            foreach ($bodies as $body) {
+                $out[] = $this->request(is_array($body) ? $body : [], $timeoutSeconds, false);
+            }
+
+            return $out;
+        }
+        /** @var list<array{ch: \CurlHandle|resource, index: int}> $handles */
+        $handles = [];
+        foreach ($bodies as $index => $body) {
+            if (!is_array($body)) {
+                continue;
+            }
+            $payload = json_encode($body, JSON_UNESCAPED_SLASHES);
+            if (!is_string($payload)) {
+                continue;
+            }
+            $ch = curl_init($url);
+            if ($ch === false) {
+                continue;
+            }
+            curl_setopt_array($ch, [
+                CURLOPT_POST => true,
+                CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+                CURLOPT_POSTFIELDS => $payload,
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_TIMEOUT => (int) max(1, ceil($timeoutSeconds)),
+                CURLOPT_CONNECTTIMEOUT => 2,
+            ]);
+            curl_multi_add_handle($multi, $ch);
+            $handles[] = ['ch' => $ch, 'index' => (int) $index];
+        }
+
+        $running = null;
+        do {
+            $status = curl_multi_exec($multi, $running);
+            if ($running) {
+                curl_multi_select($multi, 0.2);
+            }
+        } while ($running && $status === CURLM_OK);
+
+        $out = array_fill(0, count($bodies), ['ok' => false, 'error' => 'Matter command timed out']);
+        foreach ($handles as $row) {
+            $ch = $row['ch'];
+            $raw = curl_multi_getcontent($ch);
+            $decoded = is_string($raw) && $raw !== '' ? json_decode($raw, true) : null;
+            if (is_array($decoded)) {
+                $out[$row['index']] = $decoded;
+            } elseif ($this->portOpen()) {
+                $out[$row['index']] = ['ok' => false, 'error' => 'Matter command timed out'];
+            } else {
+                $out[$row['index']] = ['ok' => false, 'error' => 'Matter agent is not running'];
+            }
+            curl_multi_remove_handle($multi, $ch);
+            curl_close($ch);
+        }
+        curl_multi_close($multi);
+
+        return $out;
+    }
+
+    /**
      * @param array<string, mixed> $body
      * @return array<string, mixed>
      */

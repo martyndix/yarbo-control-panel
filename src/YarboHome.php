@@ -2675,7 +2675,12 @@ final class YarboHome
         $okCount = 0;
         $tried = 0;
         $kinds = $this->deviceKindMap();
-        $matterSeen = 0;
+        // Wave 1: on/off/brightness/setpoint for every member in parallel.
+        // Wave 2: colour / CT follow-ups (also parallel). Hue gate still
+        // serializes Bridged children inside the agent.
+        $primary = [];
+        $follow = [];
+        $adaptiveApplied = [];
         foreach ($scene['actions'] as $action) {
             $deviceId = (string) ($action['id'] ?? '');
             if ($deviceId === '') {
@@ -2683,53 +2688,38 @@ final class YarboHome
             }
             $kind = $kinds[$deviceId] ?? '';
             $isHeater = $kind === self::KIND_HEATER;
-            $isUnifi = YarboUnifi::isHomeId($deviceId);
-            if (!$isUnifi) {
-                // Pace Hue/Matter taps so a big scene does not overrun CHIP.
-                if ($matterSeen > 0) {
-                    usleep(120000);
-                }
-                $matterSeen++;
-            }
             $batch = ['batch' => true];
-            if ($isUnifi) {
-                $this->commandBatchRetry(array_merge($batch, [
-                    'id' => $deviceId,
-                    'command' => empty($action['on']) ? 'off' : 'on',
-                ]), $errors, $okCount, $tried);
-                continue;
-            }
             if (empty($action['on'])) {
-                $this->commandBatchRetry(array_merge($batch, [
+                $primary[] = array_merge($batch, [
                     'id' => $deviceId,
                     'command' => 'off',
-                ]), $errors, $okCount, $tried);
+                ]);
                 continue;
             }
             if ($isHeater) {
                 $setpoint = self::optionalCelsius($action['heating_setpoint'] ?? $action['celsius'] ?? null);
                 if ($setpoint !== null) {
-                    $this->commandBatchRetry(array_merge($batch, [
+                    $primary[] = array_merge($batch, [
                         'id' => $deviceId,
                         'command' => 'setpoint',
                         'celsius' => $setpoint,
-                    ]), $errors, $okCount, $tried);
+                    ]);
                 } else {
-                    $this->commandBatchRetry(array_merge($batch, [
+                    $primary[] = array_merge($batch, [
                         'id' => $deviceId,
                         'command' => 'on',
-                    ]), $errors, $okCount, $tried);
+                    ]);
                 }
                 continue;
             }
-            $sent = false;
+            $sentPrimary = false;
             if (array_key_exists('brightness', $action) && $action['brightness'] !== null) {
-                $this->commandBatchRetry(array_merge($batch, [
+                $primary[] = array_merge($batch, [
                     'id' => $deviceId,
                     'command' => 'brightness',
                     'brightness' => (int) $action['brightness'],
-                ]), $errors, $okCount, $tried);
-                $sent = true;
+                ]);
+                $sentPrimary = true;
             }
             $hex = $this->normalizeHex((string) ($action['color_hex'] ?? ''));
             $adaptive = !empty($action['adaptive']);
@@ -2748,45 +2738,77 @@ final class YarboHome
             if ($kelvin && !$caps['color_ct'] && !$adaptive) {
                 $kelvin = null;
             }
-            if (($hex !== null || $kelvin) && !$sent) {
-                $this->commandBatchRetry(array_merge($batch, [
+            if (($hex !== null || $kelvin) && !$sentPrimary) {
+                $primary[] = array_merge($batch, [
                     'id' => $deviceId,
                     'command' => 'on',
-                ]), $errors, $okCount, $tried);
-                $sent = true;
+                ]);
+                $sentPrimary = true;
             }
             if ($hex !== null) {
-                if ($sent) {
-                    usleep(80000);
-                }
-                $this->commandBatchRetry(array_merge($batch, [
+                $follow[] = array_merge($batch, [
                     'id' => $deviceId,
                     'command' => 'color',
                     'hex' => $hex,
-                ]), $errors, $okCount, $tried);
-                $sent = true;
+                ]);
             } elseif ($kelvin) {
-                if ($sent) {
-                    usleep(80000);
+                $follow[] = [
+                    'id' => $deviceId,
+                    'kelvin' => (int) $kelvin,
+                    'adaptive' => $adaptive,
+                    'caps' => $caps,
+                ];
+                if ($adaptive) {
+                    $adaptiveApplied[$deviceId] = (int) $kelvin;
                 }
-                $result = $this->commandAdaptiveColor($deviceId, (int) $kelvin, $adaptive, $caps, true);
-                $tried++;
-                if (!($result['ok'] ?? false)) {
-                    $errors[] = (string) ($result['error'] ?? 'failed');
-                } else {
-                    $okCount++;
-                    if ($adaptive) {
-                        $this->rememberAdaptiveApplied([$deviceId => (int) $kelvin]);
-                    }
-                }
-                $sent = true;
             }
-            if (!$sent) {
-                $this->commandBatchRetry(array_merge($batch, [
+            if (!$sentPrimary && $hex === null && !$kelvin) {
+                $primary[] = array_merge($batch, [
                     'id' => $deviceId,
                     'command' => 'on',
-                ]), $errors, $okCount, $tried);
+                ]);
             }
+        }
+        $this->commandBatchParallel($primary, $errors, $okCount, $tried);
+        $colorPayloads = [];
+        foreach ($follow as $row) {
+            if (isset($row['command'])) {
+                $colorPayloads[] = $row;
+                continue;
+            }
+            $deviceId = (string) ($row['id'] ?? '');
+            $kelvin = (int) ($row['kelvin'] ?? 0);
+            $adaptive = !empty($row['adaptive']);
+            $caps = is_array($row['caps'] ?? null) ? $row['caps'] : $this->deviceControlCaps($deviceId);
+            if (!empty($caps['color_ct'])) {
+                $payload = [
+                    'id' => $deviceId,
+                    'command' => 'color_temp',
+                    'kelvin' => $kelvin,
+                    'batch' => true,
+                ];
+                if ($adaptive) {
+                    $payload['adaptive'] = true;
+                }
+                $colorPayloads[] = $payload;
+            } elseif (!empty($caps['colorable'])) {
+                $payload = [
+                    'id' => $deviceId,
+                    'command' => 'color',
+                    'hex' => self::kelvinToHex($kelvin),
+                    'batch' => true,
+                ];
+                if ($adaptive) {
+                    $payload['adaptive'] = true;
+                }
+                $colorPayloads[] = $payload;
+            }
+        }
+        if ($colorPayloads !== []) {
+            $this->commandBatchParallel($colorPayloads, $errors, $okCount, $tried);
+        }
+        if ($adaptiveApplied !== []) {
+            $this->rememberAdaptiveApplied($adaptiveApplied);
         }
         $summary = $this->batchCommandSummary($okCount, $tried, $errors, 'Scene');
         if (!($summary['ok'] ?? false)) {
@@ -2814,24 +2836,19 @@ final class YarboHome
         $errors = [];
         $okCount = 0;
         $tried = 0;
-        $matterSeen = 0;
+        $payloads = [];
         foreach ($scene['actions'] as $action) {
             $deviceId = (string) ($action['id'] ?? '');
             if ($deviceId === '' || empty($action['on'])) {
                 continue;
             }
-            if (!YarboUnifi::isHomeId($deviceId)) {
-                if ($matterSeen > 0) {
-                    usleep(120000);
-                }
-                $matterSeen++;
-            }
-            $this->commandBatchRetry([
+            $payloads[] = [
                 'id' => $deviceId,
                 'command' => 'off',
                 'batch' => true,
-            ], $errors, $okCount, $tried);
+            ];
         }
+        $this->commandBatchParallel($payloads, $errors, $okCount, $tried);
         $summary = $this->batchCommandSummary($okCount, $tried, $errors, 'Scene');
         if (!($summary['ok'] ?? false)) {
             return $summary;
@@ -3187,14 +3204,8 @@ final class YarboHome
         $errors = [];
         $okCount = 0;
         $tried = 0;
-        $matterSeen = 0;
+        $payloads = [];
         foreach ($ids as $id) {
-            if (!YarboUnifi::isHomeId($id)) {
-                if ($matterSeen > 0) {
-                    usleep(120000);
-                }
-                $matterSeen++;
-            }
             $payload = ['id' => $id, 'command' => $action, 'batch' => true];
             if ($action === 'brightness' && array_key_exists('brightness', $input)) {
                 $payload['brightness'] = (int) $input['brightness'];
@@ -3213,12 +3224,210 @@ final class YarboHome
             if (($action === 'color_temp' || $action === 'kelvin') && array_key_exists('kelvin', $input)) {
                 $payload['kelvin'] = (int) $input['kelvin'];
             }
-            $this->commandBatchRetry($payload, $errors, $okCount, $tried);
+            $payloads[] = $payload;
         }
+        $this->commandBatchParallel($payloads, $errors, $okCount, $tried);
         $label = str_starts_with($partialPrefix, 'Room') ? 'Room'
             : (str_starts_with($partialPrefix, 'Group') ? 'Group' : 'Batch');
 
         return $this->batchCommandSummary($okCount, $tried, $errors, $label);
+    }
+
+    /**
+     * Public entry for automation / callers that already built command payloads.
+     *
+     * @param list<array<string, mixed>> $payloads
+     * @return array<string, mixed>
+     */
+    public function commandBatch(array $payloads, string $label = 'Batch'): array
+    {
+        $errors = [];
+        $okCount = 0;
+        $tried = 0;
+        $this->commandBatchParallel($payloads, $errors, $okCount, $tried);
+
+        return $this->batchCommandSummary($okCount, $tried, $errors, $label);
+    }
+
+    /**
+     * Run many Home commands with Matter overlapped (curl_multi). Hue Bridged
+     * children still serialize inside the agent gate; IKEA / other nodes use
+     * COMMAND_SLOTS. Old PHP awaited each light, so walking the house felt like
+     * one long queue.
+     *
+     * @param list<array<string, mixed>> $payloads
+     * @param list<string> $errors
+     */
+    private function commandBatchParallel(array $payloads, array &$errors, int &$okCount, int &$tried): void
+    {
+        if ($payloads === []) {
+            return;
+        }
+        $serial = [];
+        $matter = [];
+        foreach ($payloads as $payload) {
+            if (!is_array($payload)) {
+                continue;
+            }
+            $payload['batch'] = true;
+            $id = trim((string) ($payload['id'] ?? ''));
+            if ($id === '') {
+                continue;
+            }
+            if (YarboUnifi::isHomeId($id) || str_starts_with($id, YarboHisense::ID_PREFIX)) {
+                $serial[] = $payload;
+            } else {
+                $matter[] = $payload;
+            }
+        }
+        foreach ($serial as $payload) {
+            $this->commandBatchRetry($payload, $errors, $okCount, $tried);
+        }
+        if ($matter === []) {
+            return;
+        }
+        // Overlap Matter HTTP calls. Chunk so a 40-light scene does not open
+        // forty sockets at once; 6 stays under COMMAND_SLOTS + Hue waiters.
+        $agent = YarboMatterAgentClient::fromEnv();
+        $agent->ensureStarted();
+        foreach (array_chunk($matter, 6) as $chunk) {
+            $this->commandMatterWave($agent, $chunk, $errors, $okCount, $tried);
+        }
+    }
+
+    /**
+     * @param list<array<string, mixed>> $chunk
+     * @param list<string> $errors
+     */
+    private function commandMatterWave(
+        YarboMatterAgentClient $agent,
+        array $chunk,
+        array &$errors,
+        int &$okCount,
+        int &$tried
+    ): void {
+        $bodies = [];
+        $meta = [];
+        foreach ($chunk as $payload) {
+            $built = $this->matterCommandBody($payload);
+            if ($built === null) {
+                $tried++;
+                $errors[] = 'Device and action are required';
+                continue;
+            }
+            $bodies[] = $built['body'];
+            $meta[] = $built;
+            $tried++;
+        }
+        if ($bodies === []) {
+            return;
+        }
+        $results = $agent->requestMany($bodies, 12.0, false);
+        $retryBodies = [];
+        $retryMeta = [];
+        foreach ($meta as $i => $built) {
+            $result = is_array($results[$i] ?? null) ? $results[$i] : ['ok' => false, 'error' => 'failed'];
+            $applied = $this->applyMatterCommandResult($built['payload'], $built['body'], $built['action'], $result);
+            if ($applied['ok'] ?? false) {
+                $okCount++;
+                continue;
+            }
+            $err = (string) ($applied['error'] ?? 'failed');
+            if ($this->isTransientMatterError($err)) {
+                $retryBodies[] = $built['body'];
+                $retryMeta[] = $built;
+            } else {
+                $errors[] = $err;
+            }
+        }
+        if ($retryBodies === []) {
+            return;
+        }
+        $retryResults = $agent->requestMany($retryBodies, 12.0, false);
+        foreach ($retryMeta as $i => $built) {
+            $result = is_array($retryResults[$i] ?? null) ? $retryResults[$i] : ['ok' => false, 'error' => 'failed'];
+            $applied = $this->applyMatterCommandResult($built['payload'], $built['body'], $built['action'], $result);
+            if ($applied['ok'] ?? false) {
+                $okCount++;
+            } else {
+                $errors[] = (string) ($applied['error'] ?? 'failed');
+            }
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @return array{payload: array<string, mixed>, body: array<string, mixed>, action: string, id: string, kind: string}|null
+     */
+    private function matterCommandBody(array $payload): ?array
+    {
+        $id = trim((string) ($payload['id'] ?? ''));
+        $action = strtolower(trim((string) ($payload['command'] ?? $payload['home_action'] ?? '')));
+        if ($action === 'colour' || $action === 'set_color' || $action === 'set_colour') {
+            $action = 'color';
+        }
+        if ($action === 'colour_temp' || $action === 'kelvin') {
+            $action = 'color_temp';
+        }
+        if ($id === '' || $action === '') {
+            return null;
+        }
+        $kind = strtolower(trim((string) ($payload['kind'] ?? $payload['device_kind'] ?? '')));
+        if ($kind === '') {
+            $kind = $this->deviceKindMap()[$id] ?? '';
+        }
+        $body = ['op' => 'command', 'id' => $id, 'action' => $action];
+        if ($kind !== '') {
+            $body['kind'] = $kind;
+        }
+        if ($action === 'brightness' && array_key_exists('brightness', $payload)) {
+            $body['brightness'] = (int) $payload['brightness'];
+        }
+        if ($action === 'color') {
+            $hex = $this->normalizeHex((string) ($payload['hex'] ?? $payload['color_hex'] ?? ''));
+            if ($hex !== null) {
+                $body['hex'] = $hex;
+            }
+            if (!isset($body['hex'])) {
+                return null;
+            }
+        }
+        if (($action === 'color_temp' || $action === 'kelvin') && array_key_exists('kelvin', $payload)) {
+            $body['kelvin'] = max(1500, min(8000, (int) $payload['kelvin']));
+        }
+        if (!empty($payload['adaptive'])) {
+            $body['adaptive'] = true;
+        }
+
+        return [
+            'payload' => $payload,
+            'body' => $body,
+            'action' => $action,
+            'id' => $id,
+            'kind' => $kind,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @param array<string, mixed> $body
+     * @param array<string, mixed> $result
+     * @return array<string, mixed>
+     */
+    private function applyMatterCommandResult(array $payload, array $body, string $action, array $result): array
+    {
+        $id = trim((string) ($payload['id'] ?? $body['id'] ?? ''));
+        if (!($result['ok'] ?? false)) {
+            return ['ok' => false, 'error' => $this->friendlyMatterError((string) ($result['error'] ?? 'Command failed'))];
+        }
+        $patch = $this->commandStatePatch($id, $action, $body, $result);
+        if ($patch !== []) {
+            $this->patchCachedDeviceState($id, $patch);
+        }
+        $out = ['ok' => true] + $patch;
+        $this->rememberCommandTrigger($id, $action, $payload, $out);
+
+        return $out;
     }
 
     /**
@@ -3236,7 +3445,6 @@ final class YarboHome
         }
         $err = (string) ($result['error'] ?? 'failed');
         if ($this->isTransientMatterError($err)) {
-            usleep(200000);
             $result = $this->command($payload);
             if ($result['ok'] ?? false) {
                 $okCount++;

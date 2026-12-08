@@ -993,11 +993,17 @@ assert_true(!str_contains($js, 'Hue is busy — try that light again'), 'no soft
 assert_true(!str_contains($homePhp, 'usleep(400000)'), 'room/group does not soft-retry busy members');
 assert_true(str_contains($homePhp, 'function commandBatchRetry'), 'scenes pace Matter taps with busy retry');
 assert_true(str_contains($homePhp, 'function batchCommandSummary'), 'majority scene success is soft-ok');
+assert_true(str_contains($homePhp, 'function commandBatchParallel'), 'scenes overlap Matter HTTP commands');
+assert_true(str_contains($homePhp, 'function requestMany') || str_contains((string) file_get_contents(dirname(__DIR__) . '/src/YarboMatterAgentClient.php'), 'function requestMany'), 'Matter client has requestMany');
 assert_true(str_contains($homePhp, "'batch' => true"), 'scene/room/group mark batch commands');
-assert_true(str_contains($homePhp, 'usleep(120000)'), 'Matter scene taps are paced');
+assert_true(!str_contains($homePhp, 'usleep(120000)'), 'Matter scene taps no longer sleep between devices');
 assert_true(str_contains($homePhp, "\$batch = !empty(\$input['batch'])"), 'command skips version ping in batch');
 assert_true(str_contains($agent, 'def repair_orphaned_hidden'), 'agent repairs orphaned hidden ids');
 assert_true(str_contains($js, 'data.warning'), 'scene run shows soft majority warning');
+$autoPhp = (string) file_get_contents(dirname(__DIR__) . '/src/YarboHomeAutomations.php');
+assert_true(str_contains($autoPhp, 'function runActionsOverlapped'), 'automations overlap Then commands');
+assert_true(str_contains($autoPhp, 'pendingFires'), 'same-tick rules share one Then wave');
+assert_true(str_contains($autoPhp, 'if ($fired === [] && $turnedOff === [])'), 'adaptive skips ticks that just fired');
 assert_true(str_contains($agent, 'def maybe_refresh_unavailable_lights'), 'agent recovers unavailable Hue lights');
 assert_true(str_contains($agent, 'def restart_matter_runtime_for_unavailable'), 'agent restarts Matter for stuck Hue');
 assert_true(str_contains($agent, 'UNAVAILABLE_AUTO_RESTART = False'), 'auto Matter restart stays off');
@@ -1059,6 +1065,7 @@ assert_true(str_contains($js, 'function homeMembersAllUnavailable'), 'group head
 assert_true(str_contains($js, 'Panel gateway timed out (524)'), '524 Funnel timeout is recognized');
 assert_true(str_contains($homePhp, 'YarboMatterAgentClient::MIN_VERSION'), 'Home recycles a stale Matter agent from states');
 $change = (string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md');
+assert_true(str_contains($change, '## [5.0.202]'), 'changelog 5.0.202');
 assert_true(str_contains($change, '## [5.0.201]'), 'changelog 5.0.201');
 assert_true(str_contains($change, '## [5.0.200]'), 'changelog 5.0.200');
 assert_true(str_contains($change, '## [5.0.199]'), 'changelog 5.0.199');
