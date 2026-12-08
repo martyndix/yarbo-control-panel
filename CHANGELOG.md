@@ -6,6 +6,16 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.206] - 2026-12-08
+
+### Fixed
+- Home: large Hue scenes / automations still felt like a long serial queue after **5.0.204** — brightness sent a bare On plus MoveToLevelWithOnOff (two CHIP calls per light), each Bridge gate acquire was per call, and non-Hue nodes waited behind the Hue wave. Scenes now hold the Hue gate for the whole wave, skip the extra On on Hue, leave COMMAND_SLOTS free for other nodes, and overlap non-Hue commands while Hue runs. Matter agent **v191**.
+
+## [5.0.205] - 2026-12-08
+
+### Fixed
+- Home: Hue dimmer / tap dial remotes kept coming back after Update (often three copies under each Hue Bridge heading). They are now auto-hidden like buttons, and hides also store a stable `kind|name` fingerprint so rematch can re-apply to every live endpoint — not just one id. Manage → node headings get **Hide all**; the browser also skips remotes on the dashboard.
+
 ## [5.0.204] - 2026-12-08
 
 ### Fixed
