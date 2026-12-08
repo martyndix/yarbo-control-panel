@@ -48,7 +48,7 @@ $store = json_decode((string) file_get_contents($path), true);
 assert_true(in_array('13:200', $store['hidden'] ?? [], true), '13:200 hidden');
 assert_true(in_array('13:201', $store['hidden'] ?? [], true), '13:201 hidden');
 
-// Empty live hidden recovers from bak after Update.
+// Empty live hidden after Unhide all must stay empty (bak must not fight the user).
 file_put_contents($path, json_encode([
     'names' => ['13:200' => 'Bookcase'],
     'room_defs' => [['id' => 'r1', 'name' => 'Living']],
@@ -75,7 +75,7 @@ file_put_contents($root . '/data/home.json.bak', json_encode([
 ], JSON_UNESCAPED_SLASHES));
 $home2 = new YarboHome($root);
 $loaded = $home2->load();
-assert_true(in_array('13:200', $loaded['hidden'] ?? [], true), 'bak restores hidden after empty live');
+assert_true(($loaded['hidden'] ?? []) === [], 'bak does not re-hide after unhide all');
 
 $homePhp = (string) file_get_contents(__DIR__ . '/../src/YarboHome.php');
 assert_true(str_contains($homePhp, 'function hideDevices'), 'bulk hide helper');
@@ -89,6 +89,6 @@ $agent = (string) file_get_contents(__DIR__ . '/../scripts/matter_agent.py');
 assert_true(str_contains($agent, 'Hidden ungrouped rows used to be skipped'), 'rematch seeds from hidden');
 assert_true(str_contains($agent, 'AGENT_VERSION = 193'), 'Matter agent v189');
 $change = (string) file_get_contents(__DIR__ . '/../CHANGELOG.md');
-assert_true(str_contains($change, '## [5.0.208]'), 'changelog 5.0.208');
+assert_true(str_contains($change, '## [5.0.209]'), 'changelog 5.0.209');
 
 echo "ok: hide ungrouped + orphaned hidden repair\n";

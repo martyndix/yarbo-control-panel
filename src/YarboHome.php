@@ -203,6 +203,8 @@ final class YarboHome
             'paper' => [],
             'hidden' => [],
             'hidden_keys' => [],
+            // Keys the user explicitly Unhid — auto-hide remotes must not re-hide them.
+            'revealed_keys' => [],
             'device_order' => [],
             'active_scene_id' => '',
             'last_devices' => [],
@@ -310,6 +312,7 @@ final class YarboHome
         }
         $hidden = $this->normalizeIdList(is_array($decoded['hidden'] ?? null) ? $decoded['hidden'] : []);
         $hiddenKeys = $this->normalizeHiddenKeys(is_array($decoded['hidden_keys'] ?? null) ? $decoded['hidden_keys'] : []);
+        $revealedKeys = $this->normalizeHiddenKeys(is_array($decoded['revealed_keys'] ?? null) ? $decoded['revealed_keys'] : []);
         $groupDefs = [];
         $groupIds = [];
         foreach (is_array($decoded['group_defs'] ?? null) ? $decoded['group_defs'] : [] as $def) {
@@ -346,6 +349,7 @@ final class YarboHome
             'paper' => $paper,
             'hidden' => $hidden,
             'hidden_keys' => $hiddenKeys,
+            'revealed_keys' => $revealedKeys,
             'device_order' => $this->normalizeIdList(is_array($decoded['device_order'] ?? null) ? $decoded['device_order'] : []),
             'active_scene_id' => trim((string) ($decoded['active_scene_id'] ?? '')),
             'last_devices' => $this->normalizeLastDevices(
@@ -472,6 +476,7 @@ final class YarboHome
                 'paper' => $store['paper'],
                 'hidden' => $store['hidden'],
                 'hidden_keys' => $store['hidden_keys'] ?? [],
+                'revealed_keys' => $store['revealed_keys'] ?? [],
                 'device_order' => $store['device_order'],
                 'last_devices' => $store['last_devices'],
                 'contact_kind' => $store['contact_kind'] ?? [],
@@ -517,14 +522,14 @@ final class YarboHome
         $current = $this->load();
         if ($homeIn !== null) {
             $this->snapshotStore($current);
-            foreach (['names', 'room_defs', 'rooms', 'group_defs', 'groups', 'scenes', 'paper', 'hidden', 'hidden_keys', 'device_order', 'contact_kind', 'doors_overview_off', 'doors_section_order', 'auto_off_sec', 'motor_mode_w'] as $key) {
+            foreach (['names', 'room_defs', 'rooms', 'group_defs', 'groups', 'scenes', 'paper', 'hidden', 'hidden_keys', 'revealed_keys', 'device_order', 'contact_kind', 'doors_overview_off', 'doors_section_order', 'auto_off_sec', 'motor_mode_w'] as $key) {
                 if (isset($homeIn[$key]) && is_array($homeIn[$key])) {
                     $current[$key] = match ($key) {
                         'auto_off_sec' => $this->normalizeAutoOffMap($homeIn[$key]),
                         'motor_mode_w' => $this->normalizeMotorModeMap($homeIn[$key]),
                         'doors_overview_off' => $this->normalizeIdList($homeIn[$key]),
                         'hidden' => $this->normalizeIdList($homeIn[$key]),
-                        'hidden_keys' => $this->normalizeHiddenKeys($homeIn[$key]),
+                        'hidden_keys', 'revealed_keys' => $this->normalizeHiddenKeys($homeIn[$key]),
                         'doors_section_order' => self::normalizeDoorSectionOrder($homeIn[$key]),
                         default => $homeIn[$key],
                     };
@@ -666,6 +671,10 @@ final class YarboHome
         $hidden = array_fill_keys($store['hidden'], true);
         $hiddenKeys = array_fill_keys(
             is_array($store['hidden_keys'] ?? null) ? $store['hidden_keys'] : [],
+            true
+        );
+        $revealedKeys = array_fill_keys(
+            is_array($store['revealed_keys'] ?? null) ? $store['revealed_keys'] : [],
             true
         );
         $adaptiveIds = array_fill_keys($this->adaptiveDeviceIds(), true);
@@ -914,19 +923,26 @@ final class YarboHome
                 $row['group_id'] = '';
                 $row = $this->applyButtonPress($row);
             }
-            // Hue dimmer / tap dial remotes are not loads — keep them off Home
-            // (same idea as buttons). Id-only hide could not survive rematch.
+            // Hue dimmer / tap dial remotes are not loads — hide them by default
+            // like buttons, but honor Unhide (revealed_keys) so they stay where
+            // the user put them.
+            $remoteKey = '';
             if (!$isUnifi && self::isHueRemoteSwitchRow($row)) {
-                $row['hidden'] = true;
                 $row['remote_switch'] = true;
-                $autoHideIds[] = $id;
-                $autoHideKeys[] = self::hiddenKeyForRow($row);
-                // Persist, but do not list under Manage → Hidden (Unhide would fight auto-hide).
-                continue;
+                $remoteKey = self::hiddenKeyForRow($row);
+                if ($remoteKey !== '' && !isset($revealedKeys[$remoteKey]) && !$row['hidden']) {
+                    $row['hidden'] = true;
+                    $autoHideIds[] = $id;
+                    $autoHideKeys[] = $remoteKey;
+                }
             }
-            if (!$row['hidden'] && $this->rowMatchesHiddenKeys($row, $hiddenKeys)) {
-                $row['hidden'] = true;
-                $autoHideIds[] = $id;
+            if (!$row['hidden'] && $remoteKey === '' && $this->rowMatchesHiddenKeys($row, $hiddenKeys)) {
+                // Fingerprints re-hide rematched lights — never override an explicit reveal.
+                $matchKey = self::hiddenKeyForRow($row);
+                if ($matchKey === '' || !isset($revealedKeys[$matchKey])) {
+                    $row['hidden'] = true;
+                    $autoHideIds[] = $id;
+                }
             }
             if ($row['hidden']) {
                 $hiddenDevices[] = $row;
@@ -2594,6 +2610,7 @@ final class YarboHome
         $out = $this->withStoreLock(function (array &$store) use ($matterIds, $hidden, $unifiOk, $keysById): array {
             $list = is_array($store['hidden'] ?? null) ? $store['hidden'] : [];
             $keys = is_array($store['hidden_keys'] ?? null) ? $store['hidden_keys'] : [];
+            $revealed = is_array($store['revealed_keys'] ?? null) ? $store['revealed_keys'] : [];
             if ($hidden) {
                 foreach ($matterIds as $id) {
                     if (!in_array($id, $list, true)) {
@@ -2602,6 +2619,12 @@ final class YarboHome
                     $key = (string) ($keysById[$id] ?? '');
                     if ($key !== '' && !in_array($key, $keys, true)) {
                         $keys[] = $key;
+                    }
+                    if ($key !== '') {
+                        $revealed = array_values(array_filter(
+                            $revealed,
+                            static fn (string $item): bool => $item !== $key
+                        ));
                     }
                     foreach ($store['paper'] as $tid => $paperIds) {
                         if (!is_array($paperIds)) {
@@ -2619,14 +2642,23 @@ final class YarboHome
                     $list,
                     static fn (string $item): bool => !isset($drop[$item])
                 ));
-                $dropKeys = array_fill_keys(array_values($keysById), true);
-                $keys = array_values(array_filter(
-                    $keys,
-                    static fn (string $item): bool => !isset($dropKeys[$item])
-                ));
+                foreach ($matterIds as $id) {
+                    $key = (string) ($keysById[$id] ?? '');
+                    if ($key === '') {
+                        continue;
+                    }
+                    $keys = array_values(array_filter(
+                        $keys,
+                        static fn (string $item): bool => $item !== $key
+                    ));
+                    if (!in_array($key, $revealed, true)) {
+                        $revealed[] = $key;
+                    }
+                }
             }
             $store['hidden'] = $this->normalizeIdList($list);
             $store['hidden_keys'] = $this->normalizeHiddenKeys($keys);
+            $store['revealed_keys'] = $this->normalizeHiddenKeys($revealed);
             $count = count($matterIds) + $unifiOk;
 
             return [
@@ -6676,7 +6708,8 @@ final class YarboHome
     {
         $store = $this->load();
         $names = is_array($store['names'] ?? null) ? $store['names'] : [];
-        $byId = [];
+        $kindById = [];
+        $nameById = [];
         foreach ($store['last_devices'] ?? [] as $row) {
             if (!is_array($row)) {
                 continue;
@@ -6685,20 +6718,26 @@ final class YarboHome
             if ($id === '') {
                 continue;
             }
-            $name = (string) (($names[$id] ?? null) ?: ($row['name'] ?? ''));
-            $key = self::hiddenKeyForRow([
-                'id' => $id,
-                'name' => $name,
-                'kind' => (string) ($row['kind'] ?? 'light'),
-            ]);
-            if ($key !== '') {
-                $byId[$id] = $key;
-            }
+            $kindById[$id] = (string) ($row['kind'] ?? 'light');
+            $nameById[$id] = (string) ($row['name'] ?? '');
         }
         $out = [];
         foreach ($ids as $id) {
-            if (isset($byId[$id])) {
-                $out[$id] = $byId[$id];
+            $id = trim((string) $id);
+            if ($id === '') {
+                continue;
+            }
+            $name = trim((string) (($names[$id] ?? null) ?: ($nameById[$id] ?? '')));
+            if ($name === '') {
+                continue;
+            }
+            $key = self::hiddenKeyForRow([
+                'id' => $id,
+                'name' => $name,
+                'kind' => (string) ($kindById[$id] ?? 'light'),
+            ]);
+            if ($key !== '') {
+                $out[$id] = $key;
             }
         }
 
@@ -6881,8 +6920,15 @@ final class YarboHome
             $next[] = $hid;
             $seen[$hid] = true;
         }
-        // Fingerprints re-hide every live row that matches (all three "Hue dimmer switch 4").
+        // Fingerprints re-hide every live row that matches (all three "Hue dimmer switch 4"),
+        // unless the user explicitly Unhid that fingerprint.
         $keySet = array_fill_keys($hiddenKeys, true);
+        $revealed = array_fill_keys(
+            $this->normalizeHiddenKeys(
+                is_array($store['revealed_keys'] ?? null) ? $store['revealed_keys'] : []
+            ),
+            true
+        );
         foreach ($liveRows as $did => $row) {
             if (isset($seen[$did])) {
                 continue;
@@ -6892,6 +6938,10 @@ final class YarboHome
                 'name' => (string) ($names[$did] ?? $row['name'] ?? ''),
                 'kind' => (string) ($row['kind'] ?? 'light'),
             ];
+            $probeKey = self::hiddenKeyForRow($probe);
+            if ($probeKey !== '' && isset($revealed[$probeKey])) {
+                continue;
+            }
             if (!$this->rowMatchesHiddenKeys($probe, $keySet)) {
                 continue;
             }
@@ -9581,7 +9631,7 @@ final class YarboHome
         if (!$incomingEmpty || !$existingRich) {
             return $incoming;
         }
-        foreach (['names', 'room_defs', 'rooms', 'group_defs', 'groups', 'scenes', 'paper', 'hidden', 'hidden_keys', 'device_order', 'contact_kind', 'doors_overview_off', 'doors_section_order'] as $key) {
+        foreach (['names', 'room_defs', 'rooms', 'group_defs', 'groups', 'scenes', 'paper', 'hidden', 'hidden_keys', 'revealed_keys', 'device_order', 'contact_kind', 'doors_overview_off', 'doors_section_order'] as $key) {
             if (($existing[$key] ?? []) !== []) {
                 $incoming[$key] = $existing[$key];
             }
@@ -9604,46 +9654,34 @@ final class YarboHome
         $needScenes = ($store['scenes'] ?? []) === [];
         $needNames = ($store['names'] ?? []) === [];
         $needPaper = ($store['paper'] ?? []) === [];
-        $needHidden = ($store['hidden'] ?? []) === [];
-        $needHiddenKeys = ($store['hidden_keys'] ?? []) === [];
+        // Empty hidden / hidden_keys is a valid Unhide-all — never treat that as
+        // "restore from bak" or hides fight the user on every Home poll.
         $tinyCurrent = count($store['room_defs'] ?? []) <= 3
             && count($store['rooms'] ?? []) < 8
             && count($store['scenes'] ?? []) === 0;
         // Empty scenes alone must not scan backups on every Home poll while regrouping.
-        // Empty hidden after Update must still pull hides back from bak when rooms exist.
-        if (!$needRooms && !$tinyCurrent && !$needHidden && !$needHiddenKeys) {
+        if (!$needRooms && !$tinyCurrent) {
             return null;
         }
         $best = $this->bestBackupStore();
         if ($best === null) {
             return null;
         }
-        $bestHidden = is_array($best['hidden'] ?? null) ? $best['hidden'] : [];
-        $bestHiddenKeys = is_array($best['hidden_keys'] ?? null) ? $best['hidden_keys'] : [];
-        if ($this->storeMetaScore($best) <= $this->storeMetaScore($store)
-            && !($needHidden && $bestHidden !== [])
-            && !($needHiddenKeys && $bestHiddenKeys !== [])) {
+        if ($this->storeMetaScore($best) <= $this->storeMetaScore($store)) {
             return null;
         }
         $richBackup = count($best['room_defs'] ?? []) >= 8
             || count($best['rooms'] ?? []) >= 10
-            || count($best['scenes'] ?? []) >= 2
-            || count($bestHidden) >= 1
-            || count($bestHiddenKeys) >= 1;
-        if (!$needRooms && !$needHidden && !$needHiddenKeys && !($tinyCurrent && $richBackup)) {
+            || count($best['scenes'] ?? []) >= 2;
+        if (!$needRooms && !($tinyCurrent && $richBackup)) {
             return null;
         }
         if ($tinyCurrent && $richBackup) {
             // Fill only missing buckets. Never clobber live room_defs / rooms /
             // groups / names — Manage assigns and renames live there.
+            // Also never restore hidden* here — Unhide must stick.
             if (($store['paper'] ?? []) === []) {
                 $needPaper = true;
-            }
-            if (($store['hidden'] ?? []) === []) {
-                $needHidden = true;
-            }
-            if (($store['hidden_keys'] ?? []) === []) {
-                $needHiddenKeys = true;
             }
         }
         $changed = false;
@@ -9652,6 +9690,16 @@ final class YarboHome
             $store['rooms'] = is_array($best['rooms'] ?? null) ? $best['rooms'] : [];
             $store['group_defs'] = is_array($best['group_defs'] ?? null) ? $best['group_defs'] : [];
             $store['groups'] = is_array($best['groups'] ?? null) ? $best['groups'] : [];
+            // Full room wipe: bring back hides too (catastrophic recovery only).
+            if (($store['hidden'] ?? []) === [] && is_array($best['hidden'] ?? null) && $best['hidden'] !== []) {
+                $store['hidden'] = $this->normalizeIdList($best['hidden']);
+            }
+            if (($store['hidden_keys'] ?? []) === [] && is_array($best['hidden_keys'] ?? null) && $best['hidden_keys'] !== []) {
+                $store['hidden_keys'] = $this->normalizeHiddenKeys($best['hidden_keys']);
+            }
+            if (($store['revealed_keys'] ?? []) === [] && is_array($best['revealed_keys'] ?? null) && $best['revealed_keys'] !== []) {
+                $store['revealed_keys'] = $this->normalizeHiddenKeys($best['revealed_keys']);
+            }
             $changed = true;
         }
         if ($needScenes && ($best['scenes'] ?? []) !== []) {
@@ -9664,14 +9712,6 @@ final class YarboHome
         }
         if ($needNames && ($best['names'] ?? []) !== []) {
             $store['names'] = $best['names'];
-            $changed = true;
-        }
-        if ($needHidden && $bestHidden !== []) {
-            $store['hidden'] = $this->normalizeIdList($bestHidden);
-            $changed = true;
-        }
-        if ($needHiddenKeys && $bestHiddenKeys !== []) {
-            $store['hidden_keys'] = $this->normalizeHiddenKeys($bestHiddenKeys);
             $changed = true;
         }
         if (!$changed) {
