@@ -87,8 +87,8 @@ assert_true(str_contains($js, 'data-home-hide-ungrouped'), 'Ungrouped Hide all b
 assert_true(str_contains($js, "action: 'hide_many'"), 'UI calls hide_many');
 $agent = (string) file_get_contents(__DIR__ . '/../scripts/matter_agent.py');
 assert_true(str_contains($agent, 'Hidden ungrouped rows used to be skipped'), 'rematch seeds from hidden');
-assert_true(str_contains($agent, 'AGENT_VERSION = 201'), 'Matter agent v189');
+assert_true(str_contains($agent, 'AGENT_VERSION = 202'), 'Matter agent v189');
 $change = (string) file_get_contents(__DIR__ . '/../CHANGELOG.md');
-assert_true(str_contains($change, '## [5.0.219]'), 'changelog 5.0.215');
+assert_true(str_contains($change, '## [5.0.220]'), 'changelog 5.0.215');
 
 echo "ok: hide ungrouped + orphaned hidden repair\n";

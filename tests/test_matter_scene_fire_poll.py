@@ -14,9 +14,9 @@ client = (ROOT / "src" / "YarboMatterAgentClient.php").read_text(encoding="utf-8
 change = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 home = (ROOT / "src" / "YarboHome.php").read_text(encoding="utf-8")
 
-assert "AGENT_VERSION = 201" in agent_src, "Matter agent v200"
-assert "MIN_VERSION = 201" in client
-assert "## [5.0.219]" in change
+assert "AGENT_VERSION = 202" in agent_src, "Matter agent v202"
+assert "MIN_VERSION = 202" in client
+assert "## [5.0.220]" in change
 assert "run_commands_fire_poll_retry" in agent_src
 assert "HUE_CMD_BATCH_FIRE_CHIP_TRY_S" in agent_src
 assert "command_batch_fire_pass" in agent_src
@@ -25,6 +25,7 @@ assert "scene fire pass" in agent_src
 assert "scene resend" in agent_src
 assert "pending_verify" in agent_src
 assert "channel=POLL_CHANNEL" in agent_src
+assert "not sticky-overwriting" in agent_src
 assert "'op' => 'commands'" in home
 # Interactive taps must not hold the Hue gate for a whole wave.
 assert "Do NOT hold the gate across a whole scene wave" in agent_src
@@ -38,7 +39,7 @@ agent = importlib.util.module_from_spec(spec)
 sys.modules["matter_agent"] = agent
 spec.loader.exec_module(agent)
 
-assert agent.AGENT_VERSION == 201
+assert agent.AGENT_VERSION == 202
 assert agent._batch_is_simple_lighting(
     {"id": "13:10", "action": "off", "kind": "light"}
 )
@@ -81,7 +82,7 @@ def fake_dispatch(item: dict) -> dict:
     return {"ok": True, "id": did, "on": False}
 
 
-def fake_poll(targets, deadline):  # noqa: ARG001
+def fake_poll(targets, deadline, wanted=None):  # noqa: ARG001
     # After fire, only 13:1 is off; 13:2 still on until resend.
     for did, _nid, _ep in targets:
         if did == "13:1":
@@ -102,5 +103,40 @@ assert all(row.get("ok") for row in out), out
 assert calls.count("13:1") >= 1
 assert calls.count("13:2") >= 2, calls  # fire + resend
 assert live["13:2"]["on"] is False
+
+# Automation On: lagging poll must not leave the tile Off after a successful fire.
+live_on = {"13:9": {"id": "13:9", "on": False, "node_id": 13, "endpoint": 9}}
+on_calls: list[str] = []
+
+
+def fire_on(item: dict) -> dict:
+    did = str(item.get("id") or "")
+    on_calls.append(did)
+    live_on[did]["on"] = True
+    return {"ok": True, "id": did, "on": True, "assumed": True, "pending_verify": True}
+
+
+def poll_stale_off(targets, deadline, wanted=None):  # noqa: ARG001
+    # Simulate old sticky overwrite / lagging Hue Off after On.
+    for did, _nid, _ep in targets:
+        live_on[did]["on"] = False
+
+
+def patch_live(did: str, fields: dict, sticky: bool = False):  # noqa: ARG001
+    live_on.setdefault(did, {"id": did}).update(fields)
+    return dict(live_on[did])
+
+
+agent._batch_dispatch_one = fire_on  # type: ignore
+agent._batch_poll_on_off = poll_stale_off  # type: ignore
+agent.live_row = lambda did: dict(live_on.get(did) or {})  # type: ignore
+agent.patch_live_device = patch_live  # type: ignore
+
+out_on = agent.run_commands_fire_poll_retry(
+    [{"id": "13:9", "action": "on", "kind": "light", "batch": True}],
+    __import__("time").time() + 20,
+)
+assert out_on[0].get("ok") and out_on[0].get("on") is True, out_on
+assert live_on["13:9"]["on"] is True, live_on
 
 print("ok: scene fire-poll-resend for large room/scene batches")

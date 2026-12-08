@@ -45,7 +45,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 201
+AGENT_VERSION = 202
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -15261,8 +15261,17 @@ def _batch_dispatch_one(item: dict[str, Any]) -> dict[str, Any]:
         return {"ok": False, "error": str(exc) or "failed"}
 
 
-def _batch_poll_on_off(targets: list[tuple[str, int, int]], deadline: float) -> None:
-    """Read OnOff for scene targets on POLL (not CMD) so taps stay responsive."""
+def _batch_poll_on_off(
+    targets: list[tuple[str, int, int]],
+    deadline: float,
+    wanted: dict[str, bool | None] | None = None,
+) -> None:
+    """Read OnOff for scene targets on POLL (not CMD) so taps stay responsive.
+
+    Only sticky-patch readings that match the intended On/Off. A lagging Hue
+    Bridge attribute after automation On used to sticky-write Off and leave
+    Kitchen tiles Off while the lights were already on.
+    """
     by_node: dict[int, list[tuple[str, int]]] = {}
     for device_id, node_id, endpoint in targets:
         by_node.setdefault(node_id, []).append((device_id, endpoint))
@@ -15297,11 +15306,44 @@ def _batch_poll_on_off(targets: list[tuple[str, int, int]], deadline: float) -> 
                 flush=True,
             )
             continue
-        apply_read_attributes(node_id, rpc.get("result"))
+        # Apply confirming endpoints only — do not let a stale Off wipe fire-pass On.
+        confirm_paths: list[str] = []
+        pending: list[tuple[str, int, bool]] = []
         for device_id, endpoint in rows:
             read_on = on_off_from_read_result(rpc.get("result"), endpoint)
             if read_on is None:
                 continue
+            want = None if wanted is None else wanted.get(device_id)
+            if want is not None and bool(read_on) != bool(want):
+                # Keep fire-pass sticky intent; miss path will resend.
+                print(
+                    f"matter: scene poll lag {device_id} read={'on' if read_on else 'off'} "
+                    f"want={'on' if want else 'off'} — not sticky-overwriting",
+                    flush=True,
+                )
+                continue
+            confirm_paths.append(attr_key(endpoint, ON_OFF, ATTR_ON_OFF))
+            pending.append((device_id, endpoint, bool(read_on)))
+        if not pending:
+            continue
+        # Narrow apply so mismatched endpoints are not written from the bulk result.
+        if len(confirm_paths) == len(paths):
+            apply_read_attributes(node_id, rpc.get("result"))
+        else:
+            narrowed: dict[str, Any] = {}
+            raw = rpc.get("result")
+            if isinstance(raw, dict):
+                for path in confirm_paths:
+                    if path in raw:
+                        narrowed[path] = raw[path]
+                    else:
+                        for key, value in raw.items():
+                            if str(key) == path or parse_attr_path(str(key)) == parse_attr_path(path):
+                                narrowed[str(key)] = value
+                                break
+            if narrowed:
+                apply_read_attributes(node_id, narrowed)
+        for device_id, _endpoint, read_on in pending:
             patch: dict[str, Any] = {"on": bool(read_on)}
             if not read_on:
                 patch["brightness"] = 0
@@ -15381,7 +15423,7 @@ def run_commands_fire_poll_retry(
         poll_targets.append((device_id, node_id, endpoint))
     if poll_targets and time.time() + BATCH_FIRE_SETTLE_S < deadline:
         time.sleep(BATCH_FIRE_SETTLE_S)
-        _batch_poll_on_off(poll_targets, deadline)
+        _batch_poll_on_off(poll_targets, deadline, wanted)
 
     # --- Resend only mismatches (full CHIP budget, no fire pass) ---
     misses: list[tuple[int, dict[str, Any]]] = []
@@ -15419,6 +15461,7 @@ def run_commands_fire_poll_retry(
             end_command_batch()
         # Second poll for resent targets only.
         retry_clean: list[tuple[str, int, int]] = []
+        retry_wanted: dict[str, bool | None] = {}
         for index, item in misses:
             device_id = str(item.get("id") or "")
             try:
@@ -15426,9 +15469,10 @@ def run_commands_fire_poll_retry(
             except ValueError:
                 continue
             retry_clean.append((device_id, node_id, endpoint))
+            retry_wanted[device_id] = wanted.get(device_id)
         if retry_clean and time.time() + 0.25 < deadline:
             time.sleep(0.25)
-            _batch_poll_on_off(retry_clean, deadline)
+            _batch_poll_on_off(retry_clean, deadline, retry_wanted)
             for index, item in misses:
                 device_id = str(item.get("id") or "")
                 want = wanted.get(device_id)
@@ -15441,6 +15485,26 @@ def run_commands_fire_poll_retry(
                         "on": bool(want) if want is not None else row.get("on"),
                         "verified": True,
                     }
+
+    # Trust a successful command over a lagging Hue attribute so Home tiles
+    # stay On after automation Then even when POLL still reports Off.
+    for index, item in simple:
+        device_id = str(item.get("id") or "")
+        want = wanted.get(device_id)
+        row = results[index] if isinstance(results[index], dict) else {}
+        if want is None or not row.get("ok"):
+            continue
+        if not _batch_state_matches(device_id, want):
+            patch: dict[str, Any] = {"on": bool(want)}
+            if not want:
+                patch["brightness"] = 0
+                patch["color_hex"] = ""
+            patch_live_device(device_id, patch, sticky=True)
+        clean = dict(row)
+        clean.pop("pending_verify", None)
+        clean["on"] = bool(want)
+        clean["verified"] = bool(clean.get("verified")) or _batch_state_matches(device_id, want)
+        results[index] = clean
 
     # --- Non-simple (heaters, colour, vacuum) stay serial ---
     if other:
