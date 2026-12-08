@@ -83,6 +83,6 @@ $homePhp = (string) file_get_contents(__DIR__ . '/../src/YarboHome.php');
 assert_true(str_contains($homePhp, 'revealed_keys'), 'revealed_keys store');
 assert_true(str_contains($homePhp, 'Empty hidden / hidden_keys is a valid Unhide-all'), 'no bak restore of empty hidden');
 $change = (string) file_get_contents(__DIR__ . '/../CHANGELOG.md');
-assert_true(str_contains($change, '## [5.0.210]'), 'changelog 5.0.210');
+assert_true(str_contains($change, '## [5.0.211]'), 'changelog 5.0.211');
 
 echo "ok: hide/unhide sticks\n";

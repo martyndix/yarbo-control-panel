@@ -19,7 +19,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 194, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 195, agent.AGENT_VERSION
     src = (ROOT / "scripts" / "matter_agent.py").read_text(encoding="utf-8")
     assert "recover_after_hue_tap_timeout" in src
     assert "clear_hue_child_chip_timeouts" in src
@@ -32,8 +32,8 @@ def main() -> None:
     poke = {"n": 0}
     ready = {"n": 0}
 
-    def fake_rpc(command, args=None, timeout=20.0, channel="cmd", listen=True, retries=2, deadline=None):
-        calls.append({"command": command, "timeout": float(timeout), "deadline": deadline})
+    def fake_rpc(command, args=None, timeout=20.0, channel="cmd", listen=True, retries=2, deadline=None, **_kw):
+        calls.append({"command": command, "timeout": float(timeout), "deadline": deadline, **_kw})
         time.sleep(0.01)
         return {"ok": False, "error": "Matter server timed out"}
 
@@ -59,13 +59,24 @@ def main() -> None:
     agent.start_background_hue_session_poke = fake_poke  # type: ignore
     agent.start_background_hue_bridge_ready = fake_ready  # type: ignore
     agent.hue_bridge_ready_in_flight = lambda: False  # type: ignore
+    resets = {"n": 0}
+    real_reset = agent.reset_ws
+
+    def spy_reset(channel=None):
+        resets["n"] += 1
+        return real_reset(channel)
+
+    agent.reset_ws = spy_reset  # type: ignore
 
     r1 = agent.dispatch({"op": "command", "id": "13:136", "action": "on", "kind": "light"})
     assert not r1.get("ok"), r1
     # First CHIP + quiet retry (alt skipped) → then poke once.
-    assert sum(1 for c in calls if c["command"] == "device_command") >= 2, calls
+    dc = [c for c in calls if c["command"] == "device_command"]
+    assert len(dc) >= 2, calls
+    assert all(c.get("reset_on_timeout") is False for c in dc), dc
     assert poke["n"] == 1, poke
     assert ready["n"] == 0, ready
+    assert resets["n"] == 0, resets
 
     # Second timeout on a healthy Bridge still only pokes — no reconnecting lockout.
     calls.clear()
@@ -79,8 +90,8 @@ def main() -> None:
     poke["n"] = 0
     seq = {"n": 0}
 
-    def flaky_rpc(command, args=None, timeout=20.0, channel="cmd", listen=True, retries=2, deadline=None):
-        calls.append({"command": command})
+    def flaky_rpc(command, args=None, timeout=20.0, channel="cmd", listen=True, retries=2, deadline=None, **_kw):
+        calls.append({"command": command, "reset_on_timeout": _kw.get("reset_on_timeout")})
         if command != "device_command":
             return {"ok": True, "result": None}
         seq["n"] += 1
