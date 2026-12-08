@@ -3375,7 +3375,8 @@ final class YarboHome
         // later waiters hit "Hue Bridge is busy" while the browser aborted at 20s.
         $agent = YarboMatterAgentClient::fromEnv();
         $agent->ensureStarted();
-        foreach (array_chunk($matter, 24) as $chunk) {
+        // One wave covers a typical 20–40 light scene; avoid a second HTTP RTT.
+        foreach (array_chunk($matter, 48) as $chunk) {
             $this->commandMatterWave($agent, $chunk, $errors, $okCount, $tried);
         }
     }
