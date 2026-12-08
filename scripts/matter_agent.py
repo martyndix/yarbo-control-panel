@@ -15265,19 +15265,24 @@ def _batch_poll_on_off(
     targets: list[tuple[str, int, int]],
     deadline: float,
     wanted: dict[str, bool | None] | None = None,
-) -> None:
+) -> dict[str, bool]:
     """Read OnOff for scene targets on POLL (not CMD) so taps stay responsive.
 
     Only sticky-patch readings that match the intended On/Off. A lagging Hue
     Bridge attribute after automation On used to sticky-write Off and leave
     Kitchen tiles Off while the lights were already on.
+
+    Returns device_id → observed On/Off for every endpoint that answered, even
+    when the read disagreed with intent (miss detection must not trust fire-pass
+    sticky alone — Off can look "matched" while the light is still On).
     """
+    observed: dict[str, bool] = {}
     by_node: dict[int, list[tuple[str, int]]] = {}
     for device_id, node_id, endpoint in targets:
         by_node.setdefault(node_id, []).append((device_id, endpoint))
     for node_id, rows in by_node.items():
         if time.time() >= deadline:
-            return
+            return observed
         # Dedupe endpoints — several scene actions can share one child.
         paths: list[str] = []
         seen_ep: set[int] = set()
@@ -15313,6 +15318,7 @@ def _batch_poll_on_off(
             read_on = on_off_from_read_result(rpc.get("result"), endpoint)
             if read_on is None:
                 continue
+            observed[device_id] = bool(read_on)
             want = None if wanted is None else wanted.get(device_id)
             if want is not None and bool(read_on) != bool(want):
                 # Keep fire-pass sticky intent; miss path will resend.
@@ -15349,6 +15355,7 @@ def _batch_poll_on_off(
                 patch["brightness"] = 0
                 patch["color_hex"] = ""
             patch_live_device(device_id, patch, sticky=True)
+    return observed
 
 
 def _batch_state_matches(device_id: str, wanted_on: bool | None) -> bool:
@@ -15358,6 +15365,19 @@ def _batch_state_matches(device_id: str, wanted_on: bool | None) -> bool:
     if "on" not in row:
         return False
     return bool(row.get("on")) == bool(wanted_on)
+
+
+def _batch_poll_confirmed(
+    device_id: str,
+    wanted_on: bool | None,
+    observed: dict[str, bool],
+) -> bool:
+    """Prefer the POLL reading over fire-pass sticky when deciding misses."""
+    if wanted_on is None:
+        return True
+    if device_id in observed:
+        return bool(observed[device_id]) == bool(wanted_on)
+    return _batch_state_matches(device_id, wanted_on)
 
 
 def run_commands_fire_poll_retry(
@@ -15421,16 +15441,17 @@ def run_commands_fire_poll_retry(
         except ValueError:
             continue
         poll_targets.append((device_id, node_id, endpoint))
+    observed: dict[str, bool] = {}
     if poll_targets and time.time() + BATCH_FIRE_SETTLE_S < deadline:
         time.sleep(BATCH_FIRE_SETTLE_S)
-        _batch_poll_on_off(poll_targets, deadline, wanted)
+        observed = _batch_poll_on_off(poll_targets, deadline, wanted)
 
     # --- Resend only mismatches (full CHIP budget, no fire pass) ---
     misses: list[tuple[int, dict[str, Any]]] = []
     for index, item in simple:
         device_id = str(item.get("id") or "")
         want = wanted.get(device_id)
-        if _batch_state_matches(device_id, want):
+        if _batch_poll_confirmed(device_id, want, observed):
             # Confirmed by poll (or no On/Off intent) — keep ok, drop pending_verify.
             row = results[index] if isinstance(results[index], dict) else {}
             if row.get("ok"):
@@ -15472,11 +15493,12 @@ def run_commands_fire_poll_retry(
             retry_wanted[device_id] = wanted.get(device_id)
         if retry_clean and time.time() + 0.25 < deadline:
             time.sleep(0.25)
-            _batch_poll_on_off(retry_clean, deadline, retry_wanted)
+            retry_observed = _batch_poll_on_off(retry_clean, deadline, retry_wanted)
+            observed.update(retry_observed)
             for index, item in misses:
                 device_id = str(item.get("id") or "")
                 want = wanted.get(device_id)
-                if _batch_state_matches(device_id, want):
+                if _batch_poll_confirmed(device_id, want, retry_observed):
                     row = results[index] if isinstance(results[index], dict) else {}
                     results[index] = {
                         **(row if row.get("ok") else {"ok": True, "id": device_id}),
@@ -15503,7 +15525,9 @@ def run_commands_fire_poll_retry(
         clean = dict(row)
         clean.pop("pending_verify", None)
         clean["on"] = bool(want)
-        clean["verified"] = bool(clean.get("verified")) or _batch_state_matches(device_id, want)
+        clean["verified"] = bool(clean.get("verified")) or _batch_poll_confirmed(
+            device_id, want, observed
+        )
         results[index] = clean
 
     # --- Non-simple (heaters, colour, vacuum) stay serial ---

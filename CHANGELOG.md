@@ -9,7 +9,7 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ## [5.0.220] - 2026-12-08
 
 ### Fixed
-- Home: kitchen (and other) lights turned On by automations stayed Off on the panel — scene fire-poll sticky-wrote a lagging Hue Off over the fire-pass On. Verify only sticky-patches confirming reads, and a successful command re-asserts the intended On/Off for the tile. Matter agent **v202**.
+- Home: kitchen (and other) lights turned On by automations stayed Off on the panel — scene fire-poll sticky-wrote a lagging Hue Off over the fire-pass On. Verify only sticky-patches confirming reads, miss detection uses the poll reading (not fire-pass sticky alone), and a successful command re-asserts the intended On/Off for the tile. Matter agent **v202**.
 
 ## [5.0.219] - 2026-12-08
 

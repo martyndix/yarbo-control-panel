@@ -26,6 +26,7 @@ assert "scene resend" in agent_src
 assert "pending_verify" in agent_src
 assert "channel=POLL_CHANNEL" in agent_src
 assert "not sticky-overwriting" in agent_src
+assert "_batch_poll_confirmed" in agent_src
 assert "'op' => 'commands'" in home
 # Interactive taps must not hold the Hue gate for a whole wave.
 assert "Do NOT hold the gate across a whole scene wave" in agent_src
@@ -56,6 +57,8 @@ assert agent._batch_wanted_on({"action": "off"}) is False
 assert agent._batch_wanted_on({"action": "on"}) is True
 assert agent._batch_wanted_on({"action": "brightness", "brightness": 0}) is False
 assert agent._batch_wanted_on({"action": "brightness", "brightness": 40}) is True
+assert agent._batch_poll_confirmed("1:2", True, {"1:2": False}) is False
+assert agent._batch_poll_confirmed("1:2", True, {"1:2": True}) is True
 
 # Fire-poll path marks fire_pass during the first wave only.
 agent.begin_command_batch(time_deadline := (__import__("time").time() + 30), fire_pass=True)
@@ -84,9 +87,14 @@ def fake_dispatch(item: dict) -> dict:
 
 def fake_poll(targets, deadline, wanted=None):  # noqa: ARG001
     # After fire, only 13:1 is off; 13:2 still on until resend.
+    observed: dict[str, bool] = {}
     for did, _nid, _ep in targets:
         if did == "13:1":
             live[did]["on"] = False
+            observed[did] = False
+        else:
+            observed[did] = bool(live[did].get("on"))
+    return observed
 
 
 agent._batch_dispatch_one = fake_dispatch  # type: ignore
@@ -117,9 +125,8 @@ def fire_on(item: dict) -> dict:
 
 
 def poll_stale_off(targets, deadline, wanted=None):  # noqa: ARG001
-    # Simulate old sticky overwrite / lagging Hue Off after On.
-    for did, _nid, _ep in targets:
-        live_on[did]["on"] = False
+    # Hue still reports Off; do not mutate fire-pass sticky — return the lag.
+    return {did: False for did, _nid, _ep in targets}
 
 
 def patch_live(did: str, fields: dict, sticky: bool = False):  # noqa: ARG001
@@ -138,5 +145,53 @@ out_on = agent.run_commands_fire_poll_retry(
 )
 assert out_on[0].get("ok") and out_on[0].get("on") is True, out_on
 assert live_on["13:9"]["on"] is True, live_on
+assert on_calls.count("13:9") >= 2, on_calls  # fire + resend on lag Off
+
+# Real _batch_poll_on_off: lagging Off must not sticky-overwrite fire-pass On.
+agent._live_devices = [
+    {
+        "id": "13:9",
+        "on": True,
+        "node_id": 13,
+        "endpoint": 9,
+        "_patched_at": __import__("time").time(),
+        "_sticky_keys": ["on"],
+    }
+]
+patched: list[dict] = []
+orig_rpc = agent.matter_rpc
+orig_apply = agent.apply_read_attributes
+orig_patch = agent.patch_live_device
+
+
+def fake_rpc(*_a, **_k):
+    path = agent.attr_key(9, agent.ON_OFF, agent.ATTR_ON_OFF)
+    return {"ok": True, "result": {path: False}}
+
+
+def tracking_patch(did, fields, sticky=False):
+    patched.append({"id": did, "sticky": sticky, **fields})
+    row = next((r for r in agent._live_devices if r.get("id") == did), None)
+    if row is not None:
+        row.update(fields)
+    return dict(row or {})
+
+
+agent.matter_rpc = fake_rpc  # type: ignore
+agent.apply_read_attributes = lambda *_a, **_k: None  # type: ignore
+agent.patch_live_device = tracking_patch  # type: ignore
+try:
+    seen = agent._batch_poll_on_off(
+        [("13:9", 13, 9)],
+        __import__("time").time() + 5,
+        {"13:9": True},
+    )
+    assert seen == {"13:9": False}, seen
+    assert patched == [], patched  # must not sticky-write Off over want On
+    assert (agent.live_row("13:9") or {}).get("on") is True
+finally:
+    agent.matter_rpc = orig_rpc  # type: ignore
+    agent.apply_read_attributes = orig_apply  # type: ignore
+    agent.patch_live_device = orig_patch  # type: ignore
 
 print("ok: scene fire-poll-resend for large room/scene batches")
