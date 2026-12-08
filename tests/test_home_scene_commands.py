@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scene batch command path: no whole-wave Hue gate hold; Hue skips bare On."""
+"""Scene batch command path: fire-poll-resend; no whole-wave Hue gate hold."""
 
 from __future__ import annotations
 
@@ -20,15 +20,16 @@ def assert_true(ok: bool, message: str) -> None:
         raise SystemExit(1)
 
 
-assert_true("AGENT_VERSION = 199" in agent, "Matter agent v193")
-assert_true("MIN_VERSION = 199" in client, "PHP min agent 198")
+assert_true("AGENT_VERSION = 200" in agent, "Matter agent v200")
+assert_true("MIN_VERSION = 200" in client, "PHP min agent 200")
 assert_true("HUE_CMD_BATCH_CHIP_TRY_S = 3.0" in agent, "batch CHIP try 3s")
+assert_true("HUE_CMD_BATCH_FIRE_CHIP_TRY_S" in agent, "short fire CHIP try")
+assert_true("run_commands_fire_poll_retry" in agent, "fire-poll-resend scene runner")
 assert_true("command_batch_held_gates" not in agent, "no whole-wave held gates")
-assert_true("ThreadPoolExecutor" not in agent, "no CMD-overlapping scene pool")
 assert_true("if on and not hue_bright:" in agent, "Hue brightness skips bare On")
 assert_true("Do NOT hold the gate across a whole scene wave" in agent, "timeout regression note")
 assert_true("array_chunk($matter, 48)" in home, "PHP scene wave fits 40 lights")
-assert_true("## [5.0.217]" in change, "changelog 5.0.215")
+assert_true("## [5.0.218]" in change, "changelog 5.0.218")
 
 ast.parse(agent)
-print("ok: scene commands no whole-wave gate hold v193")
+print("ok: scene fire-poll-resend; no whole-wave gate hold")
