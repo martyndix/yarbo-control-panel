@@ -95,7 +95,7 @@ $js = (string) file_get_contents(__DIR__ . '/../public/assets/app.js');
 assert_true(str_contains($js, 'homeIsRemoteSwitch'), 'UI skips remotes');
 assert_true(str_contains($js, 'data-home-hide-node'), 'node Hide all button');
 $change = (string) file_get_contents(__DIR__ . '/../CHANGELOG.md');
-assert_true(str_contains($change, '## [5.0.216]'), 'changelog 5.0.215');
+assert_true(str_contains($change, '## [5.0.217]'), 'changelog 5.0.215');
 assert_true(str_contains($homePhp, 'revealed_keys'), 'revealed_keys honors Unhide');
 
 echo "ok: hide remotes + hidden_keys fingerprints\n";

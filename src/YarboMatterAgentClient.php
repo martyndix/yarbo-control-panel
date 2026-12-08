@@ -126,7 +126,10 @@ final class YarboMatterAgentClient
             } elseif ($this->portOpen()) {
                 $out[$row['index']] = ['ok' => false, 'error' => 'Matter command timed out'];
             } else {
-                $out[$row['index']] = ['ok' => false, 'error' => 'Matter agent is not running'];
+                usleep(350000);
+                $out[$row['index']] = $this->portOpen()
+                    ? ['ok' => false, 'error' => 'Matter command timed out']
+                    : ['ok' => false, 'error' => 'Matter agent is not running'];
             }
             curl_multi_remove_handle($multi, $ch);
             curl_close($ch);
@@ -167,6 +170,13 @@ final class YarboMatterAgentClient
                 }
 
                 return ['ok' => false, 'error' => 'Matter command timed out' . $hint];
+            }
+            // Brief recycle (Update / ensureStarted) can close the port for a
+            // moment while a room `commands` wave is in flight — wait once
+            // before declaring the agent dead (single taps already retry).
+            usleep(350000);
+            if ($this->portOpen()) {
+                return ['ok' => false, 'error' => 'Matter command timed out'];
             }
 
             return ['ok' => false, 'error' => 'Matter agent is not running'];
