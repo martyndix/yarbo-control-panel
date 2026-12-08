@@ -8028,9 +8028,13 @@ function renderHomeDashboard(data, opts = {}) {
         const fabric = data.fabric || {};
         const agentVer = Number(data.server?.agent_version || 0);
         const hue = data.server?.hue_bridge;
+        const hiddenN = (data.hidden_devices || []).length;
         let line = data.server?.ok
             ? `Matter server: connected · ${devices.length} device${devices.length === 1 ? '' : 's'}`
             : `Matter server: ${err || 'not running'}`;
+        if (data.server?.ok && hiddenN > 0) {
+            line += ` · ${hiddenN} hidden`;
+        }
         if (agentVer > 0) {
             line += ` · agent v${agentVer}`;
         }

@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.216] - 2026-12-08
+
+### Fixed
+- Home: device count jumped around (often ~50 lower) while watching — a busy Hue Bridge `get_nodes` can omit child On/Off, flatten drops those endpoints, and the live/cache lists were replaced with that thin snapshot. Partial node lists now keep the previous endpoints for that Bridge, disk rebuild unions remembered ids, and the status line shows how many are **hidden** (remotes) so they are not mistaken for missing. Matter agent **v199**.
+
 ## [5.0.215] - 2026-12-08
 
 ### Fixed
