@@ -16,7 +16,7 @@ home = (ROOT / "src" / "YarboHome.php").read_text(encoding="utf-8")
 
 assert "AGENT_VERSION = 204" in agent_src, "Matter agent v204"
 assert "MIN_VERSION = 204" in client
-assert "## [5.0.222]" in change
+assert "## [5.0.223]" in change
 assert "run_commands_fire_poll_retry" in agent_src
 assert "_batch_poll_confirmed" in agent_src
 assert "HUE_CMD_BATCH_FIRE_CHIP_TRY_S" in agent_src

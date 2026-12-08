@@ -1547,6 +1547,7 @@ final class YarboUnifi
         $inventory = $this->readInventory();
         $dps = [];
         $keptPir = [];
+        $keptRin = [];
         foreach ($inventory['sensors'] as $row) {
             if (!is_array($row)) {
                 continue;
@@ -1555,6 +1556,10 @@ final class YarboUnifi
                 $dps[] = $row;
             } elseif ($this->isLightPirSensor($row)) {
                 $keptPir[] = $row;
+            } elseif ($this->isRelayInputSensor($row)) {
+                // USL-Relay In 1/2 live on /relays — a sensors refresh must not
+                // wipe them or Cellar inputs vanish from Ungrouped until relays refresh.
+                $keptRin[] = $row;
             }
         }
         $pir = $keptPir;
@@ -1567,7 +1572,7 @@ final class YarboUnifi
                 }
             }
         }
-        $inventory['sensors'] = array_merge($mapped, $dps, $pir);
+        $inventory['sensors'] = array_merge($mapped, $dps, $pir, $keptRin);
         $inventory['protect_sensors_at'] = time();
         $this->writeInventory($inventory);
     }

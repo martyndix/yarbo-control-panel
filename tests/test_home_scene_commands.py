@@ -29,7 +29,7 @@ assert_true("command_batch_held_gates" not in agent, "no whole-wave held gates")
 assert_true("if on and not hue_bright:" in agent, "Hue brightness skips bare On")
 assert_true("Do NOT hold the gate across a whole scene wave" in agent, "timeout regression note")
 assert_true("array_chunk($matter, 48)" in home, "PHP scene wave fits 40 lights")
-assert_true("## [5.0.222]" in change, "changelog 5.0.218")
+assert_true("## [5.0.223]" in change, "changelog 5.0.218")
 
 ast.parse(agent)
 print("ok: scene fire-poll-resend; no whole-wave gate hold")

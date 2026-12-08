@@ -3691,9 +3691,16 @@ final class YarboHome
         if ($errors === []) {
             return ['ok' => true, 'ok_count' => $okCount, 'tried' => $tried];
         }
+        $softOnly = $errors !== [] && array_reduce(
+            $errors,
+            static fn (bool $carry, string $err): bool => $carry && self::isSoftRoomControlError($err),
+            true
+        );
         // Big Hue scenes often get a couple of busy/timeouts after most lights
         // already switched — treat majority success as ok with a soft warning.
-        if ($okCount > 0 && $okCount * 10 >= $tried * 7) {
+        // A leftover / rematch Hue endpoint also must not toast "Room partly
+        // failed" when the real lights already moved.
+        if ($okCount > 0 && ($softOnly || $okCount * 10 >= $tried * 7)) {
             return [
                 'ok' => true,
                 'partial' => true,
@@ -3709,6 +3716,23 @@ final class YarboHome
             'ok_count' => $okCount,
             'tried' => $tried,
         ];
+    }
+
+    /**
+     * Rematch / leftover Hue rows and sensor-like misses are not a room failure
+     * when other lights already switched.
+     */
+    public static function isSoftRoomControlError(string $error): bool
+    {
+        $err = strtolower($error);
+
+        return str_contains($err, 'could not control that hue light')
+            || str_contains($err, 'look for devices')
+            || str_contains($err, 'not a real light')
+            || str_contains($err, 'hue switch, not a light')
+            || str_contains($err, 'still being read from the hue bridge')
+            || str_contains($err, 'binary_sensor')
+            || str_contains($err, 'that is a sensor');
     }
 
     private function isTransientMatterError(string $error): bool
@@ -4504,7 +4528,18 @@ final class YarboHome
             if ($id === '') {
                 continue;
             }
-            $kind = $kinds[$id] ?? null;
+            $cached = $this->cachedDeviceRow($id);
+            if (is_array($cached) && self::looksLikeLeftoverHueEndpoint($cached)) {
+                continue;
+            }
+            if (is_array($cached) && array_key_exists('has_on_off', $cached) && $cached['has_on_off'] === false
+                && in_array($action, ['on', 'off', 'toggle', 'brightness', 'color', 'color_temp', 'adaptive', 'pulse'], true)) {
+                continue;
+            }
+            $kind = is_array($cached) ? (string) ($cached['kind'] ?? '') : '';
+            if ($kind === '') {
+                $kind = $kinds[$id] ?? null;
+            }
             if (self::deviceAcceptsCommand($id, $action, $kind)) {
                 $out[] = $id;
             }
@@ -9294,13 +9329,38 @@ final class YarboHome
     private function lightIdsAmong(array $ids): array
     {
         $kinds = $this->deviceKindMap();
+        $rows = [];
+        foreach ($this->localHomeDevices()['devices'] as $device) {
+            if (!is_array($device)) {
+                continue;
+            }
+            $did = trim((string) ($device['id'] ?? ''));
+            if ($did !== '') {
+                $rows[$did] = $device;
+            }
+        }
         $out = [];
         foreach ($ids as $id) {
             $id = trim((string) $id);
             if ($id === '') {
                 continue;
             }
-            if (self::isRoomLight(['id' => $id, 'kind' => $kinds[$id] ?? ''])) {
+            $row = $rows[$id] ?? ['id' => $id, 'kind' => $kinds[$id] ?? ''];
+            if (!isset($row['kind']) || $row['kind'] === '') {
+                $row['kind'] = $kinds[$id] ?? ($row['kind'] ?? '');
+            }
+            // Leftover Hue Bridge endpoints and sensors must not join room On/Off.
+            if (self::looksLikeLeftoverHueEndpoint($row)) {
+                continue;
+            }
+            $kind = strtolower(trim((string) ($row['kind'] ?? $kinds[$id] ?? '')));
+            if (in_array($kind, ['sensor', 'camera', 'door', 'hub', self::KIND_BUTTON, self::KIND_TV], true)) {
+                continue;
+            }
+            if (array_key_exists('has_on_off', $row) && $row['has_on_off'] === false) {
+                continue;
+            }
+            if (self::isRoomLight(['id' => $id, 'kind' => $kind !== '' ? $kind : ($kinds[$id] ?? '')] + $row)) {
                 $out[] = $id;
             }
         }

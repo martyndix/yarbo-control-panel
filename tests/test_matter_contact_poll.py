@@ -26,7 +26,7 @@ assert "def poll_contact_attributes" in src
 assert "poll_contact_attributes()" in src
 assert "BOOLEAN_STATE, ATTR_BOOL_STATE_VALUE" in src
 assert "MIN_VERSION = 204" in client
-assert "## [5.0.222]" in change
+assert "## [5.0.223]" in change
 
 # Groups only contact sensors.
 agent.remember_live_devices = lambda rows: None  # type: ignore
