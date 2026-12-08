@@ -800,7 +800,7 @@ $homePhp = (string) file_get_contents(dirname(__DIR__) . '/src/YarboHome.php');
 assert_true(str_contains($homePhp, "\$body['kind'] = \$kind"), 'PHP Home command must pass kind to the Matter agent');
 assert_true(str_contains($homePhp, "\$input['kind'] ?? \$input['device_kind']"), 'PHP Home command reads kind from the page');
 assert_true(str_contains($homePhp, 'cachedDeviceSetpoint'), 'heater On uses the last heating temperature');
-assert_true(str_contains($homePhp, '$timeout = $kind === self::KIND_HEATER ? 20.0 : 12.0'), 'Home uses short Matter command timeouts');
+assert_true(str_contains($homePhp, '$timeout = $kind === self::KIND_HEATER ? 20.0 : 16.0'), 'Home uses short Matter command timeouts');
 assert_true(
     preg_match('/function beginHomeControl\(\) \{.*?\n\}/s', $js, $beginHome) === 1
         && !str_contains($beginHome[0], 'abortPanelGets'),
@@ -985,7 +985,7 @@ assert_true(str_contains($agent, 'reason="hue-diag"'), 'Hue diag kicks Hue ready
 assert_true(str_contains($agent, 'rematch_one_hue_device(device_id, allow_rpc=False)'), 'Hue taps rematch endpoint from live names before CHIP');
 assert_true(str_contains($agent, 'or hue_bridge_ready_in_flight()'), 'polls pause during Hue ready');
 assert_true(str_contains($agent, 'interview_node_ids([live_id], timeout=45.0, channel=POLL_CHANNEL)'), 'Hue ready interviews on POLL so taps keep CMD');
-assert_true(str_contains($homePhp, '$timeout = $kind === self::KIND_HEATER ? 20.0 : 12.0'), 'Home uses short Matter command timeouts');
+assert_true(str_contains($homePhp, '$timeout = $kind === self::KIND_HEATER ? 20.0 : 16.0'), 'Home uses short Matter command timeouts');
 assert_true(!str_contains($js, 'HOME_COMMAND_TIMEOUT_MS'), 'browser uses default light toggle timeout');
 assert_true(!str_contains($js, 'HOME_ROOM_COMMAND_TIMEOUT_MS'), 'browser uses default room toggle timeout');
 assert_true(str_contains($js, 'heater ? HOME_HEATER_TIMEOUT_MS : 25000'), 'light toggle waits 25s');
