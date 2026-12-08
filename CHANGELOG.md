@@ -6,6 +6,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.223] - 2026-12-08
+
+### Fixed
+- Home: room On/Off toasted **Room partly failed: Could not control that Hue light…** when one leftover/rematch endpoint failed while the real lights already moved — those rematch errors are soft when anything succeeded, and leftover / no-OnOff rows are skipped from the room wave.
+- Home: USL-Relay **In 1 / In 2** (Cellar inputs) vanished from Ungrouped on every Protect sensors refresh, then came back on the relays refresh — sensor refresh now keeps relay-input rows.
+
 ## [5.0.222] - 2026-12-08
 
 ### Fixed

@@ -22,7 +22,7 @@ change = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 app_js = (ROOT / "public" / "assets" / "app.js").read_text(encoding="utf-8")
 home = (ROOT / "src" / "YarboHome.php").read_text(encoding="utf-8")
 assert "MIN_VERSION = 204" in client
-assert "## [5.0.222]" in change
+assert "## [5.0.223]" in change
 assert "hiddenN" in app_js and "${hiddenN} hidden" in app_js
 assert "unionDeviceLists($remembered, $fromDisk)" in home
 assert "floor($prevN * 0.85)" in home or "floor(count($existing) * 0.85)" in home
