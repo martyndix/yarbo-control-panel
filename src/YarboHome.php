@@ -925,24 +925,24 @@ final class YarboHome
             }
             // Hue dimmer / tap dial remotes are not loads — hide them by default
             // like buttons, but honor Unhide (revealed_keys) so they stay where
-            // the user put them.
+            // the user put them. Room assigns also win: Manage → room means Show.
             $remoteKey = '';
+            $revealed = self::rowIsRevealed($row, $revealedKeys);
+            $roomKept = $roomId !== '' && $roomName !== '';
             if (!$isUnifi && self::isHueRemoteSwitchRow($row)) {
                 $row['remote_switch'] = true;
                 $remoteKey = self::hiddenKeyForRow($row);
-                if ($remoteKey !== '' && !isset($revealedKeys[$remoteKey]) && !$row['hidden']) {
+                if ($remoteKey !== '' && !$revealed && !$roomKept && !$row['hidden']) {
                     $row['hidden'] = true;
                     $autoHideIds[] = $id;
                     $autoHideKeys[] = $remoteKey;
                 }
             }
-            if (!$row['hidden'] && $remoteKey === '' && $this->rowMatchesHiddenKeys($row, $hiddenKeys)) {
-                // Fingerprints re-hide rematched lights — never override an explicit reveal.
-                $matchKey = self::hiddenKeyForRow($row);
-                if ($matchKey === '' || !isset($revealedKeys[$matchKey])) {
-                    $row['hidden'] = true;
-                    $autoHideIds[] = $id;
-                }
+            if (!$row['hidden'] && $remoteKey === '' && !$revealed && !$roomKept
+                && $this->rowMatchesHiddenKeys($row, $hiddenKeys)) {
+                // Fingerprints re-hide rematched lights — never override reveal/room.
+                $row['hidden'] = true;
+                $autoHideIds[] = $id;
             }
             if ($row['hidden']) {
                 $hiddenDevices[] = $row;
@@ -2620,7 +2620,13 @@ final class YarboHome
                     if ($key !== '' && !in_array($key, $keys, true)) {
                         $keys[] = $key;
                     }
-                    if ($key !== '') {
+                    $name = self::hiddenNameFromKey($key);
+                    if ($name === '') {
+                        $name = self::hiddenNameKey((string) ($store['names'][$id] ?? ''));
+                    }
+                    if ($name !== '') {
+                        $revealed = self::stripHiddenKeysForName($revealed, $name);
+                    } elseif ($key !== '') {
                         $revealed = array_values(array_filter(
                             $revealed,
                             static fn (string $item): bool => $item !== $key
@@ -2644,15 +2650,21 @@ final class YarboHome
                 ));
                 foreach ($matterIds as $id) {
                     $key = (string) ($keysById[$id] ?? '');
-                    if ($key === '') {
-                        continue;
+                    $name = self::hiddenNameFromKey($key);
+                    if ($name === '') {
+                        // Fall back to store name when last_devices kind/name missing.
+                        $name = self::hiddenNameKey((string) (($store['names'][$id] ?? '') ?: ''));
+                        if ($name === '') {
+                            continue;
+                        }
                     }
-                    $keys = array_values(array_filter(
-                        $keys,
-                        static fn (string $item): bool => $item !== $key
-                    ));
-                    if (!in_array($key, $revealed, true)) {
-                        $revealed[] = $key;
+                    // Clear every kind|name fingerprint — Workbench flipped
+                    // switch↔light and Unhide of one kind left the other to re-hide.
+                    $keys = self::stripHiddenKeysForName($keys, $name);
+                    foreach (self::revealKeysForName($name) as $rk) {
+                        if (!in_array($rk, $revealed, true)) {
+                            $revealed[] = $rk;
+                        }
                     }
                 }
             }
@@ -3106,6 +3118,37 @@ final class YarboHome
             if ($gid !== '' && $this->groupRoomId($store, $gid) !== $roomId) {
                 unset($store['groups'][$deviceId]);
             }
+            // Room assign means Show — Workbench/Light kept bouncing back to
+            // Hidden after Manage because fingerprints re-hid on the next poll.
+            $name = trim((string) ($store['names'][$deviceId] ?? ''));
+            if ($name === '') {
+                foreach ($store['last_devices'] ?? [] as $row) {
+                    if (!is_array($row)) {
+                        continue;
+                    }
+                    if (trim((string) ($row['id'] ?? '')) === $deviceId) {
+                        $name = trim((string) ($row['name'] ?? ''));
+                        break;
+                    }
+                }
+            }
+            $hidden = is_array($store['hidden'] ?? null) ? $store['hidden'] : [];
+            $store['hidden'] = $this->normalizeIdList(array_values(array_filter(
+                $hidden,
+                static fn (string $item): bool => $item !== $deviceId
+            )));
+            $keys = is_array($store['hidden_keys'] ?? null) ? $store['hidden_keys'] : [];
+            $revealed = is_array($store['revealed_keys'] ?? null) ? $store['revealed_keys'] : [];
+            if ($name !== '') {
+                $keys = self::stripHiddenKeysForName($keys, $name);
+                foreach (self::revealKeysForName($name) as $rk) {
+                    if (!in_array($rk, $revealed, true)) {
+                        $revealed[] = $rk;
+                    }
+                }
+            }
+            $store['hidden_keys'] = $this->normalizeHiddenKeys($keys);
+            $store['revealed_keys'] = $this->normalizeHiddenKeys($revealed);
 
             return ['ok' => true];
         });
@@ -6654,13 +6697,99 @@ final class YarboHome
         if ($kind === '') {
             $kind = 'light';
         }
-        $name = strtolower(trim((string) ($row['name'] ?? '')));
-        $name = preg_replace('/\s+/', ' ', $name) ?? $name;
+        $name = self::hiddenNameKey((string) ($row['name'] ?? ''));
         if ($name === '') {
             return '';
         }
 
         return $kind . '|' . $name;
+    }
+
+    /** Normalized name half of a hide fingerprint (`kind|name`). */
+    public static function hiddenNameKey(string $name): string
+    {
+        $name = strtolower(trim($name));
+        $name = preg_replace('/\s+/', ' ', $name) ?? $name;
+
+        return $name;
+    }
+
+    /**
+     * Name from a fingerprint, ignoring kind (Workbench may flip light↔switch).
+     */
+    public static function hiddenNameFromKey(string $key): string
+    {
+        $key = strtolower(trim($key));
+        $pos = strpos($key, '|');
+        if ($pos === false) {
+            return '';
+        }
+
+        return self::hiddenNameKey(substr($key, $pos + 1));
+    }
+
+    /**
+     * Unhide must stick across kind flips (wall-module Workbench → light).
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, true> $revealedKeys
+     */
+    public static function rowIsRevealed(array $row, array $revealedKeys): bool
+    {
+        if ($revealedKeys === []) {
+            return false;
+        }
+        $key = self::hiddenKeyForRow($row);
+        if ($key !== '' && isset($revealedKeys[$key])) {
+            return true;
+        }
+        $name = self::hiddenNameKey((string) ($row['name'] ?? ''));
+        if ($name === '') {
+            return false;
+        }
+        foreach ($revealedKeys as $rk => $_true) {
+            if (self::hiddenNameFromKey((string) $rk) === $name) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param list<string> $keys
+     * @return list<string>
+     */
+    public static function stripHiddenKeysForName(array $keys, string $name): array
+    {
+        $name = self::hiddenNameKey($name);
+        if ($name === '') {
+            return $keys;
+        }
+
+        return array_values(array_filter(
+            $keys,
+            static fn (string $key): bool => self::hiddenNameFromKey($key) !== $name
+        ));
+    }
+
+    /**
+     * Reveal every common kind for a name so rematch/kind flip cannot re-hide.
+     *
+     * @return list<string>
+     */
+    public static function revealKeysForName(string $name): array
+    {
+        $name = self::hiddenNameKey($name);
+        if ($name === '') {
+            return [];
+        }
+        $out = [];
+        foreach (['light', 'switch', 'plug', 'button', 'sensor', 'heater', 'vacuum'] as $kind) {
+            $out[] = $kind . '|' . $name;
+        }
+
+        return $out;
     }
 
     /**
@@ -6904,9 +7033,26 @@ final class YarboHome
                 }
             }
             if ($matches !== []) {
+                $revealedEarly = array_fill_keys(
+                    $this->normalizeHiddenKeys(
+                        is_array($store['revealed_keys'] ?? null) ? $store['revealed_keys'] : []
+                    ),
+                    true
+                );
                 foreach ($matches as $match) {
                     $match = trim((string) $match);
                     if ($match === '' || isset($seen[$match])) {
+                        continue;
+                    }
+                    $probe = $liveRows[$match] ?? ['id' => $match, 'name' => $liveById[$match] ?? $label];
+                    $probe['name'] = (string) ($names[$match] ?? $probe['name'] ?? '');
+                    // Orphan rematch must not re-hide a light the user Unhid or roomed.
+                    if (self::rowIsRevealed($probe, $revealedEarly)) {
+                        $changed = true;
+                        continue;
+                    }
+                    if (trim((string) ($rooms[$match] ?? '')) !== '') {
+                        $changed = true;
                         continue;
                     }
                     $next[] = $match;
@@ -6921,7 +7067,7 @@ final class YarboHome
             $seen[$hid] = true;
         }
         // Fingerprints re-hide every live row that matches (all three "Hue dimmer switch 4"),
-        // unless the user explicitly Unhid that fingerprint.
+        // unless the user Unhid (any kind) or assigned a room.
         $keySet = array_fill_keys($hiddenKeys, true);
         $revealed = array_fill_keys(
             $this->normalizeHiddenKeys(
@@ -6938,8 +7084,10 @@ final class YarboHome
                 'name' => (string) ($names[$did] ?? $row['name'] ?? ''),
                 'kind' => (string) ($row['kind'] ?? 'light'),
             ];
-            $probeKey = self::hiddenKeyForRow($probe);
-            if ($probeKey !== '' && isset($revealed[$probeKey])) {
+            if (self::rowIsRevealed($probe, $revealed)) {
+                continue;
+            }
+            if (trim((string) ($rooms[$did] ?? '')) !== '') {
                 continue;
             }
             if (!$this->rowMatchesHiddenKeys($probe, $keySet)) {

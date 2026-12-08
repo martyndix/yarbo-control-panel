@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.212] - 2026-12-08
+
+### Fixed
+- Home: Workbench and Light kept returning to Hidden after Unhide or room assign — hide fingerprints were kind-specific (`switch|workbench` vs `light|workbench`), so a kind flip or rematch re-hid them. Unhide/room assign now clear every kind for that name, reveal across kinds, and roomed devices are not fingerprint-rehidden.
+
 ## [5.0.211] - 2026-12-08
 
 ### Fixed
