@@ -92,6 +92,10 @@ try {
         'tv_refresh' => (new \Yarbo\YarboHisense($projectRoot))->refreshStale(0),
         'forget' => $home->forgetNode((int) ($input['node_id'] ?? 0)),
         'hide' => $home->hideDevice((string) ($input['id'] ?? ''), true),
+        'hide_many' => $home->hideDevices(
+            is_array($input['ids'] ?? null) ? $input['ids'] : [],
+            true
+        ),
         'unhide' => $home->hideDevice((string) ($input['id'] ?? ''), false),
         'remove' => $home->removeDevice((string) ($input['id'] ?? ''), (bool) ($input['whole_node'] ?? false)),
         'command' => $home->command($input),

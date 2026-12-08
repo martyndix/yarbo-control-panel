@@ -74,16 +74,17 @@ assert_true(str_contains($js, "'rename', 'room_save', 'group_save'"), 'rename pa
 
 $change = (string) file_get_contents(__DIR__ . '/../CHANGELOG.md');
 assert_true(
-    str_contains($change, '## [5.0.202]')
+    str_contains($change, '## [5.0.203]')
+    || str_contains($change, '## [5.0.202]')
     || str_contains($change, '## [5.0.201]')
-    || str_contains($change, '## [5.0.200]')
-    || str_contains($change, '## [5.0.199]'),
-    'changelog 5.0.202'
+    || str_contains($change, '## [5.0.200]'),
+    'changelog 5.0.203'
 );
 assert_true(str_contains($agent, 'def repair_orphaned_hidden'), 'agent repairs orphaned hidden');
 $homePhp = (string) file_get_contents(__DIR__ . '/../src/YarboHome.php');
 assert_true(str_contains($homePhp, 'function commandBatchParallel'), 'Home overlaps batch commands');
-assert_true(str_contains($homePhp, 'withStoreLock(function (array &$store) use ($id, $hidden)'), 'hideDevice locks home.json');
+assert_true(str_contains($homePhp, 'withStoreLock(function (array &$store) use ($matterIds, $hidden, $unifiOk)'), 'hideDevices locks home.json');
+assert_true(str_contains($homePhp, 'function hideDevices'), 'bulk hide helper');
 $client = (string) file_get_contents(__DIR__ . '/../src/YarboMatterAgentClient.php');
 assert_true(str_contains($client, 'function requestMany'), 'Matter client overlaps POSTs');
 

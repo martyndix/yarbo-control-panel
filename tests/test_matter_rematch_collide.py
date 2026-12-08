@@ -20,7 +20,7 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 188, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 189, agent.AGENT_VERSION
     assert agent.name_looks_plug("Fountain")
     assert agent.name_looks_plug("Pond Fountain")
     assert not agent.name_looks_plug("Pond Wall Light")

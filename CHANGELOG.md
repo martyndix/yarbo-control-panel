@@ -6,6 +6,14 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.203] - 2026-12-08
+
+### Fixed
+- Home: hidden devices came back after Update when Hue rematch moved ungrouped rows — rematch now seeds from `hidden`, PHP and the Matter agent repair orphaned hidden ids onto the live endpoint, and bak recovery restores `hidden` when the live list is empty. Matter agent **v189**.
+
+### Added
+- Home Manage: **Hide all** on the Ungrouped heading hides every device that is not in a room (one locked write).
+
 ## [5.0.202] - 2026-12-08
 
 ### Fixed

@@ -44,7 +44,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 188
+AGENT_VERSION = 189
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -1259,6 +1259,16 @@ def rematch_home_to_live_hue_node(
                         candidates.add(kid_s)
                 except ValueError:
                     pass
+        # Hidden ungrouped rows used to be skipped (no rooms/groups key), so
+        # rematch left hidden on the old id and the tile came back after Update.
+        for raw in store.get("hidden") or []:
+            kid_s = str(raw or "")
+            if looks_like_matter_device_id(kid_s):
+                try:
+                    if int(kid_s.split(":", 1)[0]) in accept_nodes:
+                        candidates.add(kid_s)
+                except ValueError:
+                    pass
     for row in current_live_devices():
         if not isinstance(row, dict):
             continue
@@ -2087,6 +2097,8 @@ def repair_orphaned_hidden() -> int:
         if not isinstance(hidden, list) or not hidden:
             return 0
         names = store.get("names") if isinstance(store.get("names"), dict) else {}
+        rooms = store.get("rooms") if isinstance(store.get("rooms"), dict) else {}
+        groups = store.get("groups") if isinstance(store.get("groups"), dict) else {}
         last_by_id: dict[str, str] = {}
         last_by_name: dict[str, str] = {}
         for row in store.get("last_devices") or []:
@@ -2100,6 +2112,7 @@ def repair_orphaned_hidden() -> int:
                 last_by_name.setdefault(label, did)
         live_by_id: dict[str, str] = {}
         live_by_name: dict[str, str] = {}
+        live_by_node: dict[int, list[str]] = {}
         for row in current_live_devices():
             if not isinstance(row, dict):
                 continue
@@ -2107,8 +2120,22 @@ def repair_orphaned_hidden() -> int:
             label = normalize_hue_label(str(row.get("name") or ""))
             if did:
                 live_by_id[did] = label
+                try:
+                    nid = int(did.split(":", 1)[0])
+                except ValueError:
+                    nid = 0
+                if nid > 0:
+                    live_by_node.setdefault(nid, []).append(did)
             if did and label and not _hue_label_is_generic(label):
                 live_by_name.setdefault(label, did)
+        # Custom names keyed by *live* id still identify a rematched orphan when
+        # the old hidden id has no names/last_devices entry left after Update.
+        name_to_live: dict[str, str] = {}
+        for did, label in live_by_id.items():
+            custom = normalize_hue_label(str(names.get(did) or ""))
+            use = custom if custom and not _hue_label_is_generic(custom) else label
+            if use and not _hue_label_is_generic(use):
+                name_to_live.setdefault(use, did)
         next_hidden: list[str] = []
         changed = 0
         seen: set[str] = set()
@@ -2128,10 +2155,38 @@ def repair_orphaned_hidden() -> int:
             if label and not _hue_label_is_generic(label):
                 match = str(
                     live_by_name.get(label)
+                    or name_to_live.get(label)
                     or match_hue_live_id(label, live_by_name)
+                    or match_hue_live_id(label, name_to_live)
                     or last_by_name.get(label)
                     or ""
                 )
+            if not match:
+                # Same Bridge node: if rooms/groups already moved onto exactly one
+                # live id that shares this node's fabric, follow that rematch.
+                try:
+                    nid = int(hid.split(":", 1)[0])
+                except ValueError:
+                    nid = 0
+                room = str(rooms.get(hid) or "")
+                group = str(groups.get(hid) or "")
+                peers = [
+                    did
+                    for did in live_by_node.get(nid, [])
+                    if did != hid
+                    and (
+                        (room and str(rooms.get(did) or "") == room)
+                        or (group and str(groups.get(did) or "") == group)
+                        or (
+                            label
+                            and not _hue_label_is_generic(label)
+                            and normalize_hue_label(str(names.get(did) or live_by_id.get(did) or ""))
+                            == label
+                        )
+                    )
+                ]
+                if len(peers) == 1:
+                    match = peers[0]
             # Prefer the rematched live id even when last_devices still lists
             # the old hidden endpoint — otherwise the tile reappears.
             if match and match != hid:
@@ -2140,7 +2195,7 @@ def repair_orphaned_hidden() -> int:
                     seen.add(match)
                     changed += 1
                     print(
-                        f"matter: hidden {hid} followed rematch onto {match} ({label})",
+                        f"matter: hidden {hid} followed rematch onto {match} ({label or 'id'})",
                         flush=True,
                     )
                 continue

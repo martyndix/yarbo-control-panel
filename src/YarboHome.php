@@ -656,6 +656,7 @@ final class YarboHome
         $live['devices'] = $this->mergeUnifiDevices($live['devices']);
         $store = $this->adoptLoneHeaterIds($this->load(), $live['devices']);
         $store = $this->adoptSplitClimateIds($store, $live['devices']);
+        $store = $this->repairOrphanedHidden($store, $live['devices']);
         $hidden = array_fill_keys($store['hidden'], true);
         $adaptiveIds = array_fill_keys($this->adaptiveDeviceIds(), true);
         $triggers = is_array($store['last_trigger'] ?? null) ? $store['last_trigger'] : [];
@@ -2511,47 +2512,88 @@ final class YarboHome
         if ($id === '') {
             return ['ok' => false, 'error' => 'Pick a device'];
         }
-        // Relay outputs and PIR/rin companions stay on the UniFi Show on Home
-        // tick (one port lists the whole USL-Relay). Hide them on this panel
-        // instead of unticking, or homeRows expansion puts them straight back.
-        if (YarboUnifi::isHomeId($id) && !YarboUnifi::isCompanionSensorId($id) && !YarboUnifi::isRelayHomeId($id)) {
-            $ok = (new YarboUnifi($this->projectRoot))->setShowOnHome($id, !$hidden);
-            if (!$ok) {
+
+        return $this->hideDevices([$id], $hidden);
+    }
+
+    /**
+     * Hide or show several Home rows in one locked write (Ungrouped → Hide all).
+     *
+     * @param list<string> $ids
+     * @return array<string, mixed>
+     */
+    public function hideDevices(array $ids, bool $hidden = true): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map(
+            static fn ($id): string => trim((string) $id),
+            $ids
+        ), static fn (string $id): bool => $id !== '')));
+        if ($ids === []) {
+            return ['ok' => false, 'error' => 'Pick a device'];
+        }
+        $unifi = new YarboUnifi($this->projectRoot);
+        $matterIds = [];
+        $unifiOk = 0;
+        foreach ($ids as $id) {
+            // Relay outputs and PIR/rin companions stay on the UniFi Show on Home
+            // tick (one port lists the whole USL-Relay). Hide them on this panel
+            // instead of unticking, or homeRows expansion puts them straight back.
+            if (YarboUnifi::isHomeId($id) && !YarboUnifi::isCompanionSensorId($id) && !YarboUnifi::isRelayHomeId($id)) {
+                if ($unifi->setShowOnHome($id, !$hidden)) {
+                    $unifiOk++;
+                }
+                continue;
+            }
+            $matterIds[] = $id;
+        }
+        if ($matterIds === []) {
+            if ($unifiOk === 0) {
                 return ['ok' => false, 'error' => 'Could not update the UniFi Home list'];
             }
 
             return [
                 'ok' => true,
                 'hidden' => $hidden,
+                'count' => $unifiOk,
                 'message' => $hidden
-                    ? 'Removed from Home. The UniFi device stays on your console.'
+                    ? 'Removed from Home. The UniFi devices stay on your console.'
                     : 'Shown on the Home dashboard again',
             ];
         }
-        $out = $this->withStoreLock(function (array &$store) use ($id, $hidden): array {
+        $out = $this->withStoreLock(function (array &$store) use ($matterIds, $hidden, $unifiOk): array {
             $list = is_array($store['hidden'] ?? null) ? $store['hidden'] : [];
             if ($hidden) {
-                if (!in_array($id, $list, true)) {
-                    $list[] = $id;
-                }
-                foreach ($store['paper'] as $tid => $ids) {
-                    if (!is_array($ids)) {
-                        continue;
+                foreach ($matterIds as $id) {
+                    if (!in_array($id, $list, true)) {
+                        $list[] = $id;
                     }
-                    $store['paper'][$tid] = array_values(array_filter(
-                        $ids,
-                        static fn (string $item): bool => $item !== $id
-                    ));
+                    foreach ($store['paper'] as $tid => $paperIds) {
+                        if (!is_array($paperIds)) {
+                            continue;
+                        }
+                        $store['paper'][$tid] = array_values(array_filter(
+                            $paperIds,
+                            static fn (string $item): bool => $item !== $id
+                        ));
+                    }
                 }
             } else {
-                $list = array_values(array_filter($list, static fn (string $item): bool => $item !== $id));
+                $drop = array_fill_keys($matterIds, true);
+                $list = array_values(array_filter(
+                    $list,
+                    static fn (string $item): bool => !isset($drop[$item])
+                ));
             }
             $store['hidden'] = $this->normalizeIdList($list);
+            $count = count($matterIds) + $unifiOk;
 
             return [
                 'ok' => true,
                 'hidden' => $hidden,
-                'message' => $hidden ? 'Hidden on this panel' : 'Shown on the Home dashboard again',
+                'count' => $count,
+                'message' => $hidden
+                    ? ($count === 1 ? 'Hidden on this panel' : "Hidden {$count} on this panel")
+                    : ($count === 1 ? 'Shown on the Home dashboard again' : "Shown {$count} on the Home dashboard again"),
             ];
         });
 
@@ -6483,6 +6525,119 @@ final class YarboHome
     }
 
     /**
+     * After Hue rematch, hidden may still list the old endpoint while live uses a
+     * new one — follow the name (or same-node room/group) onto the live id.
+     *
+     * @param array<string, mixed> $store
+     * @param list<array<string, mixed>> $devices
+     * @return array<string, mixed>
+     */
+    public function repairOrphanedHidden(array $store, array $devices): array
+    {
+        $hidden = is_array($store['hidden'] ?? null) ? $store['hidden'] : [];
+        if ($hidden === []) {
+            return $store;
+        }
+        $names = is_array($store['names'] ?? null) ? $store['names'] : [];
+        $rooms = is_array($store['rooms'] ?? null) ? $store['rooms'] : [];
+        $groups = is_array($store['groups'] ?? null) ? $store['groups'] : [];
+        $lastById = [];
+        foreach ($store['last_devices'] ?? [] as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $did = trim((string) ($row['id'] ?? ''));
+            if ($did !== '') {
+                $lastById[$did] = strtolower(trim((string) ($row['name'] ?? '')));
+            }
+        }
+        $liveById = [];
+        $liveByName = [];
+        $liveByNode = [];
+        foreach ($devices as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $did = trim((string) ($row['id'] ?? ''));
+            if ($did === '') {
+                continue;
+            }
+            $label = strtolower(trim((string) ($names[$did] ?? $row['name'] ?? '')));
+            $liveById[$did] = $label;
+            if ($label !== '' && !preg_match('/^(?:light|lamp|bulb|device|switch)\s*\d*$/', $label)) {
+                $liveByName[$label] = $did;
+            }
+            $nid = self::rowNodeId($row, $did);
+            if ($nid > 0) {
+                $liveByNode[$nid][] = $did;
+            }
+        }
+        $next = [];
+        $seen = [];
+        $changed = false;
+        foreach ($hidden as $raw) {
+            $hid = trim((string) $raw);
+            if ($hid === '' || isset($seen[$hid])) {
+                continue;
+            }
+            if (isset($liveById[$hid])) {
+                $next[] = $hid;
+                $seen[$hid] = true;
+                continue;
+            }
+            $label = strtolower(trim((string) ($names[$hid] ?? $lastById[$hid] ?? '')));
+            $match = '';
+            if ($label !== '' && !preg_match('/^(?:light|lamp|bulb|device|switch)\s*\d*$/', $label)) {
+                $match = (string) ($liveByName[$label] ?? '');
+            }
+            if ($match === '') {
+                $nid = 0;
+                if (str_contains($hid, ':')) {
+                    $nid = (int) explode(':', $hid, 2)[0];
+                }
+                $room = (string) ($rooms[$hid] ?? '');
+                $group = (string) ($groups[$hid] ?? '');
+                $peers = [];
+                foreach ($liveByNode[$nid] ?? [] as $did) {
+                    if ($did === $hid) {
+                        continue;
+                    }
+                    $sameRoom = $room !== '' && (string) ($rooms[$did] ?? '') === $room;
+                    $sameGroup = $group !== '' && (string) ($groups[$did] ?? '') === $group;
+                    $sameName = $label !== '' && ($liveById[$did] ?? '') === $label;
+                    if ($sameRoom || $sameGroup || $sameName) {
+                        $peers[] = $did;
+                    }
+                }
+                if (count($peers) === 1) {
+                    $match = $peers[0];
+                }
+            }
+            if ($match !== '' && $match !== $hid) {
+                if (!isset($seen[$match])) {
+                    $next[] = $match;
+                    $seen[$match] = true;
+                    $changed = true;
+                }
+                continue;
+            }
+            $next[] = $hid;
+            $seen[$hid] = true;
+        }
+        if (!$changed) {
+            return $store;
+        }
+        $store['hidden'] = $this->normalizeIdList($next);
+        $this->withStoreLock(function (array &$locked) use ($next): array {
+            $locked['hidden'] = $this->normalizeIdList($next);
+
+            return ['ok' => true];
+        });
+
+        return $store;
+    }
+
+    /**
      * Mill split nodes change id from node:1 (OnOff) to node:2 (thermostat).
      * Copy name/room/group/hidden from the old endpoint when this node has one heater.
      *
@@ -9173,21 +9328,29 @@ final class YarboHome
         $needScenes = ($store['scenes'] ?? []) === [];
         $needNames = ($store['names'] ?? []) === [];
         $needPaper = ($store['paper'] ?? []) === [];
+        $needHidden = ($store['hidden'] ?? []) === [];
         $tinyCurrent = count($store['room_defs'] ?? []) <= 3
             && count($store['rooms'] ?? []) < 8
             && count($store['scenes'] ?? []) === 0;
         // Empty scenes alone must not scan backups on every Home poll while regrouping.
-        if (!$needRooms && !$tinyCurrent) {
+        // Empty hidden after Update must still pull hides back from bak when rooms exist.
+        if (!$needRooms && !$tinyCurrent && !$needHidden) {
             return null;
         }
         $best = $this->bestBackupStore();
-        if ($best === null || $this->storeMetaScore($best) <= $this->storeMetaScore($store)) {
+        if ($best === null) {
+            return null;
+        }
+        $bestHidden = is_array($best['hidden'] ?? null) ? $best['hidden'] : [];
+        if ($this->storeMetaScore($best) <= $this->storeMetaScore($store)
+            && !($needHidden && $bestHidden !== [])) {
             return null;
         }
         $richBackup = count($best['room_defs'] ?? []) >= 8
             || count($best['rooms'] ?? []) >= 10
-            || count($best['scenes'] ?? []) >= 2;
-        if (!$needRooms && !($tinyCurrent && $richBackup)) {
+            || count($best['scenes'] ?? []) >= 2
+            || count($bestHidden) >= 1;
+        if (!$needRooms && !$needHidden && !($tinyCurrent && $richBackup)) {
             return null;
         }
         if ($tinyCurrent && $richBackup) {
@@ -9195,6 +9358,9 @@ final class YarboHome
             // groups / names — Manage assigns and renames live there.
             if (($store['paper'] ?? []) === []) {
                 $needPaper = true;
+            }
+            if (($store['hidden'] ?? []) === []) {
+                $needHidden = true;
             }
         }
         $changed = false;
@@ -9215,6 +9381,10 @@ final class YarboHome
         }
         if ($needNames && ($best['names'] ?? []) !== []) {
             $store['names'] = $best['names'];
+            $changed = true;
+        }
+        if ($needHidden && $bestHidden !== []) {
+            $store['hidden'] = $this->normalizeIdList($bestHidden);
             $changed = true;
         }
         if (!$changed) {

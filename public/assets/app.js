@@ -8103,8 +8103,11 @@ function renderHomeDashboard(data, opts = {}) {
                 html += tvs.map((d) => homeDeviceCardHtml(d, false, rooms)).join('');
             }
             if (ungrouped.length) {
-                if (html) {
-                    html += '<div class="home-node-heading"><h3 class="home-node-title">Ungrouped</h3></div>';
+                if (html || homeManageOpen) {
+                    const hideAll = homeManageOpen
+                        ? `<button type="button" class="btn btn-secondary btn-compact" data-home-hide-ungrouped title="Hide every device that is not in a room">Hide all</button>`
+                        : '';
+                    html += `<div class="home-node-heading"><h3 class="home-node-title">Ungrouped</h3>${hideAll}</div>`;
                 }
                 html += homeNodeGroupsHtml(ungrouped);
             }
@@ -8903,6 +8906,31 @@ function bindHomeDashboard() {
             } catch (err) {
                 showToast(err.message || 'Could not remove', 'error');
                 forget.disabled = false;
+            }
+            return;
+        }
+        const hideUngrouped = event.target.closest('[data-home-hide-ungrouped]');
+        if (hideUngrouped) {
+            const devices = (homeDash.devices || []).filter((d) => {
+                if (!d || d.kind === 'button' || d.kind === 'tv') return false;
+                const roomId = String(d.room_id || '');
+                return !roomId;
+            });
+            const ids = devices.map((d) => String(d.id || '')).filter(Boolean);
+            if (!ids.length) return;
+            if (!window.confirm(`Hide ${ids.length} ungrouped device${ids.length === 1 ? '' : 's'}? They stay paired — open Manage → Hidden to show them again.`)) {
+                return;
+            }
+            hideUngrouped.disabled = true;
+            try {
+                const data = await homeApi({ action: 'hide_many', ids });
+                if (!data.ok) throw new Error(data.error || 'Could not hide');
+                showToast(data.message || 'Hidden', 'success');
+                ids.forEach((id) => applyHomeHiddenLocal(id, true));
+                await reloadHomeList();
+            } catch (err) {
+                showToast(err.message || 'Could not hide', 'error');
+                hideUngrouped.disabled = false;
             }
             return;
         }
