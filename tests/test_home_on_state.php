@@ -1068,7 +1068,7 @@ assert_true(str_contains($js, 'function homeMembersAllUnavailable'), 'group head
 assert_true(str_contains($js, 'Panel gateway timed out (524)'), '524 Funnel timeout is recognized');
 assert_true(str_contains($homePhp, 'YarboMatterAgentClient::MIN_VERSION'), 'Home recycles a stale Matter agent from states');
 $change = (string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md');
-assert_true(str_contains($change, '## [5.0.204]'), 'changelog 5.0.204');
+assert_true(str_contains($change, '## [5.0.205]'), 'changelog 5.0.205');
 assert_true(str_contains($change, '## [5.0.203]'), 'changelog 5.0.203');
 assert_true(str_contains($change, '## [5.0.202]'), 'changelog 5.0.202');
 assert_true(str_contains($change, '## [5.0.201]'), 'changelog 5.0.201');

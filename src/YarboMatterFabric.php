@@ -852,6 +852,10 @@ final class YarboMatterFabric
         if (preg_match('/\b(dimmer\s*switch|tap\s*dial|smart\s*button|hue\s*button)\b/', $text) === 1) {
             return true;
         }
+        // Product codes for remotes (not the Hue Bridge BSB00x parent).
+        if (preg_match('/\b(rdm00[12]|rwl02[12]|rom00[12]|rso001)\b/', $text) === 1) {
+            return true;
+        }
 
         return preg_match('/\b(button|remote)\b/', $text) === 1 && str_contains($text, 'hue');
     }

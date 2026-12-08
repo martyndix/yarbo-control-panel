@@ -7308,10 +7308,20 @@ function homeGroupAddHtml(roomId) {
     </div>`;
 }
 
+function homeIsRemoteSwitch(d) {
+    if (!d) return false;
+    if (d.remote_switch || d.kind === 'button') return true;
+    if (d.kind !== 'switch') return false;
+    const text = `${d.name || ''} ${d.product || ''} ${d.vendor || ''}`.toLowerCase();
+    return /\b(dimmer\s*switch|tap\s*dial|smart\s*button|hue\s*button|rdm00[12]|rwl02[12])\b/.test(text)
+        || (/\b(button|remote)\b/.test(text) && text.includes('hue'));
+}
+
 function homeNodeGroupsHtml(devices) {
     const groups = [];
     const byNode = new Map();
     devices.forEach((d) => {
+        if (homeIsRemoteSwitch(d)) return;
         const key = String(d.node_id || d.id);
         if (!byNode.has(key)) {
             byNode.set(key, []);
@@ -7325,9 +7335,13 @@ function homeNodeGroupsHtml(devices) {
         const first = list[0] || {};
         const source = first.source || first.vendor || first.product || 'Matter device';
         const many = list.length > 1 || (homeManageOpen && Boolean(first.bridge));
+        const hideAll = homeManageOpen && list.length > 1
+            ? `<button type="button" class="btn btn-secondary btn-compact" data-home-hide-node="${escapeHtml(String(first.node_id || ''))}" title="Hide every device on this Matter node">Hide all</button>`
+            : '';
         const heading = many
             ? `<div class="home-node-heading">
                     <h3 class="home-node-title">${escapeHtml(source)} · ${list.length} ${list.length === 1 ? 'item' : 'items'}</h3>
+                    ${hideAll}
                     <button type="button" class="btn btn-secondary btn-compact" data-home-forget="${escapeHtml(String(first.node_id || ''))}" title="Unpair this whole Matter node (all lights on a Hue Bridge)">Remove all</button>
                 </div>`
             : '';
@@ -8064,7 +8078,7 @@ function renderHomeDashboard(data, opts = {}) {
             const ungrouped = [];
             const tvs = [];
             devices.forEach((d) => {
-                if (d.kind === 'button') return;
+                if (d.kind === 'button' || homeIsRemoteSwitch(d)) return;
                 if (d.kind === 'tv') {
                     tvs.push(d);
                     return;
@@ -8912,7 +8926,7 @@ function bindHomeDashboard() {
         const hideUngrouped = event.target.closest('[data-home-hide-ungrouped]');
         if (hideUngrouped) {
             const devices = (homeDash.devices || []).filter((d) => {
-                if (!d || d.kind === 'button' || d.kind === 'tv') return false;
+                if (!d || d.kind === 'button' || d.kind === 'tv' || homeIsRemoteSwitch(d)) return false;
                 const roomId = String(d.room_id || '');
                 return !roomId;
             });
@@ -8931,6 +8945,32 @@ function bindHomeDashboard() {
             } catch (err) {
                 showToast(err.message || 'Could not hide', 'error');
                 hideUngrouped.disabled = false;
+            }
+            return;
+        }
+        const hideNode = event.target.closest('[data-home-hide-node]');
+        if (hideNode) {
+            const nodeId = String(hideNode.getAttribute('data-home-hide-node') || '');
+            if (!nodeId) return;
+            const devices = (homeDash.devices || []).filter((d) => {
+                if (!d || d.kind === 'button' || d.kind === 'tv' || homeIsRemoteSwitch(d)) return false;
+                return String(d.node_id || '') === nodeId;
+            });
+            const ids = devices.map((d) => String(d.id || '')).filter(Boolean);
+            if (!ids.length) return;
+            if (!window.confirm(`Hide ${ids.length} device${ids.length === 1 ? '' : 's'} on this node? They stay paired — open Manage → Hidden to show them again.`)) {
+                return;
+            }
+            hideNode.disabled = true;
+            try {
+                const data = await homeApi({ action: 'hide_many', ids });
+                if (!data.ok) throw new Error(data.error || 'Could not hide');
+                showToast(data.message || 'Hidden', 'success');
+                ids.forEach((id) => applyHomeHiddenLocal(id, true));
+                await reloadHomeList();
+            } catch (err) {
+                showToast(err.message || 'Could not hide', 'error');
+                hideNode.disabled = false;
             }
             return;
         }

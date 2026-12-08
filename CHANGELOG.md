@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.205] - 2026-12-08
+
+### Fixed
+- Home: Hue dimmer / tap dial remotes kept coming back after Update (often three copies under each Hue Bridge heading). They are now auto-hidden like buttons, and hides also store a stable `kind|name` fingerprint so rematch can re-apply to every live endpoint — not just one id. Manage → node headings get **Hide all**; the browser also skips remotes on the dashboard.
+
 ## [5.0.204] - 2026-12-08
 
 ### Fixed
