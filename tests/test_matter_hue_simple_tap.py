@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hue On/Off: one CHIP try; healthy Bridge only pokes, does not ready-block taps."""
+"""Hue On/Off: quiet retry on CHIP timeout; healthy Bridge only pokes after misses."""
 
 from __future__ import annotations
 
@@ -19,11 +19,13 @@ spec.loader.exec_module(agent)
 
 
 def main() -> None:
-    assert agent.AGENT_VERSION == 190, agent.AGENT_VERSION
+    assert agent.AGENT_VERSION == 194, agent.AGENT_VERSION
     src = (ROOT / "scripts" / "matter_agent.py").read_text(encoding="utf-8")
     assert "recover_after_hue_tap_timeout" in src
     assert "clear_hue_child_chip_timeouts" in src
     assert "Hue session poke only" in src
+    assert "Hue quiet retry" in src
+    assert "Hue timeout alt" in src
     assert "Hue On/Off prefer alt endpoint" not in src
 
     calls: list[dict] = []
@@ -32,13 +34,14 @@ def main() -> None:
 
     def fake_rpc(command, args=None, timeout=20.0, channel="cmd", listen=True, retries=2, deadline=None):
         calls.append({"command": command, "timeout": float(timeout), "deadline": deadline})
-        time.sleep(0.05)
+        time.sleep(0.01)
         return {"ok": False, "error": "Matter server timed out"}
 
     agent.matter_rpc = fake_rpc  # type: ignore
     agent.is_hue_bridge_node = lambda nid: nid == 13  # type: ignore
     agent.hue_bridge_replacement_fast = lambda nid: None  # type: ignore
     agent.rematch_one_hue_device = lambda *a, **k: None  # type: ignore
+    agent.lighting_alt_endpoint = lambda *a, **k: None  # type: ignore
     agent.live_kind = lambda *a, **k: "light"  # type: ignore
     agent.patch_live_device = lambda *a, **k: None  # type: ignore
     agent.hue_bridge_summary = lambda: {"present": True, "available": True}  # type: ignore
@@ -57,8 +60,10 @@ def main() -> None:
     agent.start_background_hue_bridge_ready = fake_ready  # type: ignore
     agent.hue_bridge_ready_in_flight = lambda: False  # type: ignore
 
-    r1 = agent.dispatch({"op": "command", "id": "13:150", "action": "on", "kind": "light"})
+    r1 = agent.dispatch({"op": "command", "id": "13:136", "action": "on", "kind": "light"})
     assert not r1.get("ok"), r1
+    # First CHIP + quiet retry (alt skipped) → then poke once.
+    assert sum(1 for c in calls if c["command"] == "device_command") >= 2, calls
     assert poke["n"] == 1, poke
     assert ready["n"] == 0, ready
 
@@ -69,7 +74,28 @@ def main() -> None:
     assert poke["n"] == 2, poke
     assert ready["n"] == 0, ready
 
+    # Quiet retry succeeds — no poke.
+    calls.clear()
+    poke["n"] = 0
+    seq = {"n": 0}
+
+    def flaky_rpc(command, args=None, timeout=20.0, channel="cmd", listen=True, retries=2, deadline=None):
+        calls.append({"command": command})
+        if command != "device_command":
+            return {"ok": True, "result": None}
+        seq["n"] += 1
+        if seq["n"] == 1:
+            return {"ok": False, "error": "Matter server timed out"}
+        return {"ok": True, "result": None}
+
+    agent.matter_rpc = flaky_rpc  # type: ignore
+    ok = agent.dispatch({"op": "command", "id": "13:136", "action": "on", "kind": "light"})
+    assert ok.get("ok"), ok
+    assert poke["n"] == 0, poke
+    assert sum(1 for c in calls if c["command"] == "device_command") == 2, calls
+
     # Bridge down → ready.
+    agent.matter_rpc = fake_rpc  # type: ignore
     agent._listening = False
     agent.dispatch({"op": "command", "id": "13:150", "action": "off", "kind": "light"})
     assert ready["n"] == 1, ready
@@ -82,7 +108,7 @@ def main() -> None:
     assert ok.get("ok"), ok
     assert agent._hue_child_timeout_events == []
 
-    print("ok: Hue soft ready escalate")
+    print("ok: Hue quiet retry + soft ready escalate")
 
 
 if __name__ == "__main__":
