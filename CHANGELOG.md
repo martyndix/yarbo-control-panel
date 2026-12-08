@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.210] - 2026-12-08
+
+### Fixed
+- Home: Pond and other Hue lights intermittently toasted **Matter server timed out (13:136 On)** while a second tap worked — Bridged-child CHIP misses under a busy Bridge had no quiet retry. On/Off now retries once on the same endpoint, then once on a PartsList alt, before background recovery. Matter agent **v194**.
+
 ## [5.0.209] - 2026-12-08
 
 ### Fixed

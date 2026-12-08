@@ -44,7 +44,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 193
+AGENT_VERSION = 194
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -15349,14 +15349,15 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                 # Never read_hue_child_controls here — that used a 15s CHIP read and
                 # every unready Hue tap toasted PHP "Matter command timed out".
                 cmd_name = name if action != "toggle" else ("On" if on else "Off")
-                # Match the Dec 1 / v131 tap shape: one CHIP On/Off. Rematch and
-                # alt/Level stacks on the request path caused busy (13:150) and
-                # wandered endpoints (13:49) while still missing PHP's budget when
-                # nested. Recovery runs off CMD after the single try.
+                # Hue Bridged children are flaky under a busy Bridge (150 devices):
+                # one CHIP miss used to toast Matter server timed out (13:136 On)
+                # even though a second tap worked. Keep rematch off the hot path;
+                # on timeout do one quiet same-endpoint retry, then one PartsList
+                # alt — still under PHP's light budget, no interview on CMD.
                 hue_tap = bool(
                     is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id)
                 )
-                hue_cmd_deadline = (time.time() + 9.0) if hue_tap else None
+                hue_cmd_deadline = (time.time() + 12.0) if hue_tap else None
                 if hue_tap and (
                     hue_bridge_ready_in_flight() or unavailable_recover_in_flight()
                 ):
@@ -15402,6 +15403,50 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                     {},
                     deadline=hue_cmd_deadline,
                 )
+                if (
+                    not rpc.get("ok")
+                    and matter_command_timed_out(rpc)
+                    and hue_tap
+                    and hue_cmd_deadline is not None
+                    and time.time() + 1.5 < float(hue_cmd_deadline)
+                ):
+                    print(
+                        f"matter: Hue quiet retry {device_id} {cmd_name}",
+                        flush=True,
+                    )
+                    rpc = device_command(
+                        node_id,
+                        endpoint,
+                        ON_OFF,
+                        cmd_name,
+                        {},
+                        deadline=hue_cmd_deadline,
+                    )
+                if (
+                    not rpc.get("ok")
+                    and matter_command_timed_out(rpc)
+                    and hue_tap
+                    and hue_cmd_deadline is not None
+                    and time.time() + 1.2 < float(hue_cmd_deadline)
+                ):
+                    alt = lighting_alt_endpoint(node_id, endpoint, device_id)
+                    if alt is not None and alt != endpoint:
+                        print(
+                            f"matter: Hue timeout alt {device_id} -> {node_id}:{alt}",
+                            flush=True,
+                        )
+                        alt_rpc = device_command(
+                            node_id,
+                            alt,
+                            ON_OFF,
+                            cmd_name,
+                            {},
+                            deadline=hue_cmd_deadline,
+                        )
+                        if alt_rpc.get("ok"):
+                            device_id = remap_device_endpoint(device_id, alt)
+                            endpoint = alt
+                            rpc = alt_rpc
                 if (
                     not rpc.get("ok")
                     and matter_command_timed_out(rpc)
