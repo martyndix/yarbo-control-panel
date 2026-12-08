@@ -6,10 +6,15 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.207] - 2026-12-08
+
+### Fixed
+- Home: after **5.0.206**, Off / Living Room taps felt sluggish then toasted **Matter command timed out** — a scene held the Hue Bridge gate for the whole wave (and overlapped other CMD traffic), so interactive taps waited out PHP’s 12s cut-off. Gate is per CHIP call again; Hue brightness still skips the extra bare On. Matter agent **v192**.
+
 ## [5.0.206] - 2026-12-08
 
 ### Fixed
-- Home: large Hue scenes / automations still felt like a long serial queue after **5.0.204** — brightness sent a bare On plus MoveToLevelWithOnOff (two CHIP calls per light), each Bridge gate acquire was per call, and non-Hue nodes waited behind the Hue wave. Scenes now hold the Hue gate for the whole wave, skip the extra On on Hue, leave COMMAND_SLOTS free for other nodes, and overlap non-Hue commands while Hue runs. Matter agent **v191**.
+- Home: large Hue scenes / automations still felt like a long serial queue after **5.0.204** — brightness sent a bare On plus MoveToLevelWithOnOff (two CHIP calls per light). Hue brightness now uses MoveToLevelWithOnOff alone (IKEA still gets On-then-level). Matter agent **v191**.
 
 ## [5.0.205] - 2026-12-08
 
