@@ -28,7 +28,7 @@ assert_true("ThreadPoolExecutor" not in agent, "no CMD-overlapping scene pool")
 assert_true("if on and not hue_bright:" in agent, "Hue brightness skips bare On")
 assert_true("Do NOT hold the gate across a whole scene wave" in agent, "timeout regression note")
 assert_true("array_chunk($matter, 48)" in home, "PHP scene wave fits 40 lights")
-assert_true("## [5.0.208]" in change, "changelog 5.0.208")
+assert_true("## [5.0.209]" in change, "changelog 5.0.209")
 
 ast.parse(agent)
 print("ok: scene commands no whole-wave gate hold v193")

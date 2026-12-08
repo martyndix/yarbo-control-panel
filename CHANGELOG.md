@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.209] - 2026-12-08
+
+### Fixed
+- Home: Hide / Unhide did not stick — empty `hidden` was treated as “restore from backup”, Unhide often left `hidden_keys` so the next poll re-hid the device, and remote auto-hide ignored Unhide. Manual Hide/Unhide now wins (`revealed_keys`), fingerprints clear on Unhide, and bak no longer re-hides after Unhide all.
+
 ## [5.0.208] - 2026-12-08
 
 ### Fixed

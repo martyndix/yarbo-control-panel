@@ -7321,7 +7321,6 @@ function homeNodeGroupsHtml(devices) {
     const groups = [];
     const byNode = new Map();
     devices.forEach((d) => {
-        if (homeIsRemoteSwitch(d)) return;
         const key = String(d.node_id || d.id);
         if (!byNode.has(key)) {
             byNode.set(key, []);
@@ -8078,7 +8077,8 @@ function renderHomeDashboard(data, opts = {}) {
             const ungrouped = [];
             const tvs = [];
             devices.forEach((d) => {
-                if (d.kind === 'button' || homeIsRemoteSwitch(d)) return;
+                // Buttons stay off Home. Remotes the user Unhid are in devices — show them.
+                if (d.kind === 'button') return;
                 if (d.kind === 'tv') {
                     tvs.push(d);
                     return;
