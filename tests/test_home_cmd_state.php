@@ -24,8 +24,8 @@ assert_true(str_contains($js, 'if (body && isTimeoutError(err))'), 'timeouts are
 assert_true(str_contains($js, 'opts.patch && !opts.force && homePollBlocked()'), 'force patch bypasses quiet window');
 assert_true(str_contains($js, 'isHomeCommandSoftFailure(err)'), 'toggle uses soft failure path');
 assert_true(str_contains($agent, 'Hue On/Off assume applied after timeout'), 'agent assumes Hue On/Off on timeout');
-assert_true(str_contains($agent, 'AGENT_VERSION = 202'), 'Matter agent v197');
-assert_true(str_contains($client, 'MIN_VERSION = 202'), 'PHP min agent 198');
-assert_true(str_contains($change, '## [5.0.220]'), 'changelog 5.0.215');
+assert_true(str_contains($agent, 'AGENT_VERSION = 204'), 'Matter agent v197');
+assert_true(str_contains($client, 'MIN_VERSION = 204'), 'PHP min agent 198');
+assert_true(str_contains($change, '## [5.0.222]'), 'changelog 5.0.215');
 
 echo "ok: Home command soft-fail keeps live state\n";

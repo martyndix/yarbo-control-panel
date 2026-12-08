@@ -14,10 +14,11 @@ client = (ROOT / "src" / "YarboMatterAgentClient.php").read_text(encoding="utf-8
 change = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 home = (ROOT / "src" / "YarboHome.php").read_text(encoding="utf-8")
 
-assert "AGENT_VERSION = 202" in agent_src, "Matter agent v202"
-assert "MIN_VERSION = 202" in client
-assert "## [5.0.220]" in change
+assert "AGENT_VERSION = 204" in agent_src, "Matter agent v204"
+assert "MIN_VERSION = 204" in client
+assert "## [5.0.222]" in change
 assert "run_commands_fire_poll_retry" in agent_src
+assert "_batch_poll_confirmed" in agent_src
 assert "HUE_CMD_BATCH_FIRE_CHIP_TRY_S" in agent_src
 assert "command_batch_fire_pass" in agent_src
 assert "ThreadPoolExecutor" in agent_src
@@ -26,6 +27,9 @@ assert "scene resend" in agent_src
 assert "pending_verify" in agent_src
 assert "channel=POLL_CHANNEL" in agent_src
 assert "not sticky-overwriting" in agent_src
+assert "COMMAND_INTENT_HOLD_S" in agent_src
+assert "LIGHT_POLL_LARGE_SLICES" in agent_src
+assert "command_intent_blocks_poll" in agent_src
 assert "'op' => 'commands'" in home
 # Interactive taps must not hold the Hue gate for a whole wave.
 assert "Do NOT hold the gate across a whole scene wave" in agent_src
@@ -39,7 +43,16 @@ agent = importlib.util.module_from_spec(spec)
 sys.modules["matter_agent"] = agent
 spec.loader.exec_module(agent)
 
-assert agent.AGENT_VERSION == 202
+assert agent.AGENT_VERSION == 204
+assert agent.LIGHT_POLL_LISTEN_S <= 12.0
+assert agent.LIGHT_POLL_LARGE_SLICES >= 2
+agent.note_command_intent("13:99", True)
+assert agent.command_intent_blocks_poll("13:99", False) is True
+assert agent.command_intent_blocks_poll("13:99", True) is False  # match clears
+agent.note_command_intent("13:99", True)
+agent.clear_command_intent("13:99")
+assert agent.command_intent_blocks_poll("13:99", False) is False
+agent.poll_light_attributes = lambda: None  # type: ignore
 assert agent._batch_is_simple_lighting(
     {"id": "13:10", "action": "off", "kind": "light"}
 )
@@ -56,6 +69,9 @@ assert agent._batch_wanted_on({"action": "off"}) is False
 assert agent._batch_wanted_on({"action": "on"}) is True
 assert agent._batch_wanted_on({"action": "brightness", "brightness": 0}) is False
 assert agent._batch_wanted_on({"action": "brightness", "brightness": 40}) is True
+assert agent._batch_poll_confirmed("1:1", True, {"1:1": True}) is True
+assert agent._batch_poll_confirmed("1:1", True, {"1:1": False}) is False
+assert agent._batch_poll_confirmed("1:1", True, {}) is False
 
 # Fire-poll path marks fire_pass during the first wave only.
 agent.begin_command_batch(time_deadline := (__import__("time").time() + 30), fire_pass=True)
@@ -83,10 +99,15 @@ def fake_dispatch(item: dict) -> dict:
 
 
 def fake_poll(targets, deadline, wanted=None):  # noqa: ARG001
-    # After fire, only 13:1 is off; 13:2 still on until resend.
+    # Return observed POLL readings (resend keys off these, not sticky).
+    observed: dict[str, bool | None] = {}
     for did, _nid, _ep in targets:
         if did == "13:1":
             live[did]["on"] = False
+            observed[did] = False
+        else:
+            observed[did] = True  # still on until resend
+    return observed
 
 
 agent._batch_dispatch_one = fake_dispatch  # type: ignore
@@ -104,7 +125,8 @@ assert calls.count("13:1") >= 1
 assert calls.count("13:2") >= 2, calls  # fire + resend
 assert live["13:2"]["on"] is False
 
-# Automation On: lagging poll must not leave the tile Off after a successful fire.
+# Automation On: lagging POLL Off must still resend (not trust fire sticky On),
+# and final tile state must stay On.
 live_on = {"13:9": {"id": "13:9", "on": False, "node_id": 13, "endpoint": 9}}
 on_calls: list[str] = []
 
@@ -117,9 +139,11 @@ def fire_on(item: dict) -> dict:
 
 
 def poll_stale_off(targets, deadline, wanted=None):  # noqa: ARG001
-    # Simulate old sticky overwrite / lagging Hue Off after On.
+    # Lagging Hue Off — do not wipe sticky live; return observed Off for miss.
+    observed: dict[str, bool | None] = {}
     for did, _nid, _ep in targets:
-        live_on[did]["on"] = False
+        observed[did] = False
+    return observed
 
 
 def patch_live(did: str, fields: dict, sticky: bool = False):  # noqa: ARG001
@@ -137,6 +161,7 @@ out_on = agent.run_commands_fire_poll_retry(
     __import__("time").time() + 20,
 )
 assert out_on[0].get("ok") and out_on[0].get("on") is True, out_on
+assert on_calls.count("13:9") >= 2, on_calls  # fire + resend on poll lag
 assert live_on["13:9"]["on"] is True, live_on
 
 print("ok: scene fire-poll-resend for large room/scene batches")

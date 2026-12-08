@@ -45,8 +45,11 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 202
+AGENT_VERSION = 204
 STICKY_HOLD = 4.0
+# After a Then / tap, ignore lagging POLL On/Off that fights the intended
+# state until Hue catches up (subscriptions still apply immediately).
+COMMAND_INTENT_HOLD_S = 25.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
 LISTEN_CHANNEL = "listen"
@@ -288,10 +291,14 @@ _poll_cursor = 0
 _vacuum_poll_at = 0.0
 _light_poll_at = 0.0
 VACUUM_POLL_INTERVAL_S = 20.0
-# While subscriptions are up, a full-house read every few seconds is what
-# fills the Matter server until taps and the page itself time out.
-LIGHT_POLL_LISTEN_S = 45.0
+# While subscriptions are up, avoid reading the whole house every few seconds
+# (that filled CHIP until taps timed out). Still sweep On/Off often enough that
+# missed Hue Bridged pushes do not leave tiles stale for minutes.
+LIGHT_POLL_LISTEN_S = 10.0
 LIGHT_POLL_FALLBACK_S = 8.0
+# Large Hue bridges only advance POLL_LARGE_ENDPOINTS per call — take a few
+# On/Off slices per tick so ~150 lights refresh in tens of seconds, not minutes.
+LIGHT_POLL_LARGE_SLICES = 3
 # IKEA MYGGSPRAY reports occupancy once, then sleeps. A cached "occupied"
 # from pairing otherwise stays on the tile and the light automation never
 # sees the next rising edge.
@@ -336,6 +343,12 @@ _plug_power_cursor = 0
 _plug_repair_at = 0.0
 _reading_poll = False
 _occupancy_idle: set[str] = set()
+# device_id -> (wanted_on, until_monotonic)
+_command_intent: dict[str, tuple[bool, float]] = {}
+_command_intent_lock = threading.Lock()
+# Endpoints to poll first after a scene / automation wave.
+_poll_priority: list[tuple[int, int]] = []
+_poll_priority_lock = threading.Lock()
 # Parallel light taps / room commands share these. Keep a few free so one stuck
 # recover cannot toast "Matter server is busy" for every other control.
 COMMAND_SLOTS = 4
@@ -8850,6 +8863,55 @@ def _interview_commissioned_node(node_id: int) -> None:
         print(f"matter: interview after pair failed for node {node_id}: {exc}", flush=True)
 
 
+def note_command_intent(
+    device_id: str,
+    wanted_on: bool | None,
+    *,
+    hold_s: float = COMMAND_INTENT_HOLD_S,
+) -> None:
+    """Remember the On/Off a tap/scene just asked for so lagging POLL cannot wipe it."""
+    if not device_id or wanted_on is None:
+        return
+    until = time.time() + max(1.0, float(hold_s))
+    with _command_intent_lock:
+        _command_intent[device_id] = (bool(wanted_on), until)
+    try:
+        node_id, endpoint = parse_id(device_id)
+    except ValueError:
+        return
+    with _poll_priority_lock:
+        pair = (node_id, endpoint)
+        _poll_priority[:] = [row for row in _poll_priority if row != pair]
+        _poll_priority.insert(0, pair)
+        del _poll_priority[80:]
+
+
+def clear_command_intent(device_id: str) -> None:
+    if not device_id:
+        return
+    with _command_intent_lock:
+        _command_intent.pop(device_id, None)
+
+
+def command_intent_blocks_poll(device_id: str, read_on: bool) -> bool:
+    """True when a background On/Off read still fights a recent command."""
+    if not device_id:
+        return False
+    now = time.time()
+    with _command_intent_lock:
+        row = _command_intent.get(device_id)
+        if row is None:
+            return False
+        wanted, until = row
+        if now >= until:
+            _command_intent.pop(device_id, None)
+            return False
+        if bool(read_on) == bool(wanted):
+            _command_intent.pop(device_id, None)
+            return False
+        return True
+
+
 def patch_live_device(device_id: str, fields: dict[str, Any], *, sticky: bool = False) -> dict[str, Any] | None:
     if device_id == "" or not fields:
         return None
@@ -9128,7 +9190,7 @@ def _poll_note_result(node_id: int, rpc: dict[str, Any]) -> bool:
 
 
 def _poll_large_bridge(groups: dict[int, list[int]], now: float, read_color: bool) -> None:
-    """One short read for a big bridge, then get out of the way of taps and subscriptions."""
+    """Short On/Off slices for a big bridge — a few per tick, then yield to taps."""
     global _poll_cursor, _poll_color_at
     pairs: list[tuple[int, int]] = []
     for node_id, endpoints in groups.items():
@@ -9138,24 +9200,62 @@ def _poll_large_bridge(groups: dict[int, list[int]], now: float, read_color: boo
             pairs.append((node_id, endpoint))
     if not pairs or poll_paused():
         return
-    start = _poll_cursor % len(pairs)
-    window = [pairs[(start + offset) % len(pairs)] for offset in range(min(POLL_LARGE_ENDPOINTS, len(pairs)))]
-    _poll_cursor = start + len(window)
-    node_id = window[0][0]
-    endpoints = [ep for nid, ep in window if nid == node_id]
-    if read_color:
-        paths: list[str] = []
-        for endpoint in endpoints[:3]:
-            paths.extend(attr_key(endpoint, COLOR_CONTROL, attr) for attr in COLOR_POLL_ATTRS)
-        _poll_color_at = time.time() + POLL_COLOR_INTERVAL_S
-    else:
-        paths = []
-        for endpoint in endpoints:
-            paths.append(attr_key(endpoint, ON_OFF, ATTR_ON_OFF))
-            paths.append(attr_key(endpoint, LEVEL_CONTROL, ATTR_CURRENT_LEVEL))
-    if not paths or poll_paused():
-        return
-    _poll_note_result(node_id, _poll_read(node_id, paths))
+    pair_set = set(pairs)
+    priority: list[tuple[int, int]] = []
+    with _poll_priority_lock:
+        kept: list[tuple[int, int]] = []
+        for pair in _poll_priority:
+            if pair in pair_set:
+                if pair not in priority:
+                    priority.append(pair)
+                kept.append(pair)
+        _poll_priority[:] = kept
+    slices = 1 if read_color else max(1, int(LIGHT_POLL_LARGE_SLICES))
+    for _ in range(slices):
+        if poll_paused():
+            return
+        window: list[tuple[int, int]] = []
+        if priority:
+            while priority and len(window) < POLL_LARGE_ENDPOINTS:
+                window.append(priority.pop(0))
+            with _poll_priority_lock:
+                _poll_priority[:] = [
+                    pair for pair in _poll_priority if pair not in window
+                ]
+        if len(window) < POLL_LARGE_ENDPOINTS:
+            start = _poll_cursor % len(pairs)
+            need = POLL_LARGE_ENDPOINTS - len(window)
+            for offset in range(len(pairs)):
+                if need <= 0:
+                    break
+                pair = pairs[(start + offset) % len(pairs)]
+                if pair in window:
+                    continue
+                window.append(pair)
+                need -= 1
+            _poll_cursor = start + len(window)
+        if not window:
+            return
+        # One node per CHIP read — Hue Bridged children share a Bridge node.
+        node_id = window[0][0]
+        endpoints = [ep for nid, ep in window if nid == node_id]
+        if read_color:
+            paths: list[str] = []
+            for endpoint in endpoints[:3]:
+                paths.extend(attr_key(endpoint, COLOR_CONTROL, attr) for attr in COLOR_POLL_ATTRS)
+            _poll_color_at = time.time() + POLL_COLOR_INTERVAL_S
+            slices = 1  # colour stays a single short pass
+        else:
+            paths = []
+            for endpoint in endpoints:
+                paths.append(attr_key(endpoint, ON_OFF, ATTR_ON_OFF))
+                paths.append(attr_key(endpoint, LEVEL_CONTROL, ATTR_CURRENT_LEVEL))
+        if not paths:
+            continue
+        if _poll_note_result(node_id, _poll_read(node_id, paths)):
+            return
+        if read_color:
+            return
 
 
 def poll_light_attributes() -> None:
@@ -10456,7 +10556,13 @@ def apply_attribute_event(data: Any) -> None:
                 break
     fields: dict[str, Any] = {}
     if cluster == ON_OFF and attr == ATTR_ON_OFF:
-        fields["on"] = attr_bool(value)
+        read_on = attr_bool(value)
+        # Scene/automation Then On can land while Hue's OnOff attribute still
+        # reads Off for a few seconds. Background POLL must not wipe the tile;
+        # live subscription pushes still apply (not _reading_poll).
+        if _reading_poll and command_intent_blocks_poll(device_id, bool(read_on)):
+            return
+        fields["on"] = read_on
         fields["has_on_off"] = True
     elif cluster == THERMOSTAT and attr == ATTR_LOCAL_TEMPERATURE:
         fields["local_temperature"] = matter_celsius(value)
@@ -15265,19 +15371,20 @@ def _batch_poll_on_off(
     targets: list[tuple[str, int, int]],
     deadline: float,
     wanted: dict[str, bool | None] | None = None,
-) -> None:
+) -> dict[str, bool | None]:
     """Read OnOff for scene targets on POLL (not CMD) so taps stay responsive.
 
-    Only sticky-patch readings that match the intended On/Off. A lagging Hue
-    Bridge attribute after automation On used to sticky-write Off and leave
-    Kitchen tiles Off while the lights were already on.
+    Returns device_id -> observed On/Off (None if unread). Only sticky-patches
+    readings that match intent. Lagging mismatches are returned so resend can
+    key off the poll, not fire-pass sticky alone.
     """
+    observed: dict[str, bool | None] = {}
     by_node: dict[int, list[tuple[str, int]]] = {}
     for device_id, node_id, endpoint in targets:
         by_node.setdefault(node_id, []).append((device_id, endpoint))
     for node_id, rows in by_node.items():
         if time.time() >= deadline:
-            return
+            return observed
         # Dedupe endpoints — several scene actions can share one child.
         paths: list[str] = []
         seen_ep: set[int] = set()
@@ -15312,10 +15419,12 @@ def _batch_poll_on_off(
         for device_id, endpoint in rows:
             read_on = on_off_from_read_result(rpc.get("result"), endpoint)
             if read_on is None:
+                observed[device_id] = None
                 continue
+            observed[device_id] = bool(read_on)
             want = None if wanted is None else wanted.get(device_id)
             if want is not None and bool(read_on) != bool(want):
-                # Keep fire-pass sticky intent; miss path will resend.
+                # Keep fire-pass sticky intent; miss path resends using observed.
                 print(
                     f"matter: scene poll lag {device_id} read={'on' if read_on else 'off'} "
                     f"want={'on' if want else 'off'} — not sticky-overwriting",
@@ -15349,6 +15458,7 @@ def _batch_poll_on_off(
                 patch["brightness"] = 0
                 patch["color_hex"] = ""
             patch_live_device(device_id, patch, sticky=True)
+    return observed
 
 
 def _batch_state_matches(device_id: str, wanted_on: bool | None) -> bool:
@@ -15358,6 +15468,22 @@ def _batch_state_matches(device_id: str, wanted_on: bool | None) -> bool:
     if "on" not in row:
         return False
     return bool(row.get("on")) == bool(wanted_on)
+
+
+def _batch_poll_confirmed(
+    device_id: str,
+    wanted_on: bool | None,
+    observed: dict[str, bool | None],
+) -> bool:
+    """True when POLL observed the intended On/Off (not fire-pass sticky alone)."""
+    if wanted_on is None:
+        return True
+    if device_id not in observed:
+        return False
+    read = observed.get(device_id)
+    if read is None:
+        return False
+    return bool(read) == bool(wanted_on)
 
 
 def run_commands_fire_poll_retry(
@@ -15421,16 +15547,18 @@ def run_commands_fire_poll_retry(
         except ValueError:
             continue
         poll_targets.append((device_id, node_id, endpoint))
+    observed: dict[str, bool | None] = {}
     if poll_targets and time.time() + BATCH_FIRE_SETTLE_S < deadline:
         time.sleep(BATCH_FIRE_SETTLE_S)
-        _batch_poll_on_off(poll_targets, deadline, wanted)
+        observed = _batch_poll_on_off(poll_targets, deadline, wanted)
 
     # --- Resend only mismatches (full CHIP budget, no fire pass) ---
+    # Key off POLL readings — fire-pass sticky On must not hide a lagging Off.
     misses: list[tuple[int, dict[str, Any]]] = []
     for index, item in simple:
         device_id = str(item.get("id") or "")
         want = wanted.get(device_id)
-        if _batch_state_matches(device_id, want):
+        if _batch_poll_confirmed(device_id, want, observed):
             # Confirmed by poll (or no On/Off intent) — keep ok, drop pending_verify.
             row = results[index] if isinstance(results[index], dict) else {}
             if row.get("ok"):
@@ -15472,11 +15600,11 @@ def run_commands_fire_poll_retry(
             retry_wanted[device_id] = wanted.get(device_id)
         if retry_clean and time.time() + 0.25 < deadline:
             time.sleep(0.25)
-            _batch_poll_on_off(retry_clean, deadline, retry_wanted)
+            observed.update(_batch_poll_on_off(retry_clean, deadline, retry_wanted))
             for index, item in misses:
                 device_id = str(item.get("id") or "")
                 want = wanted.get(device_id)
-                if _batch_state_matches(device_id, want):
+                if _batch_poll_confirmed(device_id, want, observed):
                     row = results[index] if isinstance(results[index], dict) else {}
                     results[index] = {
                         **(row if row.get("ok") else {"ok": True, "id": device_id}),
@@ -15494,6 +15622,7 @@ def run_commands_fire_poll_retry(
         row = results[index] if isinstance(results[index], dict) else {}
         if want is None or not row.get("ok"):
             continue
+        note_command_intent(device_id, want)
         if not _batch_state_matches(device_id, want):
             patch: dict[str, Any] = {"on": bool(want)}
             if not want:
@@ -15503,8 +15632,17 @@ def run_commands_fire_poll_retry(
         clean = dict(row)
         clean.pop("pending_verify", None)
         clean["on"] = bool(want)
-        clean["verified"] = bool(clean.get("verified")) or _batch_state_matches(device_id, want)
+        clean["verified"] = bool(clean.get("verified")) or _batch_poll_confirmed(
+            device_id, want, observed
+        )
         results[index] = clean
+    # Kick an immediate On/Off slice for the wave so tiles catch Hue sooner
+    # than the normal large-bridge cursor.
+    if simple and not poll_paused():
+        try:
+            poll_light_attributes()
+        except Exception as exc:  # noqa: BLE001
+            print(f"matter: post-scene light poll failed: {exc}", flush=True)
 
     # --- Non-simple (heaters, colour, vacuum) stay serial ---
     if other:
@@ -15976,6 +16114,7 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                         },
                         sticky=True,
                     )
+                    note_command_intent(device_id, bool(on))
                     if hue_tap:
                         clear_hue_child_chip_timeouts()
                     return {
@@ -16023,6 +16162,7 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                 if rpc.get("heating_setpoint") is not None:
                     patch["heating_setpoint"] = rpc["heating_setpoint"]
                 patch_live_device(device_id, patch, sticky=True)
+                note_command_intent(device_id, bool(patch["on"]))
             out: dict[str, Any] = {"ok": True, "id": device_id}
             if on is not None:
                 out["on"] = bool(rpc.get("on", on))
