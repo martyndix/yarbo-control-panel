@@ -713,10 +713,10 @@ def main() -> int:
 
     agent.matter_rpc = fake_slice
     agent.poll_light_attributes()
-    agent.poll_light_attributes()
     slice_reads = [item for item in calls if item[0] == "read_attribute"]
-    if len(slice_reads) != 2:
-        raise SystemExit(f"a large bridge must be one read per poll {calls}")
+    # Listening-mode large bridges take several On/Off slices per tick.
+    if len(slice_reads) != agent.LIGHT_POLL_LARGE_SLICES:
+        raise SystemExit(f"large bridge should take {agent.LIGHT_POLL_LARGE_SLICES} slices {calls}")
     first_paths = list((slice_reads[0][1] or {}).get("attribute_path") or [])
     second_paths = list((slice_reads[1][1] or {}).get("attribute_path") or [])
     if len(first_paths) != 24 or first_paths == second_paths:

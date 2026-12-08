@@ -14,9 +14,9 @@ client = (ROOT / "src" / "YarboMatterAgentClient.php").read_text(encoding="utf-8
 change = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 home = (ROOT / "src" / "YarboHome.php").read_text(encoding="utf-8")
 
-assert "AGENT_VERSION = 203" in agent_src, "Matter agent v203"
-assert "MIN_VERSION = 203" in client
-assert "## [5.0.221]" in change
+assert "AGENT_VERSION = 204" in agent_src, "Matter agent v204"
+assert "MIN_VERSION = 204" in client
+assert "## [5.0.222]" in change
 assert "run_commands_fire_poll_retry" in agent_src
 assert "_batch_poll_confirmed" in agent_src
 assert "HUE_CMD_BATCH_FIRE_CHIP_TRY_S" in agent_src
@@ -27,6 +27,9 @@ assert "scene resend" in agent_src
 assert "pending_verify" in agent_src
 assert "channel=POLL_CHANNEL" in agent_src
 assert "not sticky-overwriting" in agent_src
+assert "COMMAND_INTENT_HOLD_S" in agent_src
+assert "LIGHT_POLL_LARGE_SLICES" in agent_src
+assert "command_intent_blocks_poll" in agent_src
 assert "'op' => 'commands'" in home
 # Interactive taps must not hold the Hue gate for a whole wave.
 assert "Do NOT hold the gate across a whole scene wave" in agent_src
@@ -40,7 +43,16 @@ agent = importlib.util.module_from_spec(spec)
 sys.modules["matter_agent"] = agent
 spec.loader.exec_module(agent)
 
-assert agent.AGENT_VERSION == 203
+assert agent.AGENT_VERSION == 204
+assert agent.LIGHT_POLL_LISTEN_S <= 12.0
+assert agent.LIGHT_POLL_LARGE_SLICES >= 2
+agent.note_command_intent("13:99", True)
+assert agent.command_intent_blocks_poll("13:99", False) is True
+assert agent.command_intent_blocks_poll("13:99", True) is False  # match clears
+agent.note_command_intent("13:99", True)
+agent.clear_command_intent("13:99")
+assert agent.command_intent_blocks_poll("13:99", False) is False
+agent.poll_light_attributes = lambda: None  # type: ignore
 assert agent._batch_is_simple_lighting(
     {"id": "13:10", "action": "off", "kind": "light"}
 )

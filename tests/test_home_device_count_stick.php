@@ -21,9 +21,9 @@ $change = file_get_contents(__DIR__ . '/../CHANGELOG.md');
 $js = file_get_contents(__DIR__ . '/../public/assets/app.js');
 $agent = file_get_contents(__DIR__ . '/../scripts/matter_agent.py');
 
-assert_true(str_contains($agent, 'AGENT_VERSION = 203'), 'Matter agent v199');
-assert_true(str_contains($client, 'MIN_VERSION = 203'), 'PHP min agent 199');
-assert_true(str_contains($change, '## [5.0.221]'), 'changelog 5.0.216');
+assert_true(str_contains($agent, 'AGENT_VERSION = 204'), 'Matter agent v199');
+assert_true(str_contains($client, 'MIN_VERSION = 204'), 'PHP min agent 199');
+assert_true(str_contains($change, '## [5.0.222]'), 'changelog 5.0.216');
 assert_true(str_contains($js, '${hiddenN} hidden'), 'status shows hidden count');
 assert_true(str_contains($homePhp, 'unionDeviceLists($remembered, $fromDisk)'), 'disk rebuild unions remembered');
 

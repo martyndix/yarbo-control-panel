@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.222] - 2026-12-08
+
+### Fixed
+- Home: light On/Off tiles stayed stale for minutes (or never caught up) on a large Hue Bridge — while subscriptions were up the agent only polled 12 endpoints every 45s, and a lagging background Off could wipe a Then/tap On after the short sticky window. On/Off now sweeps several slices about every 10s, recent commands stay protected from conflicting POLL reads for ~25s, and a scene wave re-polls those lights immediately. Matter agent **v204**.
+
 ## [5.0.221] - 2026-12-08
 
 ### Fixed

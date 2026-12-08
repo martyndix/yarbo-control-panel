@@ -14,7 +14,7 @@ $home = file_get_contents(__DIR__ . '/../src/YarboHome.php');
 $client = file_get_contents(__DIR__ . '/../src/YarboMatterAgentClient.php');
 $change = file_get_contents(__DIR__ . '/../CHANGELOG.md');
 
-assert_true(str_contains($change, '## [5.0.221]'), 'changelog 5.0.217');
+assert_true(str_contains($change, '## [5.0.222]'), 'changelog 5.0.217');
 assert_true(str_contains($home, 'function matterCommandsRequest'), 'room wave helper restarts agent');
 assert_true(str_contains($home, 'isNotRunningError($batch)'), 'room wave detects dead agent');
 assert_true(str_contains($home, 'requestMany($bodies, 16.0, true)'), 'room falls back to spawned singles');

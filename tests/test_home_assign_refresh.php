@@ -106,6 +106,6 @@ assert_true(str_contains($homePhp, 'persistAdoptedMeta'), 'persistAdoptedMeta he
 assert_true(str_contains($homePhp, 'never promote them onto the live id'), 'heater orphan hide drop');
 assert_true(str_contains($homePhp, 'IKEA temp sensors bounced back'), 'climate orphan hide drop');
 $change = (string) file_get_contents(__DIR__ . '/../CHANGELOG.md');
-assert_true(str_contains($change, '## [5.0.221]'), 'changelog 5.0.215');
+assert_true(str_contains($change, '## [5.0.222]'), 'changelog 5.0.215');
 
 echo "ok: assign survives refresh; climate sibling hide not promoted\n";
