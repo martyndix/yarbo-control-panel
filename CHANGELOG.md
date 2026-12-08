@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.215] - 2026-12-08
+
+### Fixed
+- Home: Bathroom window (and other MYGGBETT / Matter contacts) stayed **Closed** while Apple Home showed Open — sleepy Thread contacts often miss BooleanState subscriptions, and only occupancy was background-polled. Contacts now get the same StateValue poll. Matter agent **v198**.
+
 ## [5.0.214] - 2026-12-08
 
 ### Fixed
