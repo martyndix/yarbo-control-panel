@@ -44,7 +44,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 198
+AGENT_VERSION = 199
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -7693,7 +7693,39 @@ def looks_like_uninterviewed_stub(devices: list[dict[str, Any]]) -> bool:
     return True
 
 
+def _node_id_of_row(row: dict[str, Any]) -> int:
+    try:
+        nid = int(row.get("node_id") or 0)
+    except (TypeError, ValueError):
+        nid = 0
+    if nid > 0:
+        return nid
+    device_id = str(row.get("id") or "")
+    if ":" in device_id:
+        try:
+            return int(device_id.split(":", 1)[0])
+        except ValueError:
+            return 0
+    return 0
+
+
+def _count_rows_by_node(rows: list[dict[str, Any]]) -> dict[int, int]:
+    counts: dict[int, int] = {}
+    for row in rows:
+        nid = _node_id_of_row(row)
+        if nid > 0:
+            counts[nid] = counts.get(nid, 0) + 1
+    return counts
+
+
 def remember_live_devices(devices: list[dict[str, Any]]) -> None:
+    """Replace the live list, but keep endpoints a thin Hue get_nodes omitted.
+
+    A busy Bridge often returns nodes without every child's On/Off yet. Flatten
+    then drops those endpoints; replacing _live_devices with that snapshot made
+    the Home count jump around (e.g. ~200 → ~150) while watching. Keep previous
+    rows for a node when the new snapshot is thinner for that same node.
+    """
     global _live_devices
     if not devices or looks_like_uninterviewed_stub(devices):
         return
@@ -7702,14 +7734,20 @@ def remember_live_devices(devices: list[dict[str, Any]]) -> None:
         previous = {
             str(row.get("id") or ""): row
             for row in _live_devices
-            if isinstance(row, dict)
+            if isinstance(row, dict) and str(row.get("id") or "")
         }
+        prev_rows = [row for row in previous.values()]
+        prev_by_node = _count_rows_by_node(prev_rows)
+        incoming_rows = [row for row in devices if isinstance(row, dict)]
+        inc_by_node = _count_rows_by_node(incoming_rows)
+        incoming_nodes = set(inc_by_node)
         merged: list[dict[str, Any]] = []
-        for row in devices:
-            if not isinstance(row, dict):
-                continue
+        seen_ids: set[str] = set()
+        for row in incoming_rows:
             item = dict(row)
             device_id = str(item.get("id") or "")
+            if not device_id or device_id in seen_ids:
+                continue
             prev = previous.get(device_id)
             item = stabilize_motion(prev, _prefer_richer_row(prev, item))
             # Availability comes from the Matter server node list. Never keep a
@@ -7798,6 +7836,23 @@ def remember_live_devices(devices: list[dict[str, Any]]) -> None:
                 item["on"] = prev["on"]
                 item["_on_at"] = prev["_on_at"]
             merged.append(item)
+            seen_ids.add(device_id)
+        # Keep endpoints a thin get_nodes omitted for a node that is still present.
+        for device_id, prev in previous.items():
+            if device_id in seen_ids:
+                continue
+            nid = _node_id_of_row(prev)
+            if nid <= 0 or nid not in incoming_nodes:
+                continue
+            prev_n = prev_by_node.get(nid, 0)
+            inc_n = inc_by_node.get(nid, 0)
+            if prev_n <= 0 or inc_n >= prev_n:
+                continue
+            # Incomplete interview: keep the richer previous child list.
+            if inc_n < max(1, int(prev_n * 0.85)):
+                kept = dict(prev)
+                merged.append(kept)
+                seen_ids.add(device_id)
         if merged:
             merged = merge_split_climate_sensors(merged)
             _live_devices = merged

@@ -4931,8 +4931,10 @@ final class YarboHome
         $unreadable = YarboMatterFabric::unreadableStorageFiles($storageDir);
         $diskReady = $fromDisk !== [] && !self::looksLikeUninterviewedStub($fromDisk);
         if ($diskReady) {
+            // Union first so a thin disk flatten (Hue still interviewing) cannot
+            // drop remembered endpoints, then overlay live On/Off from disk.
             $devices = $remembered !== []
-                ? self::overlayDeviceStates($fromDisk, $remembered, false)
+                ? self::overlayDeviceStates(self::unionDeviceLists($remembered, $fromDisk), $fromDisk, false)
                 : $fromDisk;
             $devices = self::dropLeftoverHueEndpoints($devices);
             $source = 'disk';
@@ -6123,6 +6125,14 @@ final class YarboHome
         $fabric = is_array($nodes['fabric'] ?? null) ? $nodes['fabric'] : ($local['fabric'] ?? []);
         $error = (string) ($nodes['error'] ?? $local['error']);
         if ($liveOk && $devices !== [] && !self::looksLikeUninterviewedStub($devices)) {
+            $localDevices = is_array($local['devices'] ?? null) ? $local['devices'] : [];
+            // A thin get_nodes (Hue still interviewing) must not replace a richer cache.
+            if (
+                $localDevices !== []
+                && count($devices) < max(1, (int) floor(count($localDevices) * 0.85))
+            ) {
+                $devices = self::unionDeviceLists($localDevices, $devices);
+            }
             $cachePath = $this->projectRoot . '/data/home-nodes-cache.json';
             $this->writeDeviceCache($cachePath, $devices);
             $this->rememberDevices($devices);
@@ -6171,6 +6181,7 @@ final class YarboHome
 
     /**
      * Drop remembered Hue ids on interviewed nodes that the live flatten no longer has.
+     * A thin / partial interview (busy Bridge) must not wipe the previous child list.
      *
      * @param list<array<string, mixed>> $base
      * @param list<array<string, mixed>> $incoming
@@ -6182,6 +6193,35 @@ final class YarboHome
         if ($incoming === [] || $hueNodeIds === []) {
             return self::unionDeviceLists($base, $incoming);
         }
+        $prevByNode = [];
+        $incByNode = [];
+        foreach ($base as $row) {
+            if (!is_array($row) || self::looksLikeLeftoverHueEndpoint($row)) {
+                continue;
+            }
+            $nid = self::rowNodeId($row);
+            if ($nid > 0 && isset($hueNodeIds[$nid])) {
+                $prevByNode[$nid] = ($prevByNode[$nid] ?? 0) + 1;
+            }
+        }
+        foreach ($incoming as $row) {
+            if (!is_array($row) || self::looksLikeLeftoverHueEndpoint($row)) {
+                continue;
+            }
+            $nid = self::rowNodeId($row);
+            if ($nid > 0 && isset($hueNodeIds[$nid])) {
+                $incByNode[$nid] = ($incByNode[$nid] ?? 0) + 1;
+            }
+        }
+        $thinNodes = [];
+        foreach ($hueNodeIds as $nid => $_) {
+            $nid = (int) $nid;
+            $prevN = (int) ($prevByNode[$nid] ?? 0);
+            $incN = (int) ($incByNode[$nid] ?? 0);
+            if ($prevN > 0 && $incN > 0 && $incN < max(1, (int) floor($prevN * 0.85))) {
+                $thinNodes[$nid] = true;
+            }
+        }
         $byId = [];
         foreach ($base as $row) {
             if (!is_array($row) || self::looksLikeLeftoverHueEndpoint($row)) {
@@ -6192,7 +6232,8 @@ final class YarboHome
                 continue;
             }
             $nid = self::rowNodeId($row, $id);
-            if ($nid > 0 && isset($hueNodeIds[$nid])) {
+            // Full interview: drop old Hue ids on that node. Thin interview: keep them.
+            if ($nid > 0 && isset($hueNodeIds[$nid]) && !isset($thinNodes[$nid])) {
                 continue;
             }
             $byId[$id] = $row;
@@ -7370,6 +7411,10 @@ final class YarboHome
         // loaded before Unhide/room assign was wiping those edits on refresh.
         $this->withStoreLock(function (array &$store) use ($slim): array|false {
             $existing = $store['last_devices'] ?? [];
+            // A thinner live/disk snapshot must not erase remembered devices.
+            if (is_array($existing) && $existing !== [] && count($slim) < max(1, (int) floor(count($existing) * 0.85))) {
+                $slim = self::normalizeLastDevices(self::unionDeviceLists($existing, $slim));
+            }
             if ($existing === $slim || self::lastDevicesTopologyKey($existing) === self::lastDevicesTopologyKey($slim)) {
                 return false;
             }
