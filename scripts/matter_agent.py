@@ -44,7 +44,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 194
+AGENT_VERSION = 195
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -338,11 +338,13 @@ _command_slots = threading.BoundedSemaphore(COMMAND_SLOTS)
 # still get a fresh CHIP try under PHP's ~12s after the queue.
 _hue_bridge_cmd_gates: dict[int, threading.Lock] = {}
 _hue_bridge_cmd_gates_mu = threading.Lock()
-HUE_CMD_PHP_BUDGET_S = 10.5
-HUE_CMD_CHIP_RESERVE_S = 3.5
-HUE_CMD_CHIP_TRY_S = 5.0
+# Interactive Hue taps must finish under PHP's ~16s light budget. Keep CHIP
+# headroom high — a busy Bridge with 150 devices often needs >4s per Bridged child.
+HUE_CMD_PHP_BUDGET_S = 14.0
+HUE_CMD_CHIP_RESERVE_S = 2.0
+HUE_CMD_CHIP_TRY_S = 7.0
 # Large scenes run as one agent `commands` job with a shared deadline so
-# Bridged-child taps do not each burn a fresh 10.5s waiter budget.
+# Bridged-child taps do not each burn a fresh waiter budget.
 HUE_CMD_BATCH_CHIP_TRY_S = 3.0
 _command_batch_ctx = threading.local()
 _commission_job_lock = threading.Lock()
@@ -10073,6 +10075,8 @@ def matter_rpc(
     listen: bool = True,
     retries: int = 2,
     deadline: float | None = None,
+    *,
+    reset_on_timeout: bool = True,
 ) -> dict[str, Any]:
     if command == "start_listening":
         channel = LISTEN_CHANNEL
@@ -10086,6 +10090,15 @@ def matter_rpc(
         payload["args"] = args
     last_err: Exception | str | None = None
     attempt_count = max(1, int(retries))
+
+    def _maybe_reset() -> None:
+        if not reset_on_timeout:
+            return
+        with _pending_lock:
+            busy = any(w.get("channel") == channel for w in _pending.values())
+        if not busy:
+            reset_ws(channel)
+
     for attempt in range(attempt_count):
         if deadline is not None:
             remain = float(deadline) - time.time()
@@ -10130,26 +10143,21 @@ def matter_rpc(
                 last_err = "Matter server timed out"
                 with _pending_lock:
                     _pending.pop(message_id, None)
-                    busy = any(w.get("channel") == channel for w in _pending.values())
-                if not busy:
-                    reset_ws(channel)
+                # Hue Bridged On/Off: do not tear CMD down on the first miss —
+                # quiet retry used to reconnect cold and toast (13:150 On) again.
+                _maybe_reset()
                 continue
             with _pending_lock:
                 _pending.pop(message_id, None)
             if waiter.get("error"):
                 last_err = str(waiter["error"])
-                with _pending_lock:
-                    busy = any(w.get("channel") == channel for w in _pending.values())
-                if attempt == 0 and not busy:
-                    reset_ws(channel)
+                if attempt == 0:
+                    _maybe_reset()
                 continue
             msg = waiter.get("msg")
             if not isinstance(msg, dict):
                 last_err = "Matter server unavailable"
-                with _pending_lock:
-                    busy = any(w.get("channel") == channel for w in _pending.values())
-                if not busy:
-                    reset_ws(channel)
+                _maybe_reset()
                 continue
             if "error_code" in msg or "error" in msg:
                 return {"ok": False, "error": format_matter_rpc_error(msg)}
@@ -10158,9 +10166,7 @@ def matter_rpc(
             last_err = exc
             with _pending_lock:
                 _pending.pop(message_id, None)
-                busy = any(w.get("channel") == channel for w in _pending.values())
-            if not busy:
-                reset_ws(channel)
+            _maybe_reset()
         finally:
             if got_lock:
                 try:
@@ -11321,7 +11327,7 @@ def device_command(
         if in_batch and hue_deadline is not None:
             hue_deadline = min(hue_deadline, php_end)
         chip_timeout = float(timeout) if timeout is not None else (
-            3.0 if (hue and in_batch) else (4.0 if hue else 8.0)
+            3.0 if (hue and in_batch) else (6.0 if hue else 8.0)
         )
 
         def tag(err: str, use: int | None = None) -> str:
@@ -11354,6 +11360,8 @@ def device_command(
                 retries=1,
                 listen=not hue,
                 deadline=hue_deadline,
+                # Keep CMD up so dispatch-level quiet retry is not a cold reconnect.
+                reset_on_timeout=not hue,
             )
             elapsed = time.time() - started
             if not rpc.get("ok"):
@@ -15357,7 +15365,7 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                 hue_tap = bool(
                     is_hue_bridge_node(node_id) or hue_bridge_replacement_fast(node_id)
                 )
-                hue_cmd_deadline = (time.time() + 12.0) if hue_tap else None
+                hue_cmd_deadline = (time.time() + 14.0) if hue_tap else None
                 if hue_tap and (
                     hue_bridge_ready_in_flight() or unavailable_recover_in_flight()
                 ):
@@ -15410,10 +15418,14 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                     and hue_cmd_deadline is not None
                     and time.time() + 1.5 < float(hue_cmd_deadline)
                 ):
+                    # CMD was left up (reset_on_timeout=False). Brief pause then
+                    # retry on the same session — cold reconnect after reset_ws
+                    # was why Spot/Pond toasted again on v194.
                     print(
                         f"matter: Hue quiet retry {device_id} {cmd_name}",
                         flush=True,
                     )
+                    time.sleep(0.2)
                     rpc = device_command(
                         node_id,
                         endpoint,

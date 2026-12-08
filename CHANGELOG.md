@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.211] - 2026-12-08
+
+### Fixed
+- Home: Hue lights still toasted **Matter server timed out (13:150 On) [matter v194]** after the quiet retry — the first CHIP miss reset the CMD websocket, so the retry was a cold reconnect that also timed out. Hue On/Off no longer tears down CMD on timeout, gets a longer CHIP budget, and retries on the live session. Matter agent **v195**.
+
 ## [5.0.210] - 2026-12-08
 
 ### Fixed
