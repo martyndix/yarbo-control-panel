@@ -28,7 +28,6 @@ import tempfile
 import threading
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -45,7 +44,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 191
+AGENT_VERSION = 192
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -344,7 +343,7 @@ HUE_CMD_CHIP_RESERVE_S = 3.5
 HUE_CMD_CHIP_TRY_S = 5.0
 # Large scenes run as one agent `commands` job with a shared deadline so
 # Bridged-child taps do not each burn a fresh 10.5s waiter budget.
-HUE_CMD_BATCH_CHIP_TRY_S = 2.0
+HUE_CMD_BATCH_CHIP_TRY_S = 3.0
 _command_batch_ctx = threading.local()
 _commission_job_lock = threading.Lock()
 _commission_job: dict[str, Any] | None = None
@@ -378,22 +377,12 @@ def command_batch_deadline() -> float | None:
         return None
 
 
-def command_batch_held_gates() -> dict[int, threading.Lock]:
-    held = getattr(_command_batch_ctx, "held_gates", None)
-    return held if isinstance(held, dict) else {}
-
-
-def begin_command_batch(
-    deadline: float,
-    held_gates: dict[int, threading.Lock] | None = None,
-) -> None:
+def begin_command_batch(deadline: float) -> None:
     _command_batch_ctx.deadline = float(deadline)
-    _command_batch_ctx.held_gates = held_gates or {}
 
 
 def end_command_batch() -> None:
     _command_batch_ctx.deadline = None
-    _command_batch_ctx.held_gates = {}
 
 
 def attr_key(endpoint: int, cluster: int, attr: int) -> str:
@@ -11300,17 +11289,16 @@ def device_command(
     # Hue must answer under PHP's ~12s for single taps. Scene batches share one
     # deadline so light #20 is not rejected because lights #1–#19 already ate
     # a parallel waiter's 10.5s budget. Take the Bridge gate first, then CHIP.
+    # Do NOT hold the gate across a whole scene wave — that made Living Room /
+    # Off taps wait out PHP's 12s and toast "Matter command timed out".
     batch_end = command_batch_deadline()
     in_batch = batch_end is not None
     php_end = float(batch_end) if in_batch else (request_start + HUE_CMD_PHP_BUDGET_S)
     chip_try = HUE_CMD_BATCH_CHIP_TRY_S if in_batch else HUE_CMD_CHIP_TRY_S
     hue_gate: threading.Lock | None = None
-    # Scene `commands` can hold the Bridge gate for the whole Hue wave so On +
-    # Level + colour do not pay acquire/release per CHIP call.
-    hue_gate_held = bool(hue and node_id in command_batch_held_gates())
-    if hue and not hue_gate_held:
+    if hue:
         hue_gate = hue_bridge_cmd_gate(node_id)
-        reserve = 0.5 if in_batch else HUE_CMD_CHIP_RESERVE_S
+        reserve = 1.0 if in_batch else HUE_CMD_CHIP_RESERVE_S
         wait_for = max(0.05, php_end - time.time() - reserve)
         if not hue_gate.acquire(timeout=wait_for):
             return {
@@ -11333,7 +11321,7 @@ def device_command(
         if in_batch and hue_deadline is not None:
             hue_deadline = min(hue_deadline, php_end)
         chip_timeout = float(timeout) if timeout is not None else (
-            2.0 if (hue and in_batch) else (4.0 if hue else 8.0)
+            3.0 if (hue and in_batch) else (4.0 if hue else 8.0)
         )
 
         def tag(err: str, use: int | None = None) -> str:
@@ -11388,15 +11376,12 @@ def device_command(
             finally:
                 end_command()
 
-        # Batch Hue already holds the Bridge gate — do not also burn COMMAND_SLOTS
-        # (lets IKEA / other nodes overlap a long Hue scene).
-        take_slot = not (hue and in_batch)
-        if take_slot:
-            slot_wait = 0.8 if hue else 1.5
-            if hue_deadline is not None:
-                slot_wait = min(slot_wait, max(0.05, hue_deadline - time.time()))
-            if not _command_slots.acquire(timeout=slot_wait):
-                return {"ok": False, "error": tag("Matter server is busy — try again", node_id)}
+        slot_wait = 0.8 if hue else 1.5
+        if hue_deadline is not None:
+            slot_wait = min(slot_wait, max(0.05, hue_deadline - time.time()))
+        # Do not burn the PHP budget waiting for a slot.
+        if not _command_slots.acquire(timeout=slot_wait):
+            return {"ok": False, "error": tag("Matter server is busy — try again", node_id)}
         try:
             result = attempt(node_id)
             if result.get("ok"):
@@ -11415,8 +11400,7 @@ def device_command(
                 # that made the next taps also miss PHP's 12s window.
                 return result
         finally:
-            if take_slot:
-                _command_slots.release()
+            _command_slots.release()
 
         # Non-Hue unavailable only.
         start_background_recover()
@@ -11425,7 +11409,7 @@ def device_command(
             "error": tag(friendly_unavailable_error(node_id, result.get("error"))),
         }
     finally:
-        if hue_gate is not None and not hue_gate_held:
+        if hue_gate is not None:
             try:
                 hue_gate.release()
             except RuntimeError:
@@ -15233,8 +15217,9 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
         return rpc if not rpc.get("ok") else {"ok": True}
     if op == "commands":
         # One HTTP job for a whole scene / room / group. Hue Bridged children
-        # still serialize on the Bridge gate (held for the whole Hue wave), while
-        # non-Hue nodes run overlapped so a mixed scene is not one long queue.
+        # still serialize on the Bridge gate per CHIP call (never hold the gate
+        # for the whole wave — that starved Off / Living Room taps into PHP's
+        # 12s "Matter command timed out"). Shared deadline keeps light #20 alive.
         raw_cmds = body.get("commands")
         if not isinstance(raw_cmds, list) or not raw_cmds:
             return {"ok": False, "error": "commands list is required", "results": []}
@@ -15244,119 +15229,47 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
             budget = 90.0
         budget = max(20.0, min(budget, 150.0))
         deadline = time.time() + budget
-        prepared: list[tuple[int, dict[str, Any] | None, str | None]] = []
-        hue_idxs: list[int] = []
-        other_idxs: list[int] = []
-        hue_nodes: set[int] = set()
-        for item in raw_cmds:
-            idx = len(prepared)
-            if not isinstance(item, dict):
-                prepared.append((idx, None, "Invalid command"))
-                continue
-            sub = dict(item)
-            sub["op"] = "command"
-            if "batch" not in sub:
-                sub["batch"] = True
-            prepared.append((idx, sub, None))
-            try:
-                nid, _ep = parse_id(str(sub.get("id") or ""))
-            except ValueError:
-                other_idxs.append(idx)
-                continue
-            if is_hue_bridge_node(nid) or hue_bridge_replacement_fast(nid):
-                hue_idxs.append(idx)
-                if nid > 0:
-                    hue_nodes.add(int(nid))
-                    redirect = hue_bridge_replacement_fast(nid)
-                    if redirect and int(redirect) > 0:
-                        hue_nodes.add(int(redirect))
-            else:
-                other_idxs.append(idx)
-        held_gates: dict[int, threading.Lock] = {}
-        for nid in sorted(hue_nodes):
-            gate = hue_bridge_cmd_gate(nid)
-            wait_for = max(0.05, deadline - time.time() - 1.0)
-            if gate.acquire(timeout=wait_for):
-                held_gates[nid] = gate
-            else:
-                print(
-                    f"matter: commands could not hold Hue gate for node {nid}",
-                    flush=True,
-                )
-        begin_command_batch(deadline, held_gates)
-        results: list[dict[str, Any] | None] = [None] * len(prepared)
-
-        def _run_prepared(idx: int, sub: dict[str, Any] | None, err: str | None) -> dict[str, Any]:
-            if err is not None:
-                return {"ok": False, "error": err}
-            if sub is None:
-                return {"ok": False, "error": "Invalid command"}
-            if time.time() >= deadline:
-                return {
-                    "ok": False,
-                    "error": f"Scene timed out [matter v{AGENT_VERSION}]",
-                }
-            try:
-                return dispatch(sub)
-            except Exception as exc:  # noqa: BLE001
-                return {"ok": False, "error": str(exc) or "failed"}
-
+        begin_command_batch(deadline)
+        results: list[dict[str, Any]] = []
         try:
-            # Non-Hue first in a pool so they overlap the Hue serial wave.
-            other_jobs = [
-                (idx, prepared[idx][1], prepared[idx][2])
-                for idx in other_idxs
-            ]
-            hue_jobs = [
-                (idx, prepared[idx][1], prepared[idx][2])
-                for idx in hue_idxs
-            ]
-            # Also dispatch any invalid rows that were neither Hue nor other.
-            leftover = [
-                (idx, sub, err)
-                for idx, sub, err in prepared
-                if idx not in hue_idxs and idx not in other_idxs
-            ]
-            with ThreadPoolExecutor(max_workers=max(1, COMMAND_SLOTS)) as pool:
-                futures = {
-                    pool.submit(_run_prepared, idx, sub, err): idx
-                    for idx, sub, err in other_jobs + leftover
-                }
-                for idx, sub, err in hue_jobs:
-                    results[idx] = _run_prepared(idx, sub, err)
-                for fut in as_completed(futures):
-                    idx = futures[fut]
-                    try:
-                        results[idx] = fut.result()
-                    except Exception as exc:  # noqa: BLE001
-                        results[idx] = {"ok": False, "error": str(exc) or "failed"}
+            for item in raw_cmds:
+                if time.time() >= deadline:
+                    results.append(
+                        {
+                            "ok": False,
+                            "error": f"Scene timed out [matter v{AGENT_VERSION}]",
+                        }
+                    )
+                    continue
+                if not isinstance(item, dict):
+                    results.append({"ok": False, "error": "Invalid command"})
+                    continue
+                sub = dict(item)
+                sub["op"] = "command"
+                if "batch" not in sub:
+                    sub["batch"] = True
+                try:
+                    results.append(dispatch(sub))
+                except Exception as exc:  # noqa: BLE001
+                    results.append({"ok": False, "error": str(exc) or "failed"})
         finally:
             end_command_batch()
-            for gate in held_gates.values():
-                try:
-                    gate.release()
-                except RuntimeError:
-                    pass
-        final_results: list[dict[str, Any]] = [
-            row if isinstance(row, dict) else {"ok": False, "error": "failed"}
-            for row in results
-        ]
-        ok_count = sum(1 for row in final_results if row.get("ok"))
-        tried = len(final_results)
+        ok_count = sum(1 for row in results if isinstance(row, dict) and row.get("ok"))
+        tried = len(results)
         majority = ok_count > 0 and ok_count * 10 >= tried * 7
         out: dict[str, Any] = {
             "ok": majority or (tried > 0 and ok_count == tried),
             "ok_count": ok_count,
             "tried": tried,
-            "results": final_results,
+            "results": results,
             "version": AGENT_VERSION,
         }
         if tried and ok_count < tried:
             first_err = next(
                 (
                     str(row.get("error") or "failed")
-                    for row in final_results
-                    if not row.get("ok")
+                    for row in results
+                    if isinstance(row, dict) and not row.get("ok")
                 ),
                 "failed",
             )
