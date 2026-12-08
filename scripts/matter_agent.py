@@ -44,7 +44,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 195
+AGENT_VERSION = 196
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -1910,9 +1910,23 @@ def remap_home_endpoint_id(store: dict[str, Any], old_id: str, new_id: str) -> i
                 continue
             next_map[str(new_key)] = map_val
         store[key] = next_map
+    rooms_map = store.get("rooms") if isinstance(store.get("rooms"), dict) else {}
     hidden = store.get("hidden")
     if isinstance(hidden, list):
-        store["hidden"] = [one(item) for item in hidden]
+        # Remap hidden ids, but never hide a live id that already has a room —
+        # that bounced Workbench/Light back to Hidden after every rematch refresh.
+        next_hidden: list[Any] = []
+        for item in hidden:
+            rewritten = one(item)
+            if (
+                rewritten != item
+                and str(rewritten) == str(new_id)
+                and str(rooms_map.get(str(new_id)) or "").strip()
+            ):
+                changed += 1
+                continue
+            next_hidden.append(rewritten)
+        store["hidden"] = next_hidden
     order = store.get("device_order")
     if isinstance(order, list):
         store["device_order"] = [one(item) for item in order]

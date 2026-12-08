@@ -85,6 +85,6 @@ assert_true(str_contains($homePhp, 'function rowIsRevealed'), 'rowIsRevealed hel
 assert_true(str_contains($homePhp, 'revealKeysForName'), 'revealKeysForName helper');
 assert_true(str_contains($homePhp, 'Room assign means Show'), 'room assign unhides');
 $change = (string) file_get_contents(__DIR__ . '/../CHANGELOG.md');
-assert_true(str_contains($change, '## [5.0.212]'), 'changelog 5.0.212');
+assert_true(str_contains($change, '## [5.0.213]'), 'changelog 5.0.213');
 
 echo "ok: room assign / Unhide sticks across kind flip\n";

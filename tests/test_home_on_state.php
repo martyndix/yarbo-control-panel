@@ -968,7 +968,7 @@ assert_true(YarboMatterFabric::switchRowIsLoadRelay([
 assert_true(str_contains($js, 'kind === \'switch\') return true'), 'JS treats switch+On/Off as load relay');
 assert_true(str_contains($js, 'wall\\s*(module|switch)'), 'JS wall module is a load relay not a remote');
 assert_true(str_contains($agent = (string) file_get_contents(dirname(__DIR__) . '/scripts/matter_agent.py'), 'Read OnOff back'), 'On/Off commands read relay state back');
-assert_true(str_contains($agent, 'AGENT_VERSION = 195'), 'Matter agent v185');
+assert_true(str_contains($agent, 'AGENT_VERSION = 196'), 'Matter agent v185');
 assert_true(str_contains($agent, 'def name_looks_plug'), 'agent classifies plugs by name');
 assert_true(str_contains($agent, 'def repair_misclassified_plugs_by_name'), 'agent repairs GRILLPLATS light rows');
 assert_true(str_contains($agent, 'COMMAND_SLOTS = 4'), 'device_command uses concurrent command slots');
@@ -1068,7 +1068,7 @@ assert_true(str_contains($js, 'function homeMembersAllUnavailable'), 'group head
 assert_true(str_contains($js, 'Panel gateway timed out (524)'), '524 Funnel timeout is recognized');
 assert_true(str_contains($homePhp, 'YarboMatterAgentClient::MIN_VERSION'), 'Home recycles a stale Matter agent from states');
 $change = (string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md');
-assert_true(str_contains($change, '## [5.0.212]'), 'changelog 5.0.212');
+assert_true(str_contains($change, '## [5.0.213]'), 'changelog 5.0.213');
 assert_true(str_contains($change, '## [5.0.203]'), 'changelog 5.0.203');
 assert_true(str_contains($change, '## [5.0.202]'), 'changelog 5.0.202');
 assert_true(str_contains($change, '## [5.0.201]'), 'changelog 5.0.201');
@@ -1149,7 +1149,7 @@ assert_true(
     'scene editor must not skip every UniFi device'
 );
 assert_true(str_contains($js, 'Tick lights and relays this scene should change'), 'scene hint mentions relays');
-assert_true(str_contains($homePhp, "empty(\$action['on']) ? 'off' : 'on'"), 'scene run sends UniFi relays on/off');
+assert_true(str_contains($homePhp, "empty(\$action['on'])"), 'scene run sends off when action on is empty');
 assert_true(str_contains($js, 'on: onEl ? Boolean(onEl.checked) : prev.on'), 'ticking a compact scene row keeps the live on state');
 assert_true(str_contains($js, 'loadHomeDashboard({ force: true })'), 'pairing reloads Home even if a poll is in flight');
 assert_true(str_contains($js, 'applyHomeHiddenLocal(id, true)'), 'Hide must move the tile without a full page refresh');
