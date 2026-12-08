@@ -44,7 +44,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 197
+AGENT_VERSION = 198
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -297,6 +297,11 @@ LIGHT_POLL_FALLBACK_S = 8.0
 MOTION_HOLD_S = 60.0
 OCC_POLL_INTERVAL_S = 20.0
 OCC_POLL_TIMEOUT = 1.5
+# MYGGBETT / PARASOLL (and other sleepy Thread contacts) often miss
+# BooleanState subscriptions — Apple Home shows Open while the panel stays
+# Closed. Poll StateValue the same way occupancy is polled.
+CONTACT_POLL_INTERVAL_S = 20.0
+CONTACT_POLL_TIMEOUT = 1.5
 # TIMMERFLOTTE keeps humidity on its own endpoint. A temperature report can
 # arrive while that endpoint was never in the node cache, so the row shows
 # only degrees. Read the humidity value on a slow timer, one sensor at a time.
@@ -319,9 +324,11 @@ ELECTRICAL_RMS_ATTRS = (
 )
 ATTR_PIR_OCCUPIED_TO_UNOCCUPIED = 0x0010
 _occ_poll_at = 0.0
+_contact_poll_at = 0.0
 _climate_poll_at = 0.0
 _climate_cursor = 0
 _occ_cursor = 0
+_contact_cursor = 0
 _plug_power_at = 0.0
 _plug_power_off_at = 0.0
 _plug_power_cursor = 0
@@ -9731,7 +9738,8 @@ def start_state_poll() -> None:
     _state_poll_started = True
 
     def loop() -> None:
-        global _light_poll_at, _occ_poll_at, _climate_poll_at, _plug_power_at, _plug_power_off_at
+        global _light_poll_at, _occ_poll_at, _contact_poll_at, _climate_poll_at
+        global _plug_power_at, _plug_power_off_at
         while True:
             try:
                 # Listen dump can take tens of seconds on a Hue Bridge. Do not
@@ -9761,6 +9769,9 @@ def start_state_poll() -> None:
                 if now >= _occ_poll_at:
                     poll_occupancy_attributes()
                     _occ_poll_at = time.time() + OCC_POLL_INTERVAL_S
+                if now >= _contact_poll_at:
+                    poll_contact_attributes()
+                    _contact_poll_at = time.time() + CONTACT_POLL_INTERVAL_S
                 if now >= _climate_poll_at:
                     poll_climate_attributes()
                     _climate_poll_at = time.time() + CLIMATE_POLL_INTERVAL_S
@@ -11939,6 +11950,36 @@ def occupancy_poll_groups() -> dict[int, list[int]]:
     return groups
 
 
+def contact_poll_groups() -> dict[int, list[int]]:
+    """Door/window BooleanState endpoints that need a background StateValue read."""
+    groups: dict[int, list[int]] = {}
+    for row in current_live_devices():
+        if not isinstance(row, dict) or row.get("has_open") is not True:
+            continue
+        if str(row.get("kind") or "") != "sensor":
+            continue
+        if row.get("available") is False:
+            continue
+        try:
+            node_id = int(row.get("node_id") or 0)
+            endpoint = int(row.get("endpoint") or 0)
+        except (TypeError, ValueError):
+            node_id = 0
+            endpoint = 0
+        if node_id <= 0 or endpoint <= 0:
+            try:
+                node_s, ep_s = str(row.get("id") or "").split(":", 1)
+                node_id, endpoint = int(node_s), int(ep_s)
+            except (TypeError, ValueError):
+                continue
+        if node_id <= 0 or endpoint <= 0:
+            continue
+        bucket = groups.setdefault(node_id, [])
+        if endpoint not in bucket:
+            bucket.append(endpoint)
+    return groups
+
+
 def electrical_meter_endpoint(attributes: dict[str, Any]) -> int | None:
     """Endpoint that actually measures power. GRILLPLATS uses a sibling of the plug."""
     found: int | None = None
@@ -12174,6 +12215,29 @@ def poll_occupancy_attributes() -> None:
     if poll_paused() or not paths:
         return
     _poll_note_result(node_id, _poll_read(node_id, paths, OCC_POLL_TIMEOUT))
+
+
+def poll_contact_attributes() -> None:
+    """One short BooleanState read. Sleepy MYGGBETT contacts miss Open/Closed pushes."""
+    global _contact_cursor
+    if poll_paused():
+        return
+    groups = contact_poll_groups()
+    if not groups:
+        return
+    now = time.time()
+    node_ids = [node_id for node_id in groups if not _poll_node_cooling(node_id, now)]
+    if not node_ids:
+        return
+    node_id = node_ids[_contact_cursor % len(node_ids)]
+    _contact_cursor += 1
+    paths = [
+        attr_key(endpoint, BOOLEAN_STATE, ATTR_BOOL_STATE_VALUE)
+        for endpoint in groups[node_id]
+    ]
+    if poll_paused() or not paths:
+        return
+    _poll_note_result(node_id, _poll_read(node_id, paths, CONTACT_POLL_TIMEOUT))
 
 
 def matter_humidity_percent(raw: Any) -> float | None:
