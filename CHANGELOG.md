@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.217] - 2026-12-08
+
+### Fixed
+- Home: room / group On/Off toasted **Room partly failed: Matter agent is not running** while single light taps still worked — the batch `commands` wave used spawn=false and did not restart a recycled agent, so one missed HTTP reply failed the whole room. Room/group waves now restart and retry, treat “not running” as transient, and fall back to overlapped singles when the wave HTTP dies.
+
 ## [5.0.216] - 2026-12-08
 
 ### Fixed

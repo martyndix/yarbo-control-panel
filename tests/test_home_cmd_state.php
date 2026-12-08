@@ -26,6 +26,6 @@ assert_true(str_contains($js, 'isHomeCommandSoftFailure(err)'), 'toggle uses sof
 assert_true(str_contains($agent, 'Hue On/Off assume applied after timeout'), 'agent assumes Hue On/Off on timeout');
 assert_true(str_contains($agent, 'AGENT_VERSION = 199'), 'Matter agent v197');
 assert_true(str_contains($client, 'MIN_VERSION = 199'), 'PHP min agent 198');
-assert_true(str_contains($change, '## [5.0.216]'), 'changelog 5.0.215');
+assert_true(str_contains($change, '## [5.0.217]'), 'changelog 5.0.215');
 
 echo "ok: Home command soft-fail keeps live state\n";

@@ -3487,16 +3487,14 @@ final class YarboHome
             return;
         }
         $budget = max(30.0, min(120.0, 8.0 + (count($bodies) * 4.0)));
-        $batch = $agent->request([
-            'op' => 'commands',
-            'batch' => true,
-            'budget_s' => $budget,
-            'commands' => $bodies,
-        ], $budget + 15.0, false);
+        $batch = $this->matterCommandsRequest($agent, $bodies, $budget);
         $results = is_array($batch['results'] ?? null) ? $batch['results'] : [];
         // Older agents without `commands` — fall back to overlapped singles.
         if ($results === [] && YarboMatterAgentClient::isUnknownCommandError($batch)) {
-            $results = $agent->requestMany($bodies, 12.0, false);
+            $results = $agent->requestMany($bodies, 16.0, true);
+        } elseif ($results === [] && YarboMatterAgentClient::isNotRunningError($batch)) {
+            // Whole-wave HTTP died (agent restart mid-room). Singles spawn/restart.
+            $results = $agent->requestMany($bodies, 16.0, true);
         } elseif ($results === [] && !($batch['ok'] ?? false) && count($bodies) === 1) {
             $results = [$batch];
         }
@@ -3521,15 +3519,13 @@ final class YarboHome
             return;
         }
         $retryBudget = max(20.0, min(60.0, 5.0 + (count($retryBodies) * 4.0)));
-        $retryBatch = $agent->request([
-            'op' => 'commands',
-            'batch' => true,
-            'budget_s' => $retryBudget,
-            'commands' => $retryBodies,
-        ], $retryBudget + 10.0, false);
+        $retryBatch = $this->matterCommandsRequest($agent, $retryBodies, $retryBudget);
         $retryResults = is_array($retryBatch['results'] ?? null) ? $retryBatch['results'] : [];
-        if ($retryResults === [] && YarboMatterAgentClient::isUnknownCommandError($retryBatch)) {
-            $retryResults = $agent->requestMany($retryBodies, 12.0, false);
+        if ($retryResults === [] && (
+            YarboMatterAgentClient::isUnknownCommandError($retryBatch)
+            || YarboMatterAgentClient::isNotRunningError($retryBatch)
+        )) {
+            $retryResults = $agent->requestMany($retryBodies, 16.0, true);
         }
         foreach ($retryMeta as $i => $built) {
             $result = is_array($retryResults[$i] ?? null) ? $retryResults[$i] : ['ok' => false, 'error' => 'failed'];
@@ -3540,6 +3536,46 @@ final class YarboHome
                 $errors[] = (string) ($applied['error'] ?? 'failed');
             }
         }
+    }
+
+    /**
+     * One agent `commands` wave. Single taps use request(spawn=true) so a dead
+     * agent is restarted; room/group used spawn=false and toasted
+     * "Matter agent is not running" when the agent was killed mid-wave (Update
+     * recycle / concurrent ensureStarted). Restart and retry once.
+     *
+     * @param list<array<string, mixed>> $bodies
+     * @return array<string, mixed>
+     */
+    private function matterCommandsRequest(YarboMatterAgentClient $agent, array $bodies, float $budget): array
+    {
+        $payload = [
+            'op' => 'commands',
+            'batch' => true,
+            'budget_s' => $budget,
+            'commands' => $bodies,
+        ];
+        $timeout = $budget + 15.0;
+        $batch = $agent->request($payload, $timeout, false);
+        $results = is_array($batch['results'] ?? null) ? $batch['results'] : [];
+        if ($results !== [] || ($batch['ok'] ?? false)) {
+            return $batch;
+        }
+        if (
+            YarboMatterAgentClient::isNotRunningError($batch)
+            || YarboMatterAgentClient::isUnknownCommandError($batch)
+            || $this->isTransientMatterError((string) ($batch['error'] ?? ''))
+        ) {
+            $agent->forceRestart();
+            $batch = $agent->request($payload, $timeout, false);
+            $results = is_array($batch['results'] ?? null) ? $batch['results'] : [];
+            if ($results !== [] || ($batch['ok'] ?? false) || !YarboMatterAgentClient::isNotRunningError($batch)) {
+                return $batch;
+            }
+            return $agent->request($payload, $timeout, true);
+        }
+
+        return $batch;
     }
 
     /**
@@ -3683,7 +3719,8 @@ final class YarboHome
             || str_contains($err, 'timed out')
             || str_contains($err, 'timeout')
             || str_contains($err, 'reconnecting')
-            || str_contains($err, 'try again');
+            || str_contains($err, 'try again')
+            || str_contains($err, 'matter agent is not running');
     }
 
     /**
