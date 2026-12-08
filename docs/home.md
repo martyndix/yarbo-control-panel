@@ -69,6 +69,7 @@ On a Mac, Matter pairing is optional and needs Docker Desktop; use the Pi for da
 - Panel **5.0.218+** / Matter agent **v200**: large scenes / room Off fire many On/Offs, poll who moved, and resend only misses (instead of waiting a full CHIP ack per light).
 - Panel **5.0.219+** / Matter agent **v201**: scene verify polls On/Off on the POLL channel so large scenes do not block interactive taps on CMD.
 - Panel **5.0.220+** / Matter agent **v202**: automation / scene On no longer leaves tiles Off when Hue’s OnOff attribute lags — poll only sticky-confirms matches.
+- Panel **5.0.221+** / Matter agent **v203**: scene resend keys off the POLL reading (not fire sticky), so a lagging Off after Then On still gets a retry.
 - If Home looks wrong after recent Hue fixes (missing plugs, duplicate vacuums, an IKEA plug with a dimmer): restore a **Home backup** from before those fixes, Restart panel, then tap **Look for devices** once. Do not keep tapping Use live Hue Bridge / rematch.
 - Light taps that toasted **Matter server is busy** / timed out after tonight’s queue experiments: panel **5.0.160+** / Matter agent **v148** restores the working slot-based On/Off path (no per-Bridge lock, no soft retries). If a light stays Unavailable, use **Look for devices** / Hue Matter diag first.
 - If Add device fails with **error 28** / uninitialized: wait until the Matter server shows running, then Turn On Pairing Mode again and paste a **fresh** 11-digit code. Error **0x28** / in use means wait ~30 seconds and retry with a new pairing-mode code.

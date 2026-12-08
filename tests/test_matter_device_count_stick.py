@@ -16,13 +16,13 @@ agent = importlib.util.module_from_spec(spec)
 sys.modules["matter_agent"] = agent
 spec.loader.exec_module(agent)
 
-assert agent.AGENT_VERSION == 202, agent.AGENT_VERSION
+assert agent.AGENT_VERSION == 203, agent.AGENT_VERSION
 client = (ROOT / "src" / "YarboMatterAgentClient.php").read_text(encoding="utf-8")
 change = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 app_js = (ROOT / "public" / "assets" / "app.js").read_text(encoding="utf-8")
 home = (ROOT / "src" / "YarboHome.php").read_text(encoding="utf-8")
-assert "MIN_VERSION = 202" in client
-assert "## [5.0.220]" in change
+assert "MIN_VERSION = 203" in client
+assert "## [5.0.221]" in change
 assert "hiddenN" in app_js and "${hiddenN} hidden" in app_js
 assert "unionDeviceLists($remembered, $fromDisk)" in home
 assert "floor($prevN * 0.85)" in home or "floor(count($existing) * 0.85)" in home

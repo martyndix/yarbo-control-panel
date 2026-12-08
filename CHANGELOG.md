@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.221] - 2026-12-08
+
+### Fixed
+- Home: scene/automation miss detection now keys off the POLL On/Off reading, not fire-pass sticky alone — a lagging Hue Off after Then On still triggers a resend instead of looking “confirmed” because sticky still said On. Matter agent **v203**.
+
 ## [5.0.220] - 2026-12-08
 
 ### Fixed
