@@ -45,7 +45,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 200
+AGENT_VERSION = 201
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -15262,7 +15262,7 @@ def _batch_dispatch_one(item: dict[str, Any]) -> dict[str, Any]:
 
 
 def _batch_poll_on_off(targets: list[tuple[str, int, int]], deadline: float) -> None:
-    """Read OnOff for scene targets (grouped by node) and patch live state."""
+    """Read OnOff for scene targets on POLL (not CMD) so taps stay responsive."""
     by_node: dict[int, list[tuple[str, int]]] = {}
     for device_id, node_id, endpoint in targets:
         by_node.setdefault(node_id, []).append((device_id, endpoint))
@@ -15280,11 +15280,12 @@ def _batch_poll_on_off(targets: list[tuple[str, int, int]], deadline: float) -> 
         if not paths:
             continue
         remain = max(0.4, deadline - time.time())
+        # Verify on POLL — scene reads on CMD used to fight interactive Off taps.
         rpc = matter_rpc(
             "read_attribute",
             {"node_id": node_id, "attribute_path": paths},
             timeout=min(4.0, remain),
-            channel=CMD_CHANNEL,
+            channel=POLL_CHANNEL,
             listen=False,
             retries=1,
             deadline=deadline,

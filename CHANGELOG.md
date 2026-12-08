@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.219] - 2026-12-08
+
+### Fixed
+- Home: scene fire-poll verify now reads On/Off on the POLL Matter channel instead of CMD, so a large room Off does not starve interactive taps while checking who moved. Matter agent **v201**.
+
 ## [5.0.218] - 2026-12-08
 
 ### Fixed
