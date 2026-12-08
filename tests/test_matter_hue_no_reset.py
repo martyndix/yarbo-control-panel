@@ -19,13 +19,13 @@ def assert_true(ok: bool, message: str) -> None:
         raise SystemExit(1)
 
 
-assert_true("AGENT_VERSION = 201" in agent, "Matter agent v195")
-assert_true("MIN_VERSION = 201" in client, "PHP min agent 198")
+assert_true("AGENT_VERSION = 202" in agent, "Matter agent v195")
+assert_true("MIN_VERSION = 202" in client, "PHP min agent 198")
 assert_true("reset_on_timeout: bool = True" in agent, "matter_rpc reset_on_timeout flag")
 assert_true("reset_on_timeout=not hue" in agent, "Hue device_command keeps CMD on timeout")
 assert_true("HUE_CMD_CHIP_TRY_S = 7.0" in agent, "longer Hue CHIP try")
 assert_true("HUE_CMD_PHP_BUDGET_S = 14.0" in agent, "longer Hue PHP budget")
-assert_true("## [5.0.219]" in change, "changelog 5.0.215")
+assert_true("## [5.0.220]" in change, "changelog 5.0.215")
 assert_true("cold reconnect" in agent or "reset_on_timeout=False" in agent or "Keep CMD up" in agent, "comment explains no-reset")
 
 ast.parse(agent)

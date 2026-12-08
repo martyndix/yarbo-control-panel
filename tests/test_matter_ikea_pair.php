@@ -50,7 +50,7 @@ assert_true(str_contains($home, 'Look for devices only finds Hue lights'), 'scan
 assert_true(str_contains($api, "'commission_start'"), 'API commission_start');
 assert_true(str_contains($api, "commission_start' || \$action === 'commission_status'"), 'pairing start survives a browser abort');
 assert_true(str_contains($api, "'commission_status'"), 'API commission_status');
-assert_true(str_contains($agent, 'AGENT_VERSION = 201'), 'agent v171');
+assert_true(str_contains($agent, 'AGENT_VERSION = 202'), 'agent v171');
 assert_true(str_contains($agent, 'recover_commission_stack'), 'pase incorrect-state recovery');
 assert_true(str_contains($agent, 'commission_log_looks_pase_failed'), 'pase log detector');
 assert_true(str_contains($agent, 'normal for MYGGBETT'), 'thread-only sensor toast');
