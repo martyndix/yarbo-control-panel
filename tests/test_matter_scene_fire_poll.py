@@ -14,9 +14,9 @@ client = (ROOT / "src" / "YarboMatterAgentClient.php").read_text(encoding="utf-8
 change = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 home = (ROOT / "src" / "YarboHome.php").read_text(encoding="utf-8")
 
-assert "AGENT_VERSION = 200" in agent_src, "Matter agent v200"
-assert "MIN_VERSION = 200" in client
-assert "## [5.0.218]" in change
+assert "AGENT_VERSION = 201" in agent_src, "Matter agent v200"
+assert "MIN_VERSION = 201" in client
+assert "## [5.0.219]" in change
 assert "run_commands_fire_poll_retry" in agent_src
 assert "HUE_CMD_BATCH_FIRE_CHIP_TRY_S" in agent_src
 assert "command_batch_fire_pass" in agent_src
@@ -24,6 +24,7 @@ assert "ThreadPoolExecutor" in agent_src
 assert "scene fire pass" in agent_src
 assert "scene resend" in agent_src
 assert "pending_verify" in agent_src
+assert "channel=POLL_CHANNEL" in agent_src
 assert "'op' => 'commands'" in home
 # Interactive taps must not hold the Hue gate for a whole wave.
 assert "Do NOT hold the gate across a whole scene wave" in agent_src
@@ -37,7 +38,7 @@ agent = importlib.util.module_from_spec(spec)
 sys.modules["matter_agent"] = agent
 spec.loader.exec_module(agent)
 
-assert agent.AGENT_VERSION == 200
+assert agent.AGENT_VERSION == 201
 assert agent._batch_is_simple_lighting(
     {"id": "13:10", "action": "off", "kind": "light"}
 )
