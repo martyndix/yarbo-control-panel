@@ -19,14 +19,14 @@ src = (ROOT / "scripts" / "matter_agent.py").read_text(encoding="utf-8")
 client = (ROOT / "src" / "YarboMatterAgentClient.php").read_text(encoding="utf-8")
 change = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
-assert agent.AGENT_VERSION == 199, agent.AGENT_VERSION
+assert agent.AGENT_VERSION == 200, agent.AGENT_VERSION
 assert "CONTACT_POLL_INTERVAL_S = 20.0" in src
 assert "def contact_poll_groups" in src
 assert "def poll_contact_attributes" in src
 assert "poll_contact_attributes()" in src
 assert "BOOLEAN_STATE, ATTR_BOOL_STATE_VALUE" in src
-assert "MIN_VERSION = 199" in client
-assert "## [5.0.217]" in change
+assert "MIN_VERSION = 200" in client
+assert "## [5.0.218]" in change
 
 # Groups only contact sensors.
 agent.remember_live_devices = lambda rows: None  # type: ignore

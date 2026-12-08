@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.218] - 2026-12-08
+
+### Fixed
+- Home: large scenes / room Off crawled one light at a time and often stopped early — each Bridged child waited a full CHIP ack (~3s) plus retries. Scenes now **fire** On/Off (and simple brightness) with short CHIP tries in parallel, **poll** On/Off who moved, and **resend** only misses. Hue still serializes per Bridge gate so interactive taps are not starved. Matter agent **v200**.
+
 ## [5.0.217] - 2026-12-08
 
 ### Fixed

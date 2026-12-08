@@ -28,6 +28,7 @@ import tempfile
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -44,7 +45,7 @@ DOCKER_IMAGE = os.environ.get(
 DOCKER_NAME = os.environ.get("YARBO_MATTER_DOCKER_NAME", "yarbo-matter-server")
 SHARED_MATTER_NAME = os.environ.get("YARBO_SHARED_MATTER_NAME", "matter-server")
 STORAGE = ROOT / "data" / "matter-server"
-AGENT_VERSION = 199
+AGENT_VERSION = 200
 STICKY_HOLD = 4.0
 STICKY_STATE_KEYS = ("on", "brightness", "color_hex", "hue", "saturation", "color_temp")
 CMD_CHANNEL = "cmd"
@@ -353,6 +354,11 @@ HUE_CMD_CHIP_TRY_S = 7.0
 # Large scenes run as one agent `commands` job with a shared deadline so
 # Bridged-child taps do not each burn a fresh waiter budget.
 HUE_CMD_BATCH_CHIP_TRY_S = 3.0
+# First scene/room pass: fire On/Off fast, then poll who moved, resend misses.
+# Waiting a full 3s CHIP ack per Bridged child made 20-light scenes crawl.
+HUE_CMD_BATCH_FIRE_CHIP_TRY_S = 0.85
+BATCH_FIRE_SETTLE_S = 0.4
+BATCH_FIRE_WORKERS = max(2, min(COMMAND_SLOTS, 4))
 _command_batch_ctx = threading.local()
 _commission_job_lock = threading.Lock()
 _commission_job: dict[str, Any] | None = None
@@ -386,12 +392,19 @@ def command_batch_deadline() -> float | None:
         return None
 
 
-def begin_command_batch(deadline: float) -> None:
+def command_batch_fire_pass() -> bool:
+    """True during the fast first pass of a scene/room wave (poll verifies)."""
+    return bool(getattr(_command_batch_ctx, "fire_pass", False))
+
+
+def begin_command_batch(deadline: float, *, fire_pass: bool = False) -> None:
     _command_batch_ctx.deadline = float(deadline)
+    _command_batch_ctx.fire_pass = bool(fire_pass)
 
 
 def end_command_batch() -> None:
     _command_batch_ctx.deadline = None
+    _command_batch_ctx.fire_pass = False
 
 
 def attr_key(endpoint: int, cluster: int, attr: int) -> str:
@@ -11379,12 +11392,18 @@ def device_command(
     # Off taps wait out PHP's 12s and toast "Matter command timed out".
     batch_end = command_batch_deadline()
     in_batch = batch_end is not None
+    fire_pass = in_batch and command_batch_fire_pass()
     php_end = float(batch_end) if in_batch else (request_start + HUE_CMD_PHP_BUDGET_S)
-    chip_try = HUE_CMD_BATCH_CHIP_TRY_S if in_batch else HUE_CMD_CHIP_TRY_S
+    if fire_pass:
+        chip_try = HUE_CMD_BATCH_FIRE_CHIP_TRY_S
+    elif in_batch:
+        chip_try = HUE_CMD_BATCH_CHIP_TRY_S
+    else:
+        chip_try = HUE_CMD_CHIP_TRY_S
     hue_gate: threading.Lock | None = None
     if hue:
         hue_gate = hue_bridge_cmd_gate(node_id)
-        reserve = 1.0 if in_batch else HUE_CMD_CHIP_RESERVE_S
+        reserve = (0.2 if fire_pass else 1.0) if in_batch else HUE_CMD_CHIP_RESERVE_S
         wait_for = max(0.05, php_end - time.time() - reserve)
         if not hue_gate.acquire(timeout=wait_for):
             return {
@@ -11406,9 +11425,16 @@ def device_command(
             hue_deadline = None
         if in_batch and hue_deadline is not None:
             hue_deadline = min(hue_deadline, php_end)
-        chip_timeout = float(timeout) if timeout is not None else (
-            3.0 if (hue and in_batch) else (6.0 if hue else 8.0)
-        )
+        if timeout is not None:
+            chip_timeout = float(timeout)
+        elif fire_pass:
+            chip_timeout = HUE_CMD_BATCH_FIRE_CHIP_TRY_S if hue else 1.2
+        elif hue and in_batch:
+            chip_timeout = 3.0
+        elif hue:
+            chip_timeout = 6.0
+        else:
+            chip_timeout = 8.0
 
         def tag(err: str, use: int | None = None) -> str:
             base = str(err or "Matter server timed out")
@@ -15181,6 +15207,258 @@ def parse_id(device_id: str) -> tuple[int, int]:
     return int(node_s), int(ep_s)
 
 
+def _batch_action_name(item: dict[str, Any]) -> str:
+    return str(item.get("action") or item.get("command") or "").strip().lower()
+
+
+def _batch_is_simple_lighting(item: dict[str, Any]) -> bool:
+    """On/Off/brightness can fire-poll-retry; heaters/colour/vacuum stay serial."""
+    if not isinstance(item, dict):
+        return False
+    action = _batch_action_name(item)
+    if action not in ("on", "off", "toggle", "brightness"):
+        return False
+    kind = str(item.get("kind") or item.get("device_kind") or "").strip().lower()
+    if kind in ("heater", "vacuum", "camera", "sensor", "button"):
+        return False
+    device_id = str(item.get("id") or "")
+    if not device_id or ":" not in device_id:
+        return False
+    try:
+        parse_id(device_id)
+    except ValueError:
+        return False
+    return True
+
+
+def _batch_wanted_on(item: dict[str, Any]) -> bool | None:
+    action = _batch_action_name(item)
+    if action == "on":
+        return True
+    if action == "off":
+        return False
+    if action == "brightness":
+        try:
+            return int(item.get("brightness") or 0) > 0
+        except (TypeError, ValueError):
+            return None
+    if action == "toggle":
+        row = live_row(str(item.get("id") or "")) or {}
+        if "on" in row:
+            return not bool(row.get("on"))
+        return True
+    return None
+
+
+def _batch_dispatch_one(item: dict[str, Any]) -> dict[str, Any]:
+    sub = dict(item)
+    sub["op"] = "command"
+    if "batch" not in sub:
+        sub["batch"] = True
+    try:
+        return dispatch(sub)
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "error": str(exc) or "failed"}
+
+
+def _batch_poll_on_off(targets: list[tuple[str, int, int]], deadline: float) -> None:
+    """Read OnOff for scene targets (grouped by node) and patch live state."""
+    by_node: dict[int, list[tuple[str, int]]] = {}
+    for device_id, node_id, endpoint in targets:
+        by_node.setdefault(node_id, []).append((device_id, endpoint))
+    for node_id, rows in by_node.items():
+        if time.time() >= deadline:
+            return
+        # Dedupe endpoints — several scene actions can share one child.
+        paths: list[str] = []
+        seen_ep: set[int] = set()
+        for _did, endpoint in rows:
+            if endpoint in seen_ep:
+                continue
+            seen_ep.add(endpoint)
+            paths.append(attr_key(endpoint, ON_OFF, ATTR_ON_OFF))
+        if not paths:
+            continue
+        remain = max(0.4, deadline - time.time())
+        rpc = matter_rpc(
+            "read_attribute",
+            {"node_id": node_id, "attribute_path": paths},
+            timeout=min(4.0, remain),
+            channel=CMD_CHANNEL,
+            listen=False,
+            retries=1,
+            deadline=deadline,
+            reset_on_timeout=False,
+        )
+        if not rpc.get("ok"):
+            print(
+                f"matter: scene poll node {node_id} failed: {rpc.get('error')}",
+                flush=True,
+            )
+            continue
+        apply_read_attributes(node_id, rpc.get("result"))
+        for device_id, endpoint in rows:
+            read_on = on_off_from_read_result(rpc.get("result"), endpoint)
+            if read_on is None:
+                continue
+            patch: dict[str, Any] = {"on": bool(read_on)}
+            if not read_on:
+                patch["brightness"] = 0
+                patch["color_hex"] = ""
+            patch_live_device(device_id, patch, sticky=True)
+
+
+def _batch_state_matches(device_id: str, wanted_on: bool | None) -> bool:
+    if wanted_on is None:
+        return True
+    row = live_row(device_id) or {}
+    if "on" not in row:
+        return False
+    return bool(row.get("on")) == bool(wanted_on)
+
+
+def run_commands_fire_poll_retry(
+    raw_cmds: list[Any], deadline: float
+) -> list[dict[str, Any]]:
+    """Fire simple lighting cmds, poll On/Off, resend only misses; rest serial."""
+    results: list[dict[str, Any]] = [
+        {"ok": False, "error": f"Scene timed out [matter v{AGENT_VERSION}]"}
+        for _ in raw_cmds
+    ]
+    simple: list[tuple[int, dict[str, Any]]] = []
+    other: list[tuple[int, dict[str, Any]]] = []
+    for index, item in enumerate(raw_cmds):
+        if not isinstance(item, dict):
+            results[index] = {"ok": False, "error": "Invalid command"}
+            continue
+        if _batch_is_simple_lighting(item):
+            simple.append((index, item))
+        else:
+            other.append((index, item))
+
+    # --- Fire pass (short CHIP, parallel workers; Hue gate still serializes) ---
+    begin_command_batch(deadline, fire_pass=True)
+    try:
+        if simple:
+            workers = max(1, min(BATCH_FIRE_WORKERS, len(simple)))
+            print(
+                f"matter: scene fire pass {len(simple)} lighting "
+                f"(workers={workers}) [matter v{AGENT_VERSION}]",
+                flush=True,
+            )
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futs = {
+                    pool.submit(_batch_dispatch_one, item): index
+                    for index, item in simple
+                }
+                for fut in as_completed(futs):
+                    index = futs[fut]
+                    if time.time() >= deadline:
+                        results[index] = {
+                            "ok": False,
+                            "error": f"Scene timed out [matter v{AGENT_VERSION}]",
+                        }
+                        continue
+                    try:
+                        results[index] = fut.result()
+                    except Exception as exc:  # noqa: BLE001
+                        results[index] = {"ok": False, "error": str(exc) or "failed"}
+    finally:
+        end_command_batch()
+
+    # --- Poll who actually moved ---
+    poll_targets: list[tuple[str, int, int]] = []
+    wanted: dict[str, bool | None] = {}
+    for index, item in simple:
+        device_id = str(item.get("id") or "")
+        want = _batch_wanted_on(item)
+        wanted[device_id] = want
+        try:
+            node_id, endpoint = parse_id(device_id)
+        except ValueError:
+            continue
+        poll_targets.append((device_id, node_id, endpoint))
+    if poll_targets and time.time() + BATCH_FIRE_SETTLE_S < deadline:
+        time.sleep(BATCH_FIRE_SETTLE_S)
+        _batch_poll_on_off(poll_targets, deadline)
+
+    # --- Resend only mismatches (full CHIP budget, no fire pass) ---
+    misses: list[tuple[int, dict[str, Any]]] = []
+    for index, item in simple:
+        device_id = str(item.get("id") or "")
+        want = wanted.get(device_id)
+        if _batch_state_matches(device_id, want):
+            # Confirmed by poll (or no On/Off intent) — keep ok, drop pending_verify.
+            row = results[index] if isinstance(results[index], dict) else {}
+            if row.get("ok"):
+                clean = dict(row)
+                clean.pop("pending_verify", None)
+                clean["verified"] = True
+                if want is not None:
+                    clean["on"] = bool(want)
+                results[index] = clean
+            continue
+        misses.append((index, item))
+    if misses and time.time() < deadline:
+        print(
+            f"matter: scene resend {len(misses)} miss(es) [matter v{AGENT_VERSION}]",
+            flush=True,
+        )
+        begin_command_batch(deadline, fire_pass=False)
+        try:
+            for index, item in misses:
+                if time.time() >= deadline:
+                    results[index] = {
+                        "ok": False,
+                        "error": f"Scene timed out [matter v{AGENT_VERSION}]",
+                    }
+                    continue
+                results[index] = _batch_dispatch_one(item)
+        finally:
+            end_command_batch()
+        # Second poll for resent targets only.
+        retry_clean: list[tuple[str, int, int]] = []
+        for index, item in misses:
+            device_id = str(item.get("id") or "")
+            try:
+                node_id, endpoint = parse_id(device_id)
+            except ValueError:
+                continue
+            retry_clean.append((device_id, node_id, endpoint))
+        if retry_clean and time.time() + 0.25 < deadline:
+            time.sleep(0.25)
+            _batch_poll_on_off(retry_clean, deadline)
+            for index, item in misses:
+                device_id = str(item.get("id") or "")
+                want = wanted.get(device_id)
+                if _batch_state_matches(device_id, want):
+                    row = results[index] if isinstance(results[index], dict) else {}
+                    results[index] = {
+                        **(row if row.get("ok") else {"ok": True, "id": device_id}),
+                        "ok": True,
+                        "id": device_id,
+                        "on": bool(want) if want is not None else row.get("on"),
+                        "verified": True,
+                    }
+
+    # --- Non-simple (heaters, colour, vacuum) stay serial ---
+    if other:
+        begin_command_batch(deadline, fire_pass=False)
+        try:
+            for index, item in other:
+                if time.time() >= deadline:
+                    results[index] = {
+                        "ok": False,
+                        "error": f"Scene timed out [matter v{AGENT_VERSION}]",
+                    }
+                    continue
+                results[index] = _batch_dispatch_one(item)
+        finally:
+            end_command_batch()
+
+    return results
+
+
 def dispatch(body: dict[str, Any]) -> dict[str, Any]:
     op = str(body.get("op") or "")
     if op == "ping":
@@ -15357,10 +15635,11 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
         rpc = matter_rpc("remove_node", {"node_id": node_id}, timeout=20.0)
         return rpc if not rpc.get("ok") else {"ok": True}
     if op == "commands":
-        # One HTTP job for a whole scene / room / group. Hue Bridged children
-        # still serialize on the Bridge gate per CHIP call (never hold the gate
-        # for the whole wave — that starved Off / Living Room taps into PHP's
-        # 12s "Matter command timed out"). Shared deadline keeps light #20 alive.
+        # One HTTP job for a whole scene / room / group. Fire On/Off (and simple
+        # brightness) in parallel with short CHIP tries, poll who moved, resend
+        # only misses. Hue Bridged children still take the Bridge gate per CHIP
+        # call — never hold it for the whole wave. Heaters / colour / vacuum stay
+        # sequential via dispatch.
         raw_cmds = body.get("commands")
         if not isinstance(raw_cmds, list) or not raw_cmds:
             return {"ok": False, "error": "commands list is required", "results": []}
@@ -15370,31 +15649,15 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
             budget = 90.0
         budget = max(20.0, min(budget, 150.0))
         deadline = time.time() + budget
-        begin_command_batch(deadline)
-        results: list[dict[str, Any]] = []
         try:
-            for item in raw_cmds:
-                if time.time() >= deadline:
-                    results.append(
-                        {
-                            "ok": False,
-                            "error": f"Scene timed out [matter v{AGENT_VERSION}]",
-                        }
-                    )
-                    continue
-                if not isinstance(item, dict):
-                    results.append({"ok": False, "error": "Invalid command"})
-                    continue
-                sub = dict(item)
-                sub["op"] = "command"
-                if "batch" not in sub:
-                    sub["batch"] = True
-                try:
-                    results.append(dispatch(sub))
-                except Exception as exc:  # noqa: BLE001
-                    results.append({"ok": False, "error": str(exc) or "failed"})
-        finally:
-            end_command_batch()
+            results = run_commands_fire_poll_retry(raw_cmds, deadline)
+        except Exception as exc:  # noqa: BLE001
+            return {
+                "ok": False,
+                "error": str(exc) or "Scene failed",
+                "results": [],
+                "version": AGENT_VERSION,
+            }
         ok_count = sum(1 for row in results if isinstance(row, dict) and row.get("ok"))
         tried = len(results)
         majority = ok_count > 0 and ok_count * 10 >= tried * 7
@@ -15475,6 +15738,8 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                     None,
                 )
                 on = (not attr_bool(current.get("on"))) if current is not None else True
+            fire_pass = command_batch_fire_pass()
+            hue_tap = False
             if heater:
                 hinted = body.get("celsius")
                 if hinted is None:
@@ -15511,7 +15776,7 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                             f"[matter v{AGENT_VERSION}]"
                         ),
                     }
-                if hue_tap:
+                if hue_tap and not fire_pass:
                     # Only rematch junk Home endpoints (13:2) on the tap path.
                     # Rematching every On waited on home.json.lock (dashboard
                     # auto-hide / room saves) for up to 8s, then CHIP, so PHP's
@@ -15536,6 +15801,8 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                                     f"device — waiting for rematch [matter v{AGENT_VERSION}]"
                                 ),
                             }
+                # Scene/room fire pass: one short CHIP try, then poll+resend.
+                # Quiet retry / PartsList alt here made large scenes crawl.
                 rpc = device_command(
                     node_id,
                     endpoint,
@@ -15544,7 +15811,7 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                     {},
                     deadline=hue_cmd_deadline,
                 )
-                if (
+                if not fire_pass and (
                     not rpc.get("ok")
                     and matter_command_timed_out(rpc)
                     and hue_tap
@@ -15567,7 +15834,7 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                         {},
                         deadline=hue_cmd_deadline,
                     )
-                if (
+                if not fire_pass and (
                     not rpc.get("ok")
                     and matter_command_timed_out(rpc)
                     and hue_tap
@@ -15593,12 +15860,13 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                             endpoint = alt
                             rpc = alt_rpc
                 if (
-                    not rpc.get("ok")
+                    not fire_pass
+                    and not rpc.get("ok")
                     and matter_command_timed_out(rpc)
                     and hue_tap
                 ):
                     recover_after_hue_tap_timeout(node_id, reason="hue-tap-timeout")
-                if not rpc.get("ok") and is_unsupported_cluster(rpc):
+                if not fire_pass and not rpc.get("ok") and is_unsupported_cluster(rpc):
                     rpc, device_id = retry_lighting_command(
                         node_id,
                         endpoint,
@@ -15620,18 +15888,19 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                 # ack timed out — returning failure made the panel revert the
                 # tile and toast while the light already moved. Only assume when
                 # the Bridge still looks healthy (not the reconnecting path).
+                # Scene fire pass always assumes on timeout so poll can verify.
                 bridge_ok = bool((hue_bridge_summary() or {}).get("available")) and bool(
                     _listening
                 )
                 if (
-                    hue_tap
-                    and on is not None
+                    on is not None
                     and matter_command_timed_out(rpc)
-                    and bridge_ok
+                    and (fire_pass or (hue_tap and bridge_ok))
                 ):
                     print(
                         f"matter: Hue On/Off assume applied after timeout "
-                        f"{device_id} on={bool(on)}",
+                        f"{device_id} on={bool(on)}"
+                        + (" (fire pass)" if fire_pass else ""),
                         flush=True,
                     )
                     patch_live_device(
@@ -15642,12 +15911,14 @@ def dispatch(body: dict[str, Any]) -> dict[str, Any]:
                         },
                         sticky=True,
                     )
-                    clear_hue_child_chip_timeouts()
+                    if hue_tap:
+                        clear_hue_child_chip_timeouts()
                     return {
                         "ok": True,
                         "id": device_id,
                         "on": bool(on),
                         "assumed": True,
+                        "pending_verify": bool(fire_pass),
                     }
                 return rpc
             # Hue wall-module relays often accept On/Off without echoing state.
