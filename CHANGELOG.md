@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.213] - 2026-12-08
+
+### Fixed
+- Home: Workbench, Light, and IKEA temp sensors still vanished after a refresh — climate/heater adopt rewrote orphan Hidden ids onto the live device, and `rememberDevices` could overwrite a just-saved room/Unhide with a stale whole-file write. Orphan hides are dropped (not promoted), remember/adopt persist under the lock, and Hue rematch no longer re-hides a roomed id. Matter agent **v196**.
+
 ## [5.0.212] - 2026-12-08
 
 ### Fixed

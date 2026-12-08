@@ -925,7 +925,8 @@ final class YarboHome
             }
             // Hue dimmer / tap dial remotes are not loads — hide them by default
             // like buttons, but honor Unhide (revealed_keys) so they stay where
-            // the user put them. Room assigns also win: Manage → room means Show.
+            // the user put them. Room assigns also win: Manage → room means Show
+            // for auto-hide / fingerprints (explicit Hide still sticks).
             $remoteKey = '';
             $revealed = self::rowIsRevealed($row, $revealedKeys);
             $roomKept = $roomId !== '' && $roomName !== '';
@@ -7154,15 +7155,24 @@ final class YarboHome
                     }
                 }
             }
+            // Drop orphan endpoint hides — never promote them onto the live id
+            // (that re-hid heaters / IKEA climate after every Home refresh).
             $hidden = is_array($store['hidden'] ?? null) ? $store['hidden'] : [];
-            if (!in_array($newId, $hidden, true)) {
-                foreach ($hidden as $i => $oldId) {
-                    if (is_string($oldId) && str_starts_with($oldId, $prefix) && $oldId !== $newId) {
-                        $store['hidden'][$i] = $newId;
-                        $changed = true;
-                        break;
-                    }
+            $nextHidden = [];
+            $hideChanged = false;
+            foreach ($hidden as $oldId) {
+                if (!is_string($oldId)) {
+                    continue;
                 }
+                if (str_starts_with($oldId, $prefix) && $oldId !== $newId) {
+                    $hideChanged = true;
+                    continue;
+                }
+                $nextHidden[] = $oldId;
+            }
+            if ($hideChanged) {
+                $store['hidden'] = $this->normalizeIdList($nextHidden);
+                $changed = true;
             }
             $order = is_array($store['device_order'] ?? null) ? $store['device_order'] : [];
             if (!in_array($newId, $order, true)) {
@@ -7176,11 +7186,10 @@ final class YarboHome
             }
         }
         if ($changed) {
-            $store['hidden'] = $this->normalizeIdList($store['hidden'] ?? []);
-            $this->write($store);
+            $this->persistAdoptedMeta($store);
         }
 
-        return $store;
+        return $this->load();
     }
 
     /**
@@ -7245,15 +7254,25 @@ final class YarboHome
                 $store['names'][$id] = $stem;
                 $changed = true;
             }
+            // Drop orphan sibling hides — never rewrite them onto the live
+            // climate id (IKEA temp sensors bounced back to Hidden on refresh).
             $hidden = is_array($store['hidden'] ?? null) ? $store['hidden'] : [];
-            if (!in_array($id, $hidden, true)) {
-                foreach ($hidden as $i => $oldId) {
-                    if (is_string($oldId) && in_array($oldId, $siblings, true)) {
-                        $store['hidden'][$i] = $id;
-                        $changed = true;
-                        break;
-                    }
+            $nextHidden = [];
+            $hideChanged = false;
+            $sibSet = array_fill_keys($siblings, true);
+            foreach ($hidden as $oldId) {
+                if (!is_string($oldId)) {
+                    continue;
                 }
+                if (isset($sibSet[$oldId])) {
+                    $hideChanged = true;
+                    continue;
+                }
+                $nextHidden[] = $oldId;
+            }
+            if ($hideChanged) {
+                $store['hidden'] = $this->normalizeIdList($nextHidden);
+                $changed = true;
             }
             $order = is_array($store['device_order'] ?? null) ? $store['device_order'] : [];
             if (!in_array($id, $order, true)) {
@@ -7267,11 +7286,78 @@ final class YarboHome
             }
         }
         if ($changed) {
-            $store['hidden'] = $this->normalizeIdList($store['hidden'] ?? []);
-            $this->write($store);
+            $this->persistAdoptedMeta($store);
         }
 
-        return $store;
+        return $this->load();
+    }
+
+    /**
+     * Persist heater/climate adopt under the shared lock so a concurrent room
+     * assign / Unhide is not overwritten by a stale whole-file write.
+     *
+     * @param array<string, mixed> $store
+     */
+    private function persistAdoptedMeta(array $store): void
+    {
+        $names = is_array($store['names'] ?? null) ? $store['names'] : [];
+        $rooms = is_array($store['rooms'] ?? null) ? $store['rooms'] : [];
+        $groups = is_array($store['groups'] ?? null) ? $store['groups'] : [];
+        $contact = is_array($store['contact_kind'] ?? null) ? $store['contact_kind'] : [];
+        $hidden = $this->normalizeIdList(is_array($store['hidden'] ?? null) ? $store['hidden'] : []);
+        $order = is_array($store['device_order'] ?? null) ? $store['device_order'] : [];
+        $this->withStoreLock(function (array &$locked) use ($names, $rooms, $groups, $contact, $hidden, $order): array {
+            foreach ($names as $id => $name) {
+                $id = trim((string) $id);
+                $name = trim((string) $name);
+                if ($id !== '' && $name !== '' && trim((string) ($locked['names'][$id] ?? '')) === '') {
+                    $locked['names'][$id] = $name;
+                }
+            }
+            foreach ($rooms as $id => $roomId) {
+                $id = trim((string) $id);
+                $roomId = trim((string) $roomId);
+                if ($id !== '' && $roomId !== '' && trim((string) ($locked['rooms'][$id] ?? '')) === '') {
+                    $locked['rooms'][$id] = $roomId;
+                }
+            }
+            foreach ($groups as $id => $groupId) {
+                $id = trim((string) $id);
+                $groupId = trim((string) $groupId);
+                if ($id !== '' && $groupId !== '' && trim((string) ($locked['groups'][$id] ?? '')) === '') {
+                    $locked['groups'][$id] = $groupId;
+                }
+            }
+            foreach ($contact as $id => $role) {
+                $id = trim((string) $id);
+                if ($id !== '' && trim((string) ($locked['contact_kind'][$id] ?? '')) === '') {
+                    $locked['contact_kind'][$id] = $role;
+                }
+            }
+            // Prefer the adopted hidden list only when it removed ids (orphans).
+            // Never re-add hides the user just cleared.
+            $liveHidden = $this->normalizeIdList(is_array($locked['hidden'] ?? null) ? $locked['hidden'] : []);
+            $drop = array_diff($liveHidden, $hidden);
+            if ($drop !== []) {
+                $dropSet = array_fill_keys($drop, true);
+                $locked['hidden'] = array_values(array_filter(
+                    $liveHidden,
+                    static fn (string $id): bool => !isset($dropSet[$id])
+                ));
+            }
+            foreach ($order as $i => $id) {
+                $id = trim((string) $id);
+                if ($id === '' || in_array($id, $locked['device_order'] ?? [], true)) {
+                    continue;
+                }
+                // Replace orphan sibling slots when present.
+                if (isset($locked['device_order'][$i])) {
+                    $locked['device_order'][$i] = $id;
+                }
+            }
+
+            return ['ok' => true];
+        });
     }
 
     private function rememberDevices(array $devices): void
@@ -7280,13 +7366,17 @@ final class YarboHome
         if ($slim === []) {
             return;
         }
-        $store = $this->load();
-        $existing = $store['last_devices'] ?? [];
-        if ($existing === $slim || self::lastDevicesTopologyKey($existing) === self::lastDevicesTopologyKey($slim)) {
-            return;
-        }
-        $store['last_devices'] = $slim;
-        $this->write($store);
+        // Only touch last_devices under the lock — a whole-file write of a store
+        // loaded before Unhide/room assign was wiping those edits on refresh.
+        $this->withStoreLock(function (array &$store) use ($slim): array|false {
+            $existing = $store['last_devices'] ?? [];
+            if ($existing === $slim || self::lastDevicesTopologyKey($existing) === self::lastDevicesTopologyKey($slim)) {
+                return false;
+            }
+            $store['last_devices'] = $slim;
+
+            return ['ok' => true];
+        });
     }
 
     /**
