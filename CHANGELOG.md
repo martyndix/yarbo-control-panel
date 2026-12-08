@@ -6,6 +6,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 
 ## [Unreleased]
 
+## [5.0.208] - 2026-12-08
+
+### Fixed
+- Home: single light taps still toasted **Matter command timed out [matter v192]** — every On rematched through `home.json.lock` while Home polls auto-hid remotes on that same lock, so CHIP started too late for PHP’s budget. Healthy Bridged endpoints skip rematch on tap; auto-hide only locks when new ids/keys appear; light commands wait 16s. Matter agent **v193**.
+
 ## [5.0.207] - 2026-12-08
 
 ### Fixed

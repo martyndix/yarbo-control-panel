@@ -1681,9 +1681,9 @@ final class YarboHome
                 $this->cancelMotorPendingOff($id);
             }
         }
-        // Long enough for a heater write, short enough that a stuck Matter
-        // server cannot occupy a panel worker until the browser aborts.
-        $timeout = $kind === self::KIND_HEATER ? 20.0 : 12.0;
+        // Heaters need longer. Lights must finish under the browser's command
+        // wait — 12s was too tight when home.json.lock or CHIP ran long.
+        $timeout = $kind === self::KIND_HEATER ? 20.0 : 16.0;
         // Scenes / room / group batches skip the per-device version ping — twenty
         // lights used to each hit ping and then stack Hue CHIP until some failed.
         $batch = !empty($input['batch']);
@@ -6716,17 +6716,44 @@ final class YarboHome
         if ($ids === [] && $keys === []) {
             return;
         }
-        $this->withStoreLock(function (array &$store) use ($ids, $keys): array|false {
+        // Avoid taking home.json.lock on every Home poll once remotes are already
+        // recorded — that lock contended with Matter rematch and made light taps
+        // toast Matter command timed out.
+        $current = $this->load();
+        $haveIds = array_fill_keys(
+            is_array($current['hidden'] ?? null) ? $current['hidden'] : [],
+            true
+        );
+        $haveKeys = array_fill_keys(
+            is_array($current['hidden_keys'] ?? null) ? $current['hidden_keys'] : [],
+            true
+        );
+        $needIds = [];
+        foreach ($ids as $id) {
+            if (!isset($haveIds[$id])) {
+                $needIds[] = $id;
+            }
+        }
+        $needKeys = [];
+        foreach ($keys as $key) {
+            if (!isset($haveKeys[$key])) {
+                $needKeys[] = $key;
+            }
+        }
+        if ($needIds === [] && $needKeys === []) {
+            return;
+        }
+        $this->withStoreLock(function (array &$store) use ($needIds, $needKeys): array|false {
             $list = is_array($store['hidden'] ?? null) ? $store['hidden'] : [];
             $keyList = is_array($store['hidden_keys'] ?? null) ? $store['hidden_keys'] : [];
             $changed = false;
-            foreach ($ids as $id) {
+            foreach ($needIds as $id) {
                 if (!in_array($id, $list, true)) {
                     $list[] = $id;
                     $changed = true;
                 }
             }
-            foreach ($keys as $key) {
+            foreach ($needKeys as $key) {
                 if (!in_array($key, $keyList, true)) {
                     $keyList[] = $key;
                     $changed = true;
