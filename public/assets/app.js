@@ -8712,9 +8712,13 @@ async function downloadHomeBackup() {
     }
 }
 
+let homeBackupRestoreStableOnly = false;
+
 async function restoreHomeBackupFromInput(event) {
     const input = event.currentTarget;
     const file = input?.files?.[0];
+    const stableOnly = homeBackupRestoreStableOnly;
+    homeBackupRestoreStableOnly = false;
     if (input) input.value = '';
     if (!file) return;
     let parsed;
@@ -8729,21 +8733,32 @@ async function restoreHomeBackupFromInput(event) {
         showToast('That file is not a Home backup', 'error');
         return;
     }
-    if (!window.confirm(`Replace names, rooms, scenes, HOUSE buttons, and automations on this Pi with this file?\n\n${homeBackupCountsLabel(peek)}.\n\nMatter pairing is not changed.`)) {
+    const modeLine = stableOnly
+        ? 'Stable IDs only: UniFi doors/sensors/cameras/relays (and non-Matter ids). Skips Hue/IKEA Matter node:endpoint rows so they do not become Unavailable ghosts. Rooms stay; Matter scenes/automations that only drove lights are dropped.'
+        : 'Everything in the file (including Matter device ids). After a blank SD those Matter ids usually will not match re-paired devices.';
+    if (!window.confirm(`Replace names, rooms, scenes, HOUSE buttons, and automations on this Pi with this file?\n\n${homeBackupCountsLabel(peek)}.\n\n${modeLine}\n\nMatter pairing is not changed.`)) {
         return;
     }
-    const btn = document.getElementById('home-backup-restore');
+    const btn = document.getElementById(stableOnly ? 'home-backup-restore-stable' : 'home-backup-restore');
+    const other = document.getElementById(stableOnly ? 'home-backup-restore' : 'home-backup-restore-stable');
     if (btn) btn.disabled = true;
+    if (other) other.disabled = true;
     try {
-        const data = await homeApi({ action: 'backup_import', backup: parsed }, 60000);
+        const data = await homeApi({
+            action: 'backup_import',
+            backup: parsed,
+            stable_ids_only: stableOnly,
+        }, 60000);
         if (!data.ok) throw new Error(data.error || 'Could not restore');
         homeManageOpen = true;
-        showToast(`Restored ${homeBackupCountsLabel(data.summary)}`, 'success');
+        const prefix = data.stable_ids_only ? 'Restored stable IDs' : 'Restored';
+        showToast(`${prefix} (${homeBackupCountsLabel(data.summary)})`, 'success');
         await loadHomeDashboard({ replace: true, force: true });
     } catch (err) {
         showToast(err.message || 'Could not restore backup', 'error');
     } finally {
         if (btn) btn.disabled = false;
+        if (other) other.disabled = false;
     }
 }
 
@@ -8863,6 +8878,11 @@ function bindHomeDashboard() {
     });
     document.getElementById('home-backup-download')?.addEventListener('click', downloadHomeBackup);
     document.getElementById('home-backup-restore')?.addEventListener('click', () => {
+        homeBackupRestoreStableOnly = false;
+        document.getElementById('home-backup-file')?.click();
+    });
+    document.getElementById('home-backup-restore-stable')?.addEventListener('click', () => {
+        homeBackupRestoreStableOnly = true;
         document.getElementById('home-backup-file')?.click();
     });
     document.getElementById('home-backup-file')?.addEventListener('change', restoreHomeBackupFromInput);

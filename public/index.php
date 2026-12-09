@@ -708,10 +708,11 @@ $config = require dirname(__DIR__) . '/config.php';
             <div id="home-doors-overview-picks" class="home-doors-picks"></div>
             <div class="home-backup">
                 <h3 class="settings-subtitle">Backup</h3>
-                <p class="hint">Download names, rooms, groups, scenes, HOUSE buttons, and automations to this computer. Restore replaces those on the Pi — Matter pairing stays. Keep a copy after you finish grouping, and after you change automations.</p>
+                <p class="hint">Download names, rooms, groups, scenes, HOUSE buttons, and automations to this computer. Restore replaces those on the Pi — Matter pairing stays. After a blank SD, use <strong>Restore stable IDs only</strong> so UniFi doors/sensors/cameras/relays come back without Hue/IKEA ghosts (Matter <code>13:…</code> / <code>86:…</code> ids change when you re-pair). Same JSON file either way.</p>
                 <div class="home-backup-actions">
                     <button type="button" class="btn" id="home-backup-download">Download backup</button>
                     <button type="button" class="btn btn-secondary" id="home-backup-restore">Restore from file</button>
+                    <button type="button" class="btn btn-secondary" id="home-backup-restore-stable">Restore stable IDs only</button>
                     <input type="file" id="home-backup-file" class="home-backup-file" accept="application/json,.json" hidden>
                 </div>
             </div>

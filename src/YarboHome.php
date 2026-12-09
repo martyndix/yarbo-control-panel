@@ -499,6 +499,10 @@ final class YarboHome
      * Replace rooms/scenes/names/HOUSE and/or automations from a downloaded backup.
      * Matter pairing is not changed.
      *
+     * Pass stable_ids_only (or stable_only) to keep UniFi and other fixed ids, and skip
+     * Matter node:endpoint ids (13:142, 86:1, …) that change after a new fabric.
+     * Works with existing yarbo-home-backup JSON — no new file format.
+     *
      * @param array<string, mixed> $payload
      * @return array<string, mixed>
      */
@@ -508,6 +512,9 @@ final class YarboHome
         if ($backup === null) {
             return ['ok' => false, 'error' => 'That file is not a Home backup'];
         }
+        $stableOnly = !empty($payload['stable_ids_only'])
+            || !empty($payload['stable_only'])
+            || !empty($payload['stable_ids']);
         $homeIn = is_array($backup['home'] ?? null) ? $backup['home'] : null;
         $autoIn = is_array($backup['automations'] ?? null) ? $backup['automations'] : null;
         if ($homeIn === [] || $homeIn === null) {
@@ -516,8 +523,15 @@ final class YarboHome
         if ($autoIn === [] || $autoIn === null) {
             $autoIn = null;
         }
+        if ($stableOnly) {
+            $filtered = self::filterBackupToStableIds($homeIn, $autoIn);
+            $homeIn = $filtered['home'];
+            $autoIn = $filtered['automations'];
+        }
         if ($homeIn === null && $autoIn === null) {
-            return ['ok' => false, 'error' => 'That backup has no rooms, scenes, or automations'];
+            return ['ok' => false, 'error' => $stableOnly
+                ? 'That backup has no UniFi / stable-id rooms, scenes, or automations'
+                : 'That backup has no rooms, scenes, or automations'];
         }
         $current = $this->load();
         if ($homeIn !== null) {
@@ -535,11 +549,10 @@ final class YarboHome
                     };
                 }
             }
-            if (isset($homeIn['last_devices']) && is_array($homeIn['last_devices'])) {
+            if (array_key_exists('last_devices', $homeIn) && is_array($homeIn['last_devices'])) {
                 $remembered = $this->normalizeLastDevices($homeIn['last_devices']);
-                if ($remembered !== []) {
-                    $current['last_devices'] = $remembered;
-                }
+                // Stable-only may intentionally clear Matter ghosts from last_devices.
+                $current['last_devices'] = $remembered;
             }
             if (!$this->writeRaw($current)) {
                 return ['ok' => false, 'error' => 'Could not save rooms and scenes'];
@@ -555,6 +568,7 @@ final class YarboHome
 
         return [
             'ok' => true,
+            'stable_ids_only' => $stableOnly,
             'summary' => [
                 'rooms' => count($fresh['room_defs']),
                 'named' => count($fresh['names']),
@@ -563,6 +577,311 @@ final class YarboHome
                 'automations' => count((new YarboHomeAutomations($this->projectRoot))->publicList()),
             ],
         ];
+    }
+
+    /**
+     * True for Matter fabric ids (node:endpoint) that get new numbers after re-pair.
+     * UniFi and other prefixed ids stay stable across an SD rebuild.
+     */
+    public static function isMatterNodeEndpointId(string $id): bool
+    {
+        $id = trim($id);
+        if ($id === '' || str_contains($id, '://')) {
+            return false;
+        }
+        // 13:142, 86:1, 71:1 — Hue Bridge children and IKEA Matter endpoints.
+        return (bool) preg_match('/^\d+:\d+$/', $id);
+    }
+
+    /**
+     * Device id that survives a blank Pi + new Matter fabric (no old chip.json).
+     */
+    public static function isStableBackupDeviceId(string $id): bool
+    {
+        $id = trim($id);
+        if ($id === '') {
+            return false;
+        }
+        if (self::isMatterNodeEndpointId($id)) {
+            return false;
+        }
+        // UniFi cameras/doors/sensors/relays/lights keep the same unifi:… ids.
+        if (str_starts_with($id, 'unifi:')) {
+            return true;
+        }
+        // Anything else that is not node:endpoint (future prefixes) — keep.
+        // scene:… is handled separately as a paper/automation reference.
+        return !str_starts_with($id, 'scene:');
+    }
+
+    /**
+     * Strip Matter node:endpoint rows from a normalized backup home + automations block.
+     * Room definitions stay; assignments/names/scenes/automations only keep stable ids.
+     *
+     * @param array<string, mixed>|null $home
+     * @param array<string, mixed>|null $automations
+     * @return array{home: ?array<string, mixed>, automations: ?array<string, mixed>}
+     */
+    public static function filterBackupToStableIds(?array $home, ?array $automations): array
+    {
+        $keptSceneIds = [];
+        $outHome = null;
+        if ($home !== null) {
+            $outHome = $home;
+            foreach (['names', 'rooms', 'groups', 'contact_kind', 'auto_off_sec', 'motor_mode_w'] as $mapKey) {
+                if (!isset($outHome[$mapKey]) || !is_array($outHome[$mapKey])) {
+                    continue;
+                }
+                $filtered = [];
+                foreach ($outHome[$mapKey] as $id => $value) {
+                    if (self::isStableBackupDeviceId((string) $id)) {
+                        $filtered[$id] = $value;
+                    }
+                }
+                $outHome[$mapKey] = $filtered;
+            }
+            foreach (['hidden', 'device_order', 'doors_overview_off'] as $listKey) {
+                if (!isset($outHome[$listKey]) || !is_array($outHome[$listKey])) {
+                    continue;
+                }
+                $outHome[$listKey] = array_values(array_filter(
+                    $outHome[$listKey],
+                    static fn ($id): bool => self::isStableBackupDeviceId((string) $id)
+                ));
+            }
+            // hidden_keys / revealed_keys are kind|name fingerprints — keep (not Matter ids).
+            if (isset($outHome['group_defs']) && is_array($outHome['group_defs'])) {
+                $memberGroups = [];
+                foreach ($outHome['groups'] ?? [] as $gid) {
+                    $gid = (string) $gid;
+                    if ($gid !== '') {
+                        $memberGroups[$gid] = true;
+                    }
+                }
+                $defs = [];
+                foreach ($outHome['group_defs'] as $def) {
+                    if (!is_array($def)) {
+                        continue;
+                    }
+                    $gid = (string) ($def['id'] ?? '');
+                    if ($gid !== '' && isset($memberGroups[$gid])) {
+                        $defs[] = $def;
+                    }
+                }
+                $outHome['group_defs'] = $defs;
+            }
+            if (isset($outHome['scenes']) && is_array($outHome['scenes'])) {
+                $scenes = [];
+                foreach ($outHome['scenes'] as $scene) {
+                    if (!is_array($scene)) {
+                        continue;
+                    }
+                    $actions = [];
+                    foreach (is_array($scene['actions'] ?? null) ? $scene['actions'] : [] as $action) {
+                        if (!is_array($action)) {
+                            continue;
+                        }
+                        $aid = trim((string) ($action['id'] ?? ''));
+                        if ($aid === '' || !self::isStableBackupDeviceId($aid)) {
+                            continue;
+                        }
+                        $actions[] = $action;
+                    }
+                    if ($actions === []) {
+                        continue;
+                    }
+                    $scene['actions'] = $actions;
+                    $sid = trim((string) ($scene['id'] ?? ''));
+                    if ($sid !== '') {
+                        $keptSceneIds[$sid] = true;
+                    }
+                    $scenes[] = $scene;
+                }
+                $outHome['scenes'] = $scenes;
+            } else {
+                $keptSceneIds = [];
+            }
+            if (isset($outHome['paper']) && is_array($outHome['paper'])) {
+                $paper = [];
+                foreach ($outHome['paper'] as $tablet => $slots) {
+                    if (!is_array($slots)) {
+                        continue;
+                    }
+                    $kept = [];
+                    foreach ($slots as $slot) {
+                        $slot = trim((string) $slot);
+                        if ($slot === '') {
+                            continue;
+                        }
+                        if (str_starts_with($slot, 'scene:')) {
+                            $sid = substr($slot, strlen('scene:'));
+                            if ($sid !== '' && isset($keptSceneIds[$sid])) {
+                                $kept[] = $slot;
+                            }
+                            continue;
+                        }
+                        if (self::isStableBackupDeviceId($slot)) {
+                            $kept[] = $slot;
+                        }
+                    }
+                    $paper[$tablet] = $kept;
+                }
+                $outHome['paper'] = $paper;
+            }
+            if (isset($outHome['last_devices']) && is_array($outHome['last_devices'])) {
+                $rows = [];
+                foreach ($outHome['last_devices'] as $row) {
+                    if (!is_array($row)) {
+                        continue;
+                    }
+                    $id = trim((string) ($row['id'] ?? ''));
+                    if ($id !== '' && self::isStableBackupDeviceId($id)) {
+                        $rows[] = $row;
+                    }
+                }
+                $outHome['last_devices'] = $rows;
+            }
+            // Room defs always kept (layout). Empty home still useful for UniFi assigns.
+            $hasUseful = (is_array($outHome['rooms'] ?? null) && $outHome['rooms'] !== [])
+                || (is_array($outHome['names'] ?? null) && $outHome['names'] !== [])
+                || (is_array($outHome['scenes'] ?? null) && $outHome['scenes'] !== [])
+                || (is_array($outHome['room_defs'] ?? null) && $outHome['room_defs'] !== [])
+                || (is_array($outHome['last_devices'] ?? null) && $outHome['last_devices'] !== []);
+            if (!$hasUseful) {
+                $outHome = null;
+            }
+        }
+
+        $outAuto = null;
+        if ($automations !== null) {
+            $outAuto = $automations;
+            $rulesIn = is_array($outAuto['automations'] ?? null) ? $outAuto['automations'] : [];
+            $rulesOut = [];
+            foreach ($rulesIn as $rule) {
+                if (!is_array($rule)) {
+                    continue;
+                }
+                $filtered = self::filterAutomationRuleToStableIds($rule, $keptSceneIds);
+                if ($filtered !== null) {
+                    $rulesOut[] = $filtered;
+                }
+            }
+            $outAuto['automations'] = $rulesOut;
+            if ($rulesOut === [] && !isset($outAuto['latitude']) && !isset($outAuto['longitude']) && !isset($outAuto['timezone'])) {
+                $outAuto = null;
+            }
+        }
+
+        return ['home' => $outHome, 'automations' => $outAuto];
+    }
+
+    /**
+     * @param array<string, mixed> $rule
+     * @param array<string, true> $keptSceneIds
+     * @return array<string, mixed>|null
+     */
+    public static function filterAutomationRuleToStableIds(array $rule, array $keptSceneIds = []): ?array
+    {
+        $filterTrigger = static function (array $t) use ($keptSceneIds): ?array {
+            $type = strtolower(trim((string) ($t['type'] ?? '')));
+            if (in_array($type, ['time', 'sun', 'threshold', 'robot', 'vestaboard_night'], true)) {
+                return $t;
+            }
+            if ($type !== 'device') {
+                return null;
+            }
+            $id = trim((string) ($t['id'] ?? ''));
+            if ($id === '' || !self::isStableBackupDeviceId($id)) {
+                return null;
+            }
+
+            return $t;
+        };
+        $triggers = [];
+        $list = is_array($rule['triggers'] ?? null) ? $rule['triggers'] : [];
+        if ($list === [] && is_array($rule['trigger'] ?? null)) {
+            $list = [$rule['trigger']];
+        }
+        foreach ($list as $t) {
+            if (!is_array($t)) {
+                continue;
+            }
+            $ok = $filterTrigger($t);
+            if ($ok !== null) {
+                $triggers[] = $ok;
+            }
+        }
+        if ($triggers === []) {
+            return null;
+        }
+        $rule['triggers'] = $triggers;
+        $rule['trigger'] = $triggers[0];
+
+        $conditions = [];
+        foreach (is_array($rule['conditions'] ?? null) ? $rule['conditions'] : [] as $cond) {
+            if (!is_array($cond)) {
+                continue;
+            }
+            $ctype = strtolower(trim((string) ($cond['type'] ?? '')));
+            if (in_array($ctype, ['time_window', 'sun_window'], true)) {
+                $conditions[] = $cond;
+                continue;
+            }
+            if ($ctype === 'device') {
+                $id = trim((string) ($cond['id'] ?? ''));
+                if ($id !== '' && self::isStableBackupDeviceId($id)) {
+                    $conditions[] = $cond;
+                }
+                continue;
+            }
+            // Unknown / threshold-style conditions without Matter ids — keep.
+            if ($ctype !== '' && $ctype !== 'device') {
+                $id = trim((string) ($cond['id'] ?? ''));
+                if ($id === '' || self::isStableBackupDeviceId($id)) {
+                    $conditions[] = $cond;
+                }
+            }
+        }
+        $rule['conditions'] = $conditions;
+
+        $actions = [];
+        foreach (is_array($rule['actions'] ?? null) ? $rule['actions'] : [] as $action) {
+            if (!is_array($action)) {
+                continue;
+            }
+            $kind = strtolower(trim((string) ($action['kind'] ?? 'device')));
+            if (in_array($kind, ['yarbo', 'lymow'], true)) {
+                $actions[] = $action;
+                continue;
+            }
+            if ($kind === 'scene') {
+                $sid = trim((string) ($action['id'] ?? ''));
+                if ($sid !== '' && isset($keptSceneIds[$sid])) {
+                    $actions[] = $action;
+                }
+                continue;
+            }
+            $id = trim((string) ($action['id'] ?? ''));
+            if ($id !== '' && self::isStableBackupDeviceId($id)) {
+                $actions[] = $action;
+            }
+        }
+        if ($actions === []) {
+            return null;
+        }
+        $rule['actions'] = $actions;
+
+        if (isset($rule['names']) && is_array($rule['names'])) {
+            $names = [];
+            foreach ($rule['names'] as $id => $label) {
+                if (self::isStableBackupDeviceId((string) $id)) {
+                    $names[$id] = $label;
+                }
+            }
+            $rule['names'] = $names;
+        }
+
+        return $rule;
     }
 
     /**
