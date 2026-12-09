@@ -1,0 +1,47 @@
+#cloud-config
+# Raspberry Pi OS (Bookworm+) first-boot cloud-init for Yarbo Control Panel recovery.
+# Copy this file to the boot partition as `user-data` (alongside meta-data).
+# Also copy `yarbo-bootstrap.sh` and ideally `yarbo-panel.tgz` onto the same partition.
+
+hostname: yarbo
+manage_etc_hosts: true
+package_update: true
+package_upgrade: false
+
+packages:
+  - git
+  - ca-certificates
+  - curl
+
+# Keep first boot non-interactive. Create the user in Raspberry Pi Imager instead
+# (username + password + enable SSH), then this runcmd installs the panel.
+
+write_files:
+  - path: /var/lib/cloud/yarbo-bootstrap-wrapper.sh
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      LOG=/var/log/yarbo-sd-bootstrap.log
+      exec >>"$LOG" 2>&1
+      echo "cloud-init wrapper $(date -Is)"
+      for boot in /boot/firmware /boot; do
+        if [[ -f "$boot/yarbo-bootstrap.sh" ]]; then
+          cp -f "$boot/yarbo-bootstrap.sh" /usr/local/sbin/yarbo-bootstrap.sh
+          chmod +x /usr/local/sbin/yarbo-bootstrap.sh
+          break
+        fi
+      done
+      if [[ ! -x /usr/local/sbin/yarbo-bootstrap.sh ]]; then
+        echo "ERROR: yarbo-bootstrap.sh missing on boot partition"
+        exit 1
+      fi
+      # Prefer the Imager-created user as SUDO_USER for install.sh ownership.
+      USER_NAME="$(getent passwd | awk -F: '$3>=1000 && $1!="nobody"{print $1; exit}')"
+      export SUDO_USER="${USER_NAME:-pi}"
+      /usr/local/sbin/yarbo-bootstrap.sh
+
+runcmd:
+  - [ bash, /var/lib/cloud/yarbo-bootstrap-wrapper.sh ]
+
+final_message: "Yarbo SD bootstrap finished (or logged errors to /var/log/yarbo-sd-bootstrap.log). Open http://<pi-ip>:8080"

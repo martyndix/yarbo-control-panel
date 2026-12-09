@@ -1,0 +1,92 @@
+# Pi SD recovery kit (Yarbo Control Panel)
+
+Prepare a **new Raspberry Pi OS** card so first boot installs the panel (systemd, Docker/Matter, auto-start). For replacing a dead SD while on-site.
+
+## Honest limits
+
+| Included on first boot | Not on a blank card |
+|------------------------|---------------------|
+| Panel from `main` (or packed tarball) | Old `config.php` / Yarbo passwords |
+| `install.sh --deps` (PHP, Docker, Matter, systemd) | `data/home.json` rooms/scenes/automations |
+| Hostname `yarbo`, SSH if Imager enabled it | Matter fabric (`data/matter-server/`) — re-pair or restore |
+| | UniFi / Vestaboard / Hisense tokens |
+
+If the old SD still mounts on a laptop, copy `config.php` and `data/` off it **before** or **after** first boot and restore them onto `~/yarbo/`.
+
+UniFi fixed IP **192.168.20.253** is tied to the Pi’s **Ethernet MAC**, not the SD — DHCP should get the same address again.
+
+## Fast path (recommended)
+
+### A. On a Mac/PC with network (before you travel)
+
+```bash
+git clone https://github.com/martyndix/yarbo-control-panel.git
+cd yarbo-control-panel
+./scripts/pi_sd_pack.sh
+# → /tmp/yarbo-pi-sd-kit/yarbo-pi-sd-kit.zip  (keep this zip on a USB stick)
+```
+
+### B. Flash OS
+
+1. [Raspberry Pi Imager](https://www.raspberrypi.com/software/) → **Raspberry Pi OS Lite (64-bit)**.
+2. **Edit settings**: username + password, **enable SSH**, locale. Ethernet preferred (no Wi‑Fi required if you have a cable).
+3. Write to a new SD (16 GB+). **Do not eject yet.**
+
+### C. Attach the Yarbo kit (keeps Imager user/SSH)
+
+```bash
+# macOS example — boot volume name may be bootfs:
+./scripts/pi_sd_attach_boot.sh /Volumes/bootfs
+```
+
+Or unzip the kit and copy manually:
+
+- `yarbo-bootstrap.sh`
+- `yarbo-panel.tgz`
+
+onto the boot partition, then run attach (or inject firstrun as the script does).
+
+### D. At the Pi
+
+1. Insert SD, Ethernet, PoE/power.
+2. Wait **10–25 minutes** (apt + Docker Matter image + composer).
+3. Open **http://192.168.20.253:8080** (or the IP UniFi shows for this MAC).
+4. Debug: `ssh USER@192.168.20.253` → `sudo tail -f /var/log/yarbo-sd-bootstrap.log`
+
+### E. Settings after it loads
+
+1. **Yarbo** — serial + app email/password  
+2. Enable modules (Home, UniFi, …) and paste tokens  
+3. **Home** — Look for devices / re-pair Hue if fabric was not restored  
+
+## Manual (SSH after a plain Imager flash)
+
+```bash
+sudo bash /boot/firmware/yarbo-bootstrap.sh
+# or:
+git clone https://github.com/martyndix/yarbo-control-panel.git ~/yarbo
+cd ~/yarbo && sudo ./scripts/install.sh --deps
+```
+
+## Restore old panel data (if you rescued the old SD)
+
+```bash
+sudo systemctl stop yarbo-panel
+# Copy old config.php → ~/yarbo/config.php
+# Copy old data/ → ~/yarbo/data/  (keep ownership as the panel user)
+sudo systemctl start yarbo-panel
+```
+
+## Files
+
+| File | Role |
+|------|------|
+| `scripts/pi_sd_pack.sh` | Builds zip + `yarbo-panel.tgz` |
+| `scripts/pi_sd_attach_boot.sh` | Copies kit onto bootfs; hooks `firstrun.sh` without wiping Imager user |
+| `scripts/pi_sd_bootstrap.sh` | Root installer on the Pi |
+| `deploy/pi-sd/user-data` | Optional cloud-init if there is **no** `firstrun.sh` |
+
+## Notes
+
+- This kit installs the **Yarbo control panel**, not Homebridge. Re-add Homebridge later if you still want it.
+- First boot needs internet once (apt/Docker/Composer) unless mirrors are cached; the tarball avoids a GitHub clone.
