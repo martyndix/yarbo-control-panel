@@ -145,6 +145,8 @@ git clone https://github.com/martyndix/yarbo-control-panel.git ~/yarbo
 cd ~/yarbo && sudo ./scripts/install.sh --deps
 ```
 
+**Dead SD / new card:** pack a first-boot kit with `./scripts/pi_sd_pack.sh`, flash Raspberry Pi OS Lite in Imager (SSH + user), then `./scripts/pi_sd_attach_boot.sh /Volumes/bootfs`. Details: [`deploy/pi-sd/README.md`](deploy/pi-sd/README.md).
+
 This one command:
 
 1. Installs PHP, Composer, Git, Python, and Docker (apt)
