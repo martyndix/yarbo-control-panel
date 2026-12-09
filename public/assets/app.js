@@ -5863,10 +5863,14 @@ function homeIsUnifi(d) {
     return d?.source === 'unifi' || String(d?.id || '').startsWith('unifi:');
 }
 
+function homeIsTahoma(d) {
+    return d?.source === 'TaHoma' || String(d?.id || '').startsWith('tahoma:') || String(d?.kind || '') === 'cover';
+}
+
 function homeCanAdaptive(d) {
-    if (!d || homeIsUnifi(d)) return false;
+    if (!d || homeIsUnifi(d) || homeIsTahoma(d)) return false;
     const kind = String(d.kind || 'light');
-    if (kind === 'heater' || kind === 'vacuum' || kind === 'switch' || kind === 'plug' || kind === 'button' || kind === 'tv') return false;
+    if (kind === 'heater' || kind === 'vacuum' || kind === 'switch' || kind === 'plug' || kind === 'button' || kind === 'tv' || kind === 'cover') return false;
     return Boolean(d.color_ct || d.colorable || d.color_hs || d.color_xy);
 }
 
@@ -5883,6 +5887,7 @@ function homeDeviceCanToggle(d) {
         return kind === 'light' || kind === 'relay';
     }
     const kind = String(d.kind || 'light');
+    if (kind === 'cover' || homeIsTahoma(d)) return false;
     // Controllable On/Off actuators named "switch" (Hue wall switch relay) get a toggle.
     if (kind === 'switch' && d.has_on_off) return true;
     return kind !== 'camera' && kind !== 'sensor' && kind !== 'door' && kind !== 'hub' && kind !== 'vacuum' && kind !== 'switch' && kind !== 'button' && kind !== 'tv';
@@ -5904,6 +5909,7 @@ function homeSwitchIsLoadRelay(d) {
 
 function homeIsLight(d) {
     if (homeIsUnifi(d)) return d.kind === 'light';
+    if (homeIsTahoma(d) || String(d?.kind || '') === 'cover') return false;
     if (!d?.kind || d.kind === 'light') return true;
     // Hue wall-switch relays with On/Off paint like lights (green name when on).
     return d.kind === 'switch' && homeSwitchIsLoadRelay(d);
@@ -5964,6 +5970,9 @@ function homeIsDoorKind(d) {
 }
 
 function homeTileLightsUp(d) {
+    if (homeIsTahoma(d) || String(d?.kind || '') === 'cover') {
+        return homeCoverOpenPct(d) == null ? true : homeCoverOpenPct(d) > 0;
+    }
     return !homeIsSensorKind(d) && !homeIsDoorKind(d) && String(d?.kind || '') !== 'camera';
 }
 
@@ -6172,6 +6181,8 @@ function homeKindLabel(d) {
             return 'Button';
         case 'tv':
             return 'TV';
+        case 'cover':
+            return 'Cover';
         case 'sensor':
             if (homeCanAssignContact(d) || d.has_open || d.has_dps) {
                 return homeContactRole(d) === 'window' ? '🪟 Window' : '🚪 Door';
@@ -7356,11 +7367,12 @@ function homeNodeGroupsHtml(devices) {
 function homeDeviceCardHtml(d, hidden, rooms) {
     const on = Boolean(d.on);
     const unifi = homeIsUnifi(d);
-    const bright = !hidden && !unifi && homeIsLight(d) && d.dimmable
+    const cover = homeIsTahoma(d) || String(d.kind || '') === 'cover';
+    const bright = !hidden && !unifi && !cover && homeIsLight(d) && d.dimmable
         ? homeBrightControlHtml(`data-home-bright="${escapeHtml(d.id)}"`, d.brightness ?? (on ? 100 : 0))
         : '';
     const adaptive = Boolean(d.adaptive);
-    const color = hidden || unifi || adaptive ? '' : homeColorInputsHtml(
+    const color = hidden || unifi || cover || adaptive ? '' : homeColorInputsHtml(
         d,
         on,
         d.color_hex,
@@ -7378,7 +7390,7 @@ function homeDeviceCardHtml(d, hidden, rooms) {
     const camera = String(d.kind || '') === 'camera';
     const sensor = homeIsSensorKind(d);
     const doorLike = homeIsDoorKind(d);
-    const canToggle = !hidden && homeDeviceCanToggle(d) && !heater && !vacuum && !camera;
+    const canToggle = !hidden && homeDeviceCanToggle(d) && !heater && !vacuum && !camera && !cover;
     const toggleClass = canToggle ? ' home-device--toggle' : '';
     const unavailableClass = d.available === false ? ' home-device--unavailable' : '';
     const lit = on && homeTileLightsUp(d);
@@ -7407,7 +7419,7 @@ function homeDeviceCardHtml(d, hidden, rooms) {
         ? ` style="background:${escapeHtml(d.color_hex)};box-shadow:0 0 0.35rem ${escapeHtml(d.color_hex)}"`
         : '';
     const actions = hidden ? '' : homeDeviceActionsHtml(d, bright, color);
-    return `<article class="home-device${lit ? ' is-on' : ''}${pendingOff ? ' is-pending-off' : ''}${hidden ? ' home-device--hidden' : ''}${unifi ? ' home-device--unifi' : ''}${heater ? ' home-device--heater' : ''}${vacuum ? ' home-device--vacuum' : ''}${camera ? ' home-device--camera' : ''}${sensor ? ' home-device--sensor' : ''}${doorLike ? ' home-device--door' : ''}${toggleClass}${unavailableClass}" data-home-id="${escapeHtml(d.id)}" title="${escapeHtml(meta)}">
+    return `<article class="home-device${lit ? ' is-on' : ''}${pendingOff ? ' is-pending-off' : ''}${hidden ? ' home-device--hidden' : ''}${unifi ? ' home-device--unifi' : ''}${cover ? ' home-device--cover' : ''}${heater ? ' home-device--heater' : ''}${vacuum ? ' home-device--vacuum' : ''}${camera ? ' home-device--camera' : ''}${sensor ? ' home-device--sensor' : ''}${doorLike ? ' home-device--door' : ''}${toggleClass}${unavailableClass}" data-home-id="${escapeHtml(d.id)}" title="${escapeHtml(meta)}">
         ${hidden ? '' : homeReorderHandleHtml()}
         <div class="home-device-label">
             <span class="home-device-dot" aria-hidden="true"${dotStyle}></span>
@@ -7594,7 +7606,40 @@ function homeTvActionsHtml(d) {
     </div>`;
 }
 
+function homeCoverOpenPct(d) {
+    if (d?.open_pct != null && d.open_pct !== '' && Number.isFinite(Number(d.open_pct))) {
+        return Math.max(0, Math.min(100, Math.round(Number(d.open_pct))));
+    }
+    if (d?.brightness != null && d.brightness !== '' && Number.isFinite(Number(d.brightness))) {
+        return Math.max(0, Math.min(100, Math.round(Number(d.brightness))));
+    }
+    return null;
+}
+
+function homeCoverActionsHtml(d) {
+    const openPct = homeCoverOpenPct(d);
+    const positionable = Boolean(d.positionable || d.dimmable);
+    const slider = positionable
+        ? `<span class="home-bright-wrap home-cover-pct-wrap"><input type="range" min="0" max="100" value="${openPct ?? 0}" data-home-cover-pct="${escapeHtml(d.id)}" class="home-bright" title="Open percent" aria-label="Open percent"><span class="home-bright-pct" aria-hidden="true">${openPct == null ? '—' : `${openPct}%`}</span></span>`
+        : '';
+    const status = openPct == null && !positionable
+        ? `<span class="home-device-meta" data-home-status>${escapeHtml(d.status || 'Cover')}</span>`
+        : (openPct == null
+            ? `<span class="home-device-meta" data-home-status>${escapeHtml(d.status || '')}</span>`
+            : '');
+    return `<div class="home-device-actions home-device-actions--cover">
+        <button type="button" class="btn btn-secondary btn-compact" data-home-cover-cmd="open">Open</button>
+        <button type="button" class="btn btn-secondary btn-compact" data-home-cover-cmd="close">Close</button>
+        <button type="button" class="btn btn-secondary btn-compact" data-home-cover-cmd="stop">Stop</button>
+        ${slider}
+        ${status}
+    </div>`;
+}
+
 function homeDeviceActionsHtml(d, bright, color) {
+    if (homeIsTahoma(d) || String(d.kind || '') === 'cover') {
+        return homeCoverActionsHtml(d);
+    }
     if (homeIsUnifi(d)) {
         const kind = String(d.kind || '');
         if (kind === 'camera') {
@@ -8849,7 +8894,9 @@ function bindHomeDashboard() {
         if (homeManageOpen) abortPanelGets();
         applyHomeManageUi();
         if (homeDash) renderHomeDashboard(homeDash);
-        if (!homeManageOpen) {
+        if (homeManageOpen) {
+            void loadHomeTahomaSettings();
+        } else {
             // Wait for in-flight rename/room saves before refreshing from disk.
             await homeMetaSaveChain.catch(() => {});
             loadHomeDashboard({ patch: true });
@@ -9241,6 +9288,13 @@ function bindHomeDashboard() {
             await sendHomeTvPin(tvPin.getAttribute('data-home-tv-pin-send') || '', tvPin);
             return;
         }
+        const coverCmd = event.target.closest('[data-home-cover-cmd]');
+        if (coverCmd) {
+            const card = coverCmd.closest('[data-home-id]');
+            const id = card?.getAttribute('data-home-id') || '';
+            await sendHomeCoverCommand(id, coverCmd.getAttribute('data-home-cover-cmd') || '', coverCmd);
+            return;
+        }
         const btn = event.target.closest('[data-home-toggle]');
         if (btn) {
             await sendHomeDeviceToggle(btn.getAttribute('data-home-toggle') || '', btn);
@@ -9290,6 +9344,34 @@ function bindHomeDashboard() {
         if (bright) syncHomeBrightPct(bright);
     });
     document.getElementById('home-devices')?.addEventListener('change', async (event) => {
+        const coverPct = event.target.closest('[data-home-cover-pct]');
+        if (coverPct) {
+            const id = coverPct.getAttribute('data-home-cover-pct') || '';
+            const openPct = Number(coverPct.value);
+            await enqueueHomeMatterCommand(async () => {
+                try {
+                    const data = await homeApi({
+                        action: 'command',
+                        id,
+                        command: 'open_pct',
+                        open_pct: openPct,
+                        brightness: openPct,
+                    });
+                    if (!data.ok) throw new Error(data.error || 'Failed');
+                    patchHomeDashDevice(id, {
+                        open_pct: openPct,
+                        brightness: openPct,
+                        on: openPct > 0,
+                        status: `${openPct}% open`,
+                    });
+                    const card = document.querySelector(`[data-home-id="${CSS.escape(id)}"]`);
+                    card?.classList.toggle('is-on', openPct > 0);
+                } catch (err) {
+                    showToast(err.message || 'Cover position failed', 'error');
+                }
+            });
+            return;
+        }
         const tvInput = event.target.closest('[data-home-tv-input]');
         if (tvInput) {
             await sendHomeTvInput(tvInput.getAttribute('data-home-tv-input') || '', tvInput.value, tvInput);
@@ -21599,6 +21681,115 @@ async function homeTvAdd(host) {
     showToast(tv.needs_pin ? 'Enter the code on the TV' : 'TV added', tv.needs_pin ? 'info' : 'success');
     await loadHomeDashboard({ force: true });
 }
+
+function homeTahomaStatus(text) {
+    const el = document.getElementById('home-tahoma-status');
+    if (!el) return;
+    const msg = String(text || '').trim();
+    el.textContent = msg;
+    el.classList.toggle('hidden', !msg);
+}
+
+function applyHomeTahomaSettings(settings) {
+    if (!settings || typeof settings !== 'object') return;
+    const pin = document.getElementById('home-tahoma-pin');
+    const host = document.getElementById('home-tahoma-host');
+    const token = document.getElementById('home-tahoma-token');
+    if (pin && !pin.value) pin.value = String(settings.pin || '');
+    if (host && !host.value) host.value = String(settings.host || '');
+    if (token) {
+        token.placeholder = settings.has_token
+            ? 'Token saved — leave blank to keep it'
+            : 'Paste the Developer Mode token';
+    }
+    if (settings.last_error) {
+        homeTahomaStatus(settings.last_error);
+    } else if (settings.enabled && settings.device_count != null) {
+        homeTahomaStatus(`${settings.device_count} cover${settings.device_count === 1 ? '' : 's'} on TaHoma`);
+    }
+}
+
+async function loadHomeTahomaSettings() {
+    try {
+        const data = await homeApi({ action: 'tahoma_settings' }, 8000);
+        if (data?.ok === false && data?.error) return;
+        applyHomeTahomaSettings(data?.settings || data);
+    } catch (_) {
+        /* optional while manage is closed */
+    }
+}
+
+async function sendHomeCoverCommand(id, command, button) {
+    const cmd = String(command || '').toLowerCase();
+    if (!id || !cmd) return;
+    if (button) button.disabled = true;
+    try {
+        const data = await homeApi({ action: 'command', id, command: cmd }, 30000);
+        if (!data.ok) throw new Error(data.error || 'Cover command failed');
+        const device = data.device || {};
+        if (device.id) {
+            patchHomeDashDevice(id, {
+                open_pct: device.open_pct,
+                brightness: device.brightness ?? device.open_pct,
+                on: device.on,
+                status: device.status,
+                available: device.available,
+            });
+            const card = document.querySelector(`[data-home-id="${CSS.escape(id)}"]`);
+            if (card) {
+                card.classList.toggle('is-on', Boolean(device.on));
+                const pct = card.querySelector('[data-home-cover-pct]');
+                if (pct && device.open_pct != null) {
+                    pct.value = String(device.open_pct);
+                    syncHomeBrightPct(pct);
+                }
+                const status = card.querySelector('[data-home-status]');
+                if (status && device.status) status.textContent = device.status;
+            }
+        }
+    } catch (err) {
+        showToast(err.message || 'Cover command failed', 'error');
+    } finally {
+        if (button) button.disabled = false;
+    }
+}
+
+document.getElementById('home-tahoma-load')?.addEventListener('click', async () => {
+    const btn = document.getElementById('home-tahoma-load');
+    const pin = document.getElementById('home-tahoma-pin')?.value.trim() || '';
+    const host = document.getElementById('home-tahoma-host')?.value.trim() || '';
+    const token = document.getElementById('home-tahoma-token')?.value.trim() || '';
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Loading…';
+    }
+    homeTahomaStatus('Talking to the TaHoma switch…');
+    try {
+        const data = await homeApi({
+            action: 'tahoma_refresh',
+            pin,
+            host,
+            token,
+            enabled: true,
+        }, 60000);
+        if (!data.ok) throw new Error(data.error || 'Could not load TaHoma covers');
+        applyHomeTahomaSettings(data.settings || {});
+        const count = Number(data.count ?? data.settings?.device_count ?? 0);
+        homeTahomaStatus(count ? `Loaded ${count} cover${count === 1 ? '' : 's'}` : 'No covers found on that gateway');
+        showToast(count ? `Loaded ${count} TaHoma cover${count === 1 ? '' : 's'}` : 'No covers found', count ? 'success' : 'info');
+        const tokenField = document.getElementById('home-tahoma-token');
+        if (tokenField) tokenField.value = '';
+        await loadHomeDashboard({ force: true, replace: true });
+    } catch (err) {
+        homeTahomaStatus(err.message || 'Could not load TaHoma covers');
+        showToast(err.message || 'Could not load TaHoma covers', 'error');
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = 'Load covers';
+        }
+    }
+});
 
 document.getElementById('home-tv-look')?.addEventListener('click', async () => {
     const btn = document.getElementById('home-tv-look');

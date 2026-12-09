@@ -676,8 +676,24 @@ $config = require dirname(__DIR__) . '/config.php';
                     </label>
                     <button type="button" class="btn" id="home-tv-pin-send">Send code</button>
                 </div>
+                <div class="home-add home-tahoma-add">
+                    <label class="settings-field">
+                        <span class="label">TaHoma PIN</span>
+                        <input type="text" id="home-tahoma-pin" spellcheck="false" autocomplete="off" placeholder="xxxx-xxxx-xxxx" maxlength="14">
+                    </label>
+                    <label class="settings-field">
+                        <span class="label">Host (optional)</span>
+                        <input type="text" id="home-tahoma-host" spellcheck="false" autocomplete="off" placeholder="gateway-xxxx-xxxx-xxxx.local or IP">
+                    </label>
+                    <label class="settings-field">
+                        <span class="label">Developer Mode token</span>
+                        <input type="password" id="home-tahoma-token" autocomplete="new-password" placeholder="Leave blank to keep the saved token">
+                    </label>
+                    <button type="button" class="btn" id="home-tahoma-load">Load covers</button>
+                </div>
+                <p id="home-tahoma-status" class="hint hidden" role="status"></p>
                 <p id="home-pair-status" class="hint hidden" role="status"></p>
-                <p class="hint"><strong>Matter device already in Apple Home</strong> (IKEA plug, motion, door/window, Bilresa button, DUBBELKISEL LED driver, …): open the accessory → <strong>Turn On Pairing Mode</strong> → paste that fresh code (XXXX-XXX-XXXX) and tap <strong>Add device</strong> — not the sticker QR, and not Look for devices. Keep a HomePod or Apple TV online for Thread. A DUBBELKISEL shows as a dimmable light (on/off and brightness, no colour). A Bilresa button does not appear in a room. It shows up in Automations as pressed, double pressed, or held. <strong>Hisense TV:</strong> Apple Home does not give this panel a pairing code. Use <strong>Look for TV</strong> or type the TV’s IP, then <strong>Add TV</strong>. Tap <strong>Show code</strong> once and enter the code here. On and Off use that saved login. <strong>Hue:</strong> Hue app → Settings → Smart Home → Matter code (adds the bridge and its lights). Do not pair the same Hue Bridge twice. New Hue bulbs later appear after <strong>Look for devices</strong> (wait for it to finish), or on the next hunt (~15 minutes). Check Hidden before pairing anything again.</p>
+                <p class="hint"><strong>Matter device already in Apple Home</strong> (IKEA plug, motion, door/window, Bilresa button, DUBBELKISEL LED driver, …): open the accessory → <strong>Turn On Pairing Mode</strong> → paste that fresh code (XXXX-XXX-XXXX) and tap <strong>Add device</strong> — not the sticker QR, and not Look for devices. Keep a HomePod or Apple TV online for Thread. A DUBBELKISEL shows as a dimmable light (on/off and brightness, no colour). A Bilresa button does not appear in a room. It shows up in Automations as pressed, double pressed, or held. <strong>Hisense TV:</strong> Apple Home does not give this panel a pairing code. Use <strong>Look for TV</strong> or type the TV’s IP, then <strong>Add TV</strong>. Tap <strong>Show code</strong> once and enter the code here. On and Off use that saved login. <strong>Somfy TaHoma:</strong> TaHoma app → Settings → Advanced → Developer Mode → create a local token. Paste the gateway PIN and token here, then <strong>Load covers</strong>. Shutters, awnings, and screens appear as Home tiles with Open / Close / Stop and % open when the motor reports position. <strong>Hue:</strong> Hue app → Settings → Smart Home → Matter code (adds the bridge and its lights). Do not pair the same Hue Bridge twice. New Hue bulbs later appear after <strong>Look for devices</strong> (wait for it to finish), or on the next hunt (~15 minutes). Check Hidden before pairing anything again.</p>
             </div>
             <div id="home-room-add" class="home-room-add">
                 <input type="text" id="home-room-name" placeholder="Kitchen" maxlength="32" aria-label="New room name">

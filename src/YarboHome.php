@@ -23,6 +23,7 @@ final class YarboHome
     public const KIND_TV = 'tv';
     public const KIND_HEATER = 'heater';
     public const KIND_VACUUM = 'vacuum';
+    public const KIND_COVER = 'cover';
     public const KIND_SCENE = 'scene';
     public const CONTACT_DOOR = 'door';
     public const CONTACT_WINDOW = 'window';
@@ -1288,6 +1289,20 @@ final class YarboHome
                 $devices[] = $tv;
             }
         }
+        foreach ((new YarboTahoma($this->projectRoot))->homeRows() as $cover) {
+            $coverId = (string) ($cover['id'] ?? '');
+            if ($coverId === '' || isset($seenIds[$coverId])) {
+                continue;
+            }
+            $seenIds[$coverId] = true;
+            $cover['name'] = (string) ($store['names'][$coverId] ?? $cover['name'] ?? 'Cover');
+            $cover['hidden'] = isset($hidden[$coverId]);
+            if ($cover['hidden']) {
+                $hiddenDevices[] = $cover;
+            } else {
+                $devices[] = $cover;
+            }
+        }
         $devices = self::dropUnavailableNameDuplicates($devices);
         $devices = $this->applyIdOrder($devices, $store['device_order'] ?? []);
         // Last change for door/window contacts in rooms (same store as the Doors tile).
@@ -1896,6 +1911,18 @@ final class YarboHome
         }
         if (str_starts_with($id, YarboHisense::ID_PREFIX)) {
             $result = (new YarboHisense($this->projectRoot))->command($id, $action, $input);
+            if ($result['ok'] ?? false) {
+                $this->rememberCommandTrigger($id, $action, $input, $result);
+            }
+
+            return $result;
+        }
+        if (YarboTahoma::isHomeId($id)) {
+            // Brightness slider on covers = open % (100 = fully open).
+            if ($action === 'brightness' && array_key_exists('brightness', $input) && !array_key_exists('open_pct', $input)) {
+                $input['open_pct'] = $input['brightness'];
+            }
+            $result = (new YarboTahoma($this->projectRoot))->command($id, $action, $input);
             if ($result['ok'] ?? false) {
                 $this->rememberCommandTrigger($id, $action, $input, $result);
             }
@@ -3019,6 +3046,11 @@ final class YarboHome
                 ? ['ok' => true]
                 : ['ok' => false, 'error' => 'That TV is not added'];
         }
+        if (YarboTahoma::isHomeId($id)) {
+            return (new YarboTahoma($this->projectRoot))->remove($id)
+                ? ['ok' => true]
+                : ['ok' => false, 'error' => 'That TaHoma cover is not added'];
+        }
         if (YarboUnifi::isHomeId($id)) {
             return $this->hideDevice($id, true);
         }
@@ -3753,7 +3785,7 @@ final class YarboHome
             if ($id === '') {
                 continue;
             }
-            if (YarboUnifi::isHomeId($id) || str_starts_with($id, YarboHisense::ID_PREFIX)) {
+            if (YarboUnifi::isHomeId($id) || str_starts_with($id, YarboHisense::ID_PREFIX) || YarboTahoma::isHomeId($id)) {
                 $serial[] = $payload;
             } else {
                 $matter[] = $payload;
@@ -4755,6 +4787,12 @@ final class YarboHome
         if (str_starts_with($id, YarboHisense::ID_PREFIX) || $kind === self::KIND_TV) {
             return in_array($action, ['on', 'off', 'toggle', 'input'], true);
         }
+        if (YarboTahoma::isHomeId($id) || $kind === self::KIND_COVER) {
+            return in_array($action, [
+                'on', 'off', 'toggle', 'open', 'close', 'stop', 'my',
+                'brightness', 'position', 'set_position', 'open_pct',
+            ], true);
+        }
         if ($kind === self::KIND_BUTTON) {
             return false;
         }
@@ -5006,6 +5044,13 @@ final class YarboHome
                 continue;
             }
             $out[] = $tv;
+        }
+        foreach ((new YarboTahoma($this->projectRoot))->homeRows() as $cover) {
+            $coverId = (string) ($cover['id'] ?? '');
+            if ($coverId === '' || isset($seen[$coverId])) {
+                continue;
+            }
+            $out[] = $cover;
         }
 
         return $out;
