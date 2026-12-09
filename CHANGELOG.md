@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.226] - 2026-12-09
+
+### Added
+- Mac helper `scripts/pi_sd_rescue_mac.sh`: insert the old Pi SD, run with `--wait` — mounts the Linux (ext4) partition (macFUSE/ext4fuse), copies `config.php` + `data/`, and builds `yarbo-home-backup.json` on the Desktop for Home ⚙️ restore.
+
 ## [5.0.225] - 2026-12-09
 
 ### Added

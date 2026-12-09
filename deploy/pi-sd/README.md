@@ -13,6 +13,25 @@ Prepare a **new Raspberry Pi OS** card so first boot installs the panel (systemd
 
 If the old SD still mounts on a laptop, copy `config.php` and `data/` off it **before** or **after** first boot and restore them onto `~/yarbo/`.
 
+### Rescue the old SD on a Mac (automatic)
+
+The panel files sit on the **Linux (ext4) root** partition — not the small `bootfs` volume. macOS needs **macFUSE + ext4fuse** to read that. From a clone of this repo:
+
+```bash
+./scripts/pi_sd_rescue_mac.sh --wait
+```
+
+Or download the script alone, insert the old card, then:
+
+```bash
+curl -fsSL -o ~/Desktop/pi_sd_rescue_mac.sh \
+  https://raw.githubusercontent.com/martyndix/yarbo-control-panel/main/scripts/pi_sd_rescue_mac.sh
+chmod +x ~/Desktop/pi_sd_rescue_mac.sh
+~/Desktop/pi_sd_rescue_mac.sh --wait
+```
+
+It mounts the Linux partition (offers Homebrew install of macFUSE/ext4fuse if needed), finds `~/yarbo` (or similar), and writes a dated folder on your Desktop with `config.php`, `data/`, `yarbo-home-backup.json`, and `NEXT-STEPS.txt`. Use **Home → ⚙️ → Restore stable IDs only** with that JSON after the new Pi is up if you only need UniFi/rooms/scenes without the old Matter fabric.
+
 UniFi fixed IP **192.168.20.253** is tied to the Pi’s **Ethernet MAC**, not the SD — DHCP should get the same address again.
 
 ## Fast path (recommended)
@@ -77,6 +96,8 @@ sudo systemctl stop yarbo-panel
 sudo systemctl start yarbo-panel
 ```
 
+Or, after `pi_sd_rescue_mac.sh`, follow `NEXT-STEPS.txt` in the Desktop rescue folder (scp + optional **Restore stable IDs only**).
+
 ## Files
 
 | File | Role |
@@ -84,6 +105,7 @@ sudo systemctl start yarbo-panel
 | `scripts/pi_sd_pack.sh` | Builds zip + `yarbo-panel.tgz` |
 | `scripts/pi_sd_attach_boot.sh` | Copies kit onto bootfs; hooks `firstrun.sh` without wiping Imager user |
 | `scripts/pi_sd_bootstrap.sh` | Root installer on the Pi |
+| `scripts/pi_sd_rescue_mac.sh` | On a Mac: mount old SD Linux partition and copy `config.php` + `data/` (+ Home backup JSON) |
 | `deploy/pi-sd/user-data` | Optional cloud-init if there is **no** `firstrun.sh` |
 
 ## Notes
