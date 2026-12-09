@@ -404,33 +404,41 @@ PY
     fi
   fi
 
+  local zip_path="${dest}.zip"
+  if have ditto; then
+    rm -f "$zip_path"
+    ditto -c -k --sequesterRsrc --keepParent "$dest" "$zip_path" 2>/dev/null \
+      || (cd "$(dirname "$dest")" && zip -r -q "$zip_path" "$(basename "$dest")")
+  elif have zip; then
+    rm -f "$zip_path"
+    (cd "$(dirname "$dest")" && zip -r -q "$zip_path" "$(basename "$dest")")
+  else
+    zip_path=""
+  fi
+  if [[ -n "$zip_path" && -f "$zip_path" ]]; then
+    log "==> Zip for panel upload: $zip_path"
+  fi
+
   cat >"$dest/NEXT-STEPS.txt" <<EOF
 Yarbo SD rescue — next steps
 ============================
 
 Files are in:
   $dest
+$([ -n "$zip_path" ] && [ -f "$zip_path" ] && echo "Zip for upload: $zip_path")
 
-1) Finish the new Pi first-boot (see deploy/pi-sd/README.md), or install the panel normally.
+Preferred (web UI — no scp):
+1) Bring the new Pi up (first-boot kit or install).
+2) Open the panel → Settings → Recovery.
+3) Upload the .zip (or yarbo-home-backup.json alone).
+4) Leave “Stable IDs only” and module configs ticked; Apply restore.
+5) Settings → Updates → Restart panel if you also restored Matter or logins.
 
-2) Stop the panel on the Pi, then copy secrets + data back:
+Manual (scp) still works if you prefer:
 
   scp -r "$dest/config.php" USER@PI:~/yarbo/config.php
   scp -r "$dest/data" USER@PI:~/yarbo/
   ssh USER@PI 'sudo chown -R USER:USER ~/yarbo/config.php ~/yarbo/data && sudo systemctl restart yarbo-panel'
-
-   (Replace USER / PI with your SSH user and hostname or 192.168.20.253.)
-
-3) Home rooms / scenes / UniFi ids without copying the whole Matter fabric:
-
-  - Open Home → ⚙️ → Restore stable IDs only
-  - Choose yarbo-home-backup.json from this folder
-
-4) If Matter lights stay empty after copying data/matter-server/, you may still need
-   Hue Look for devices / re-pair. UniFi and TaHoma ids are stable.
-
-5) TaHoma: if data/tahoma.json was rescued, covers return after panel restart.
-   Otherwise: Home ⚙️ → PIN + Developer Mode token → Load covers.
 
 Keep this folder somewhere safe — it contains passwords and API tokens.
 EOF
@@ -471,6 +479,7 @@ log ""
 log "Done."
 log "  Folder:  $OUT"
 log "  Backup:  $OUT/yarbo-home-backup.json"
+[[ -f "${OUT}.zip" ]] && log "  Zip:     ${OUT}.zip  ← Settings → Recovery on the new Pi"
 log "  Guide:   $OUT/NEXT-STEPS.txt"
 log ""
 if have open; then

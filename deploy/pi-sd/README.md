@@ -30,7 +30,9 @@ chmod +x ~/Desktop/pi_sd_rescue_mac.sh
 ~/Desktop/pi_sd_rescue_mac.sh --wait
 ```
 
-It mounts the Linux partition (offers Homebrew install of macFUSE/ext4fuse if needed), finds `~/yarbo` (or similar), and writes a dated folder on your Desktop with `config.php`, `data/`, `yarbo-home-backup.json`, and `NEXT-STEPS.txt`. Use **Home → ⚙️ → Restore stable IDs only** with that JSON after the new Pi is up if you only need UniFi/rooms/scenes without the old Matter fabric.
+It mounts the Linux partition (offers Homebrew install of macFUSE/ext4fuse if needed), finds `~/yarbo` (or similar), and writes a dated folder on your Desktop with `config.php`, `data/`, `yarbo-home-backup.json`, a `.zip` of that folder, and `NEXT-STEPS.txt`.
+
+On the new Pi: **Settings → Recovery** → upload the `.zip` → leave **Stable IDs only** and module configs ticked → **Apply restore**. That brings back rooms/scenes, UniFi / TaHoma / Hisense / Powerwall / Vestaboard / Paper / hub / cloud logins without scp. Optionally tick Matter fabric if you want to try keeping Hue pairings, then Restart panel.
 
 UniFi fixed IP **192.168.20.253** is tied to the Pi’s **Ethernet MAC**, not the SD — DHCP should get the same address again.
 

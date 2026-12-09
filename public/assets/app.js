@@ -19819,6 +19819,190 @@ document.querySelector('.settings-nav')?.addEventListener('click', (event) => {
     const btn = event.target.closest('[data-settings-nav]');
     if (!btn) return;
     showSettingsPane(btn.getAttribute('data-settings-nav') || 'connection');
+    if (btn.getAttribute('data-settings-nav') === 'recovery') {
+        void refreshSdRescueStatus();
+    }
+});
+
+function sdRescueSetUploadStatus(text, kind) {
+    const el = document.getElementById('settings-sd-rescue-upload-status');
+    if (!el) return;
+    el.textContent = text || '';
+    el.classList.toggle('error', kind === 'error');
+}
+
+function sdRescueSetResult(text, kind) {
+    const el = document.getElementById('settings-sd-rescue-result');
+    if (!el) return;
+    const msg = String(text || '').trim();
+    el.textContent = msg;
+    el.classList.toggle('hidden', !msg);
+    el.classList.toggle('error', kind === 'error');
+    el.classList.toggle('success', kind === 'success');
+}
+
+function sdRescueInventoryHtml(inv) {
+    if (!inv || typeof inv !== 'object') return 'Nothing detected.';
+    const bits = [];
+    if (inv.home_backup) bits.push('yarbo-home-backup.json');
+    else if (inv.home_json) bits.push('data/home.json');
+    if (inv.home_automations) bits.push('automations');
+    if (inv.config_php) bits.push('config.php');
+    if (inv.cloud_config) bits.push('cloud login');
+    if (inv.matter_server) bits.push('Matter fabric');
+    const modules = Array.isArray(inv.modules) ? inv.modules : [];
+    const dirs = Array.isArray(inv.dirs) ? inv.dirs : [];
+    if (modules.length) bits.push(`${modules.length} config file${modules.length === 1 ? '' : 's'}`);
+    if (dirs.length) bits.push(dirs.map((d) => `data/${d}/`).join(', '));
+    return bits.length ? bits.join(' · ') : 'Rescue uploaded, but no known files matched.';
+}
+
+function showSdRescueOptions(data) {
+    const wrap = document.getElementById('settings-sd-rescue-options');
+    const invEl = document.getElementById('settings-sd-rescue-inventory');
+    const clearBtn = document.getElementById('settings-sd-rescue-clear');
+    if (!wrap) return;
+    const inv = data?.inventory || {};
+    const defaults = data?.defaults || {};
+    if (invEl) invEl.textContent = sdRescueInventoryHtml(inv);
+    const set = (id, on) => {
+        const el = document.getElementById(id);
+        if (el) el.checked = Boolean(on);
+    };
+    set('settings-sd-rescue-home', defaults.home !== false);
+    set('settings-sd-rescue-stable', defaults.home_stable_only !== false);
+    set('settings-sd-rescue-modules', defaults.modules !== false);
+    set('settings-sd-rescue-login', defaults.yarbo_login !== false);
+    set('settings-sd-rescue-matter', Boolean(defaults.matter));
+    wrap.classList.remove('hidden');
+    if (clearBtn) clearBtn.disabled = false;
+}
+
+function hideSdRescueOptions() {
+    document.getElementById('settings-sd-rescue-options')?.classList.add('hidden');
+    const clearBtn = document.getElementById('settings-sd-rescue-clear');
+    if (clearBtn) clearBtn.disabled = true;
+    const file = document.getElementById('settings-sd-rescue-file');
+    if (file) file.value = '';
+}
+
+async function refreshSdRescueStatus() {
+    try {
+        const res = await fetch('/api/sd_rescue.php');
+        const data = await parseJsonResponse(res);
+        if (data?.staged) {
+            showSdRescueOptions(data);
+            sdRescueSetUploadStatus('Previous upload still staged — apply or clear it.');
+        }
+    } catch (_) {
+        /* optional */
+    }
+}
+
+async function uploadSdRescue() {
+    const fileInput = document.getElementById('settings-sd-rescue-file');
+    const file = fileInput?.files?.[0];
+    const btn = document.getElementById('settings-sd-rescue-upload');
+    if (!file) {
+        sdRescueSetUploadStatus('Choose a .zip or yarbo-home-backup.json first', 'error');
+        return;
+    }
+    if (btn) btn.disabled = true;
+    sdRescueSetUploadStatus('Uploading…');
+    sdRescueSetResult('');
+    try {
+        const body = new FormData();
+        body.append('action', 'upload');
+        body.append('rescue', file);
+        const res = await fetch('/api/sd_rescue.php', { method: 'POST', body });
+        const data = await parseJsonResponse(res);
+        if (!data?.ok) throw new Error(data?.error || 'Upload failed');
+        showSdRescueOptions(data);
+        sdRescueSetUploadStatus(data.message || 'Ready to apply');
+        showToast('Rescue uploaded', 'success');
+    } catch (err) {
+        hideSdRescueOptions();
+        sdRescueSetUploadStatus(err.message || 'Upload failed', 'error');
+        showToast(err.message || 'Upload failed', 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function applySdRescue() {
+    const btn = document.getElementById('settings-sd-rescue-apply');
+    if (btn) btn.disabled = true;
+    sdRescueSetResult('Restoring…');
+    try {
+        const checked = (id) => Boolean(document.getElementById(id)?.checked);
+        const res = await fetch('/api/sd_rescue.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                action: 'apply',
+                home: checked('settings-sd-rescue-home'),
+                home_stable_only: checked('settings-sd-rescue-stable'),
+                modules: checked('settings-sd-rescue-modules'),
+                yarbo_login: checked('settings-sd-rescue-login'),
+                matter: checked('settings-sd-rescue-matter'),
+            }),
+        });
+        const data = await parseJsonResponse(res);
+        if (!data?.ok && !(Array.isArray(data?.applied) && data.applied.length)) {
+            throw new Error(data?.error || 'Restore failed');
+        }
+        const lines = [];
+        if (Array.isArray(data.applied) && data.applied.length) {
+            lines.push('Applied:\n- ' + data.applied.join('\n- '));
+        }
+        if (Array.isArray(data.skipped) && data.skipped.length) {
+            lines.push('Skipped:\n- ' + data.skipped.join('\n- '));
+        }
+        if (Array.isArray(data.errors) && data.errors.length) {
+            lines.push('Issues:\n- ' + data.errors.join('\n- '));
+        }
+        if (data.restart_hint) {
+            lines.push('Tip: Settings → Updates → Restart panel so Matter / UniFi / logins reload.');
+        }
+        sdRescueSetResult(lines.join('\n\n') || (data.message || 'Done'), data.errors?.length ? 'error' : 'success');
+        showToast(data.message || 'Restore finished', data.errors?.length ? 'error' : 'success');
+        try {
+            await loadSettings();
+        } catch (_) {
+            /* settings refresh optional */
+        }
+        try {
+            await loadHomeDashboard({ force: true, replace: true });
+        } catch (_) {
+            /* home may be off */
+        }
+    } catch (err) {
+        sdRescueSetResult(err.message || 'Restore failed', 'error');
+        showToast(err.message || 'Restore failed', 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+document.getElementById('settings-sd-rescue-upload')?.addEventListener('click', () => {
+    void uploadSdRescue();
+});
+document.getElementById('settings-sd-rescue-apply')?.addEventListener('click', () => {
+    void applySdRescue();
+});
+document.getElementById('settings-sd-rescue-clear')?.addEventListener('click', async () => {
+    try {
+        await fetch('/api/sd_rescue.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'clear' }),
+        });
+    } catch (_) {
+        /* ignore */
+    }
+    hideSdRescueOptions();
+    sdRescueSetUploadStatus('Cleared');
+    sdRescueSetResult('');
 });
 window.addEventListener('hashchange', () => {
     const pane = settingsHashPane();

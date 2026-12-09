@@ -975,6 +975,7 @@ $config = require dirname(__DIR__) . '/config.php';
                         <button type="button" class="settings-nav-btn" data-settings-nav="vestaboard">Vestaboard</button>
                         <button type="button" class="settings-nav-btn" data-settings-nav="papermono">E-paper</button>
                         <button type="button" class="settings-nav-btn" data-settings-nav="appearance">Appearance</button>
+                        <button type="button" class="settings-nav-btn" data-settings-nav="recovery">Recovery</button>
                         <button type="button" class="settings-nav-btn" data-settings-nav="updates">Updates</button>
                     </nav>
                     <div class="settings-page-pane">
@@ -2301,6 +2302,48 @@ $config = require dirname(__DIR__) . '/config.php';
                                 </div>
                             </fieldset>
                             <button type="button" class="btn btn-secondary" id="settings-reset-layout">Reset dashboard layout</button>
+                        </section>
+
+                        <section class="settings-section hidden" id="settings-recovery-section" data-settings-pane="recovery">
+                            <h3 class="settings-subtitle">SD card rescue</h3>
+                            <p class="hint">After <code>pi_sd_rescue_mac.sh</code> on your Mac, zip the Desktop rescue folder (or use the zip it writes) and upload it here. This restores Home rooms/scenes, UniFi / TaHoma / Hisense / Powerwall / Vestaboard / Paper / hub / cloud logins from <code>data/</code>, and optionally the Matter fabric — without scp. Prefer <strong>stable IDs only</strong> for Home after a blank SD.</p>
+                            <label class="settings-field">
+                                <span class="label">Rescue zip or Home backup JSON</span>
+                                <input type="file" id="settings-sd-rescue-file" accept=".zip,application/zip,.json,application/json">
+                            </label>
+                            <div class="settings-update-actions">
+                                <button type="button" class="btn" id="settings-sd-rescue-upload">Upload</button>
+                                <button type="button" class="btn btn-secondary" id="settings-sd-rescue-clear" disabled>Clear upload</button>
+                            </div>
+                            <p id="settings-sd-rescue-upload-status" class="hint" role="status"></p>
+                            <div id="settings-sd-rescue-options" class="settings-sd-rescue-options hidden">
+                                <h3 class="settings-subtitle">Found in upload</h3>
+                                <p id="settings-sd-rescue-inventory" class="hint"></p>
+                                <label class="settings-field settings-checkbox">
+                                    <input type="checkbox" id="settings-sd-rescue-home" checked>
+                                    <span>Home rooms, scenes, HOUSE buttons, automations</span>
+                                </label>
+                                <label class="settings-field settings-checkbox">
+                                    <input type="checkbox" id="settings-sd-rescue-stable" checked>
+                                    <span>Stable IDs only (recommended after a new Matter fabric — keeps UniFi / TaHoma, skips old Hue/IKEA node ids)</span>
+                                </label>
+                                <label class="settings-field settings-checkbox">
+                                    <input type="checkbox" id="settings-sd-rescue-modules" checked>
+                                    <span>Module configs (UniFi, TaHoma, Hisense, Powerwall, Vestaboard, Paper, hub, cloud, radio, HomePod…)</span>
+                                </label>
+                                <label class="settings-field settings-checkbox">
+                                    <input type="checkbox" id="settings-sd-rescue-login" checked>
+                                    <span>Yarbo serial / broker / cloud email+password</span>
+                                </label>
+                                <label class="settings-field settings-checkbox">
+                                    <input type="checkbox" id="settings-sd-rescue-matter">
+                                    <span>Matter fabric (<code>data/matter-server</code>) — try only if you want to keep Hue pairings; then Restart panel</span>
+                                </label>
+                                <div class="settings-update-actions">
+                                    <button type="button" class="btn" id="settings-sd-rescue-apply">Apply restore</button>
+                                </div>
+                            </div>
+                            <p id="settings-sd-rescue-result" class="settings-cloud-result hidden" role="status"></p>
                         </section>
 
                         <section class="settings-section" id="settings-update-section" data-settings-pane="updates">
