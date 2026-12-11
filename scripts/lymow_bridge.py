@@ -47,11 +47,13 @@ from lymow_protocol import (  # noqa: E402
 # Reusing the EU client in another region returns ResourceNotFoundException.
 CLIENT_ID = "3h1sqv3hishjiofbv8giskjgb0"  # eu-west-1 (legacy default)
 REGIONS = ["eu-west-1", "us-east-2", "ap-southeast-2", "ap-east-1"]
+OAUTH_REDIRECT_URI = "myapp://callback/"
 REGION_CONFIG: dict[str, dict[str, str | None]] = {
     "eu-west-1": {
         "client_id": "3h1sqv3hishjiofbv8giskjgb0",
         "user_pool_id": "eu-west-1_6qNPbnrrd",
         "identity_pool_id": "eu-west-1:c905a69c-0153-401a-a879-0c50b892015b",
+        "hosted_ui_domain": "eu-auth.lymow.com",
         "iot_host": "a3j5zqqo5iuph9-ats.iot.eu-west-1.amazonaws.com",
         "api_device_list": "asjqh5wbtj",
         "api_device_info": "6ghz1zkccg",
@@ -61,6 +63,7 @@ REGION_CONFIG: dict[str, dict[str, str | None]] = {
         "client_id": "3ftv5jumkv375hic8dpdqodj8n",
         "user_pool_id": "us-east-2_GAyiLkZQf",
         "identity_pool_id": "us-east-2:037db699-5df0-4ed2-92b8-0dd0f1843918",
+        "hosted_ui_domain": "us-auth.lymow.com",
         "iot_host": "a3j5zqqo5iuph9-ats.iot.us-east-2.amazonaws.com",
         "api_device_list": "453ahng0z4",
         "api_device_info": "xuw7gtx113",
@@ -70,6 +73,7 @@ REGION_CONFIG: dict[str, dict[str, str | None]] = {
         "client_id": "2ch3nqqr0usf5sadvcrj2hp6ll",
         "user_pool_id": "ap-southeast-2_vNriuUNeQ",
         "identity_pool_id": "ap-southeast-2:87d0fe24-16af-4189-b02f-984a7ed14ee0",
+        "hosted_ui_domain": "ap-auth.lymow.com",
         "iot_host": "a3j5zqqo5iuph9-ats.iot.ap-southeast-2.amazonaws.com",
         "api_device_list": "1sfa49lnl8",
         "api_device_info": "7k2iuc99h7",
@@ -79,6 +83,7 @@ REGION_CONFIG: dict[str, dict[str, str | None]] = {
         "client_id": "46mirppdlu6mrbjd5bkiil0n20",
         "user_pool_id": "ap-east-1_23Lf1WZer",
         "identity_pool_id": "ap-east-1:3e9265aa-f564-4083-8e1e-988e6cfdc446",
+        "hosted_ui_domain": "lymow.auth.ap-east-1.amazoncognito.com",
         "iot_host": "a3j5zqqo5iuph9-ats.iot.ap-east-1.amazonaws.com",
         "api_device_list": "08ydw34dfj",
         "api_device_info": "i1pbnu30si",
@@ -180,6 +185,114 @@ def _http_json(url: str, payload: dict[str, Any] | None, headers: dict[str, str]
     if not isinstance(decoded, dict) and not isinstance(decoded, list):
         raise RuntimeError("Unexpected JSON from Lymow")
     return decoded  # type: ignore[return-value]
+
+
+def _http_form(url: str, fields: dict[str, str]) -> dict[str, Any]:
+    data = urllib.parse.urlencode(fields).encode()
+    req = urllib.request.Request(
+        url,
+        data=data,
+        method="POST",
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"HTTP {exc.code}: {err_body[:400]}") from exc
+    decoded = json.loads(body) if body else {}
+    if not isinstance(decoded, dict):
+        raise RuntimeError("Unexpected OAuth token response")
+    return decoded
+
+
+def oauth_authorize_url(region: str, *, identity_provider: str | None = "SignInWithApple") -> str:
+    """Cognito Hosted UI URL for Apple/Google. Cognito only allows myapp://callback/."""
+    if region not in REGION_CONFIG:
+        raise RuntimeError("Pick a Lymow region (Europe / North America / Australia / Asia) — Auto is not enough for Apple sign-in.")
+    cfg = REGION_CONFIG[region]
+    domain = cfg.get("hosted_ui_domain")
+    client_id = cfg.get("client_id")
+    if not domain or not client_id:
+        raise RuntimeError(f"No Cognito Hosted UI for {region}")
+    params: dict[str, str] = {
+        "client_id": client_id,
+        "response_type": "code",
+        "scope": "openid aws.cognito.signin.user.admin",
+        "redirect_uri": OAUTH_REDIRECT_URI,
+    }
+    if identity_provider:
+        params["identity_provider"] = identity_provider
+        return f"https://{domain}/oauth2/authorize?{urllib.parse.urlencode(params)}"
+    return f"https://{domain}/login?{urllib.parse.urlencode(params)}"
+
+
+def extract_oauth_code(pasted: str) -> str:
+    text = str(pasted or "").strip()
+    if not text:
+        raise RuntimeError("Paste the myapp://callback/… URL (or the code= value) from the failed browser redirect.")
+    if text.startswith("myapp://") or "code=" in text:
+        query = text.split("?", 1)[1] if "?" in text else text
+        qs = urllib.parse.parse_qs(query)
+        code = (qs.get("code") or [None])[0]
+        if code:
+            return str(code)
+        raise RuntimeError("No code= found in the pasted callback URL.")
+    return text
+
+
+def exchange_oauth_code(code: str, region: str) -> dict[str, Any]:
+    cfg = REGION_CONFIG[region]
+    domain = cfg.get("hosted_ui_domain")
+    client_id = cfg.get("client_id")
+    if not domain or not client_id:
+        raise RuntimeError(f"No Cognito Hosted UI for {region}")
+    body = _http_form(
+        f"https://{domain}/oauth2/token",
+        {
+            "grant_type": "authorization_code",
+            "client_id": client_id,
+            "code": code,
+            "redirect_uri": OAUTH_REDIRECT_URI,
+        },
+    )
+    if "id_token" not in body or "access_token" not in body:
+        raise RuntimeError(f"OAuth exchange returned no tokens: {body}")
+    return {
+        "IdToken": body["id_token"],
+        "AccessToken": body["access_token"],
+        "RefreshToken": body.get("refresh_token", ""),
+        "ExpiresIn": int(body.get("expires_in") or 3600),
+        "region": region,
+    }
+
+
+def refresh_oauth_tokens(refresh_token: str, region: str) -> dict[str, Any]:
+    """Federated refresh must use Hosted UI /oauth2/token (not InitiateAuth)."""
+    cfg = REGION_CONFIG[region]
+    domain = cfg.get("hosted_ui_domain")
+    client_id = cfg.get("client_id")
+    if not domain or not client_id:
+        raise RuntimeError(f"No Cognito Hosted UI for {region}")
+    body = _http_form(
+        f"https://{domain}/oauth2/token",
+        {
+            "grant_type": "refresh_token",
+            "client_id": client_id,
+            "refresh_token": refresh_token,
+        },
+    )
+    if "id_token" not in body or "access_token" not in body:
+        raise RuntimeError(f"OAuth refresh returned no tokens: {body}")
+    result = {
+        "IdToken": body["id_token"],
+        "AccessToken": body["access_token"],
+        "ExpiresIn": int(body.get("expires_in") or 3600),
+    }
+    if body.get("refresh_token"):
+        result["RefreshToken"] = body["refresh_token"]
+    return result
 
 
 def cognito_post(region: str, target: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -335,10 +448,23 @@ def save_config(path: Path, data: dict[str, Any]) -> None:
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
+def _apply_tokens(config: dict[str, Any], tokens: dict[str, Any], region: str, *, auth_method: str | None = None) -> dict[str, Any]:
+    config["region"] = region
+    config["access_token"] = tokens["AccessToken"]
+    config["id_token"] = tokens.get("IdToken", config.get("id_token", ""))
+    if tokens.get("RefreshToken"):
+        config["refresh_token"] = tokens["RefreshToken"]
+    config["access_expires_at"] = int(time.time()) + max(60, int(tokens.get("ExpiresIn") or 3600) - 60)
+    if auth_method:
+        config["auth_method"] = auth_method
+    return config
+
+
 def ensure_tokens(config: dict[str, Any]) -> dict[str, Any]:
     access = str(config.get("access_token") or "")
     refresh = str(config.get("refresh_token") or "")
     expires = int(config.get("access_expires_at") or 0)
+    auth_method = str(config.get("auth_method") or "").strip().lower()
     if access and expires > time.time() + 60:
         config["region"] = resolved_region(config)
         return config
@@ -351,22 +477,33 @@ def ensure_tokens(config: dict[str, Any]) -> dict[str, Any]:
             if not REGION_CONFIG[candidate].get("user_pool_id"):
                 continue
             try:
-                tokens = refresh_tokens(refresh, candidate)
-                config["region"] = candidate
-                config["access_token"] = tokens["AccessToken"]
-                config["id_token"] = tokens.get("IdToken", config.get("id_token", ""))
-                if tokens.get("RefreshToken"):
-                    config["refresh_token"] = tokens["RefreshToken"]
-                config["access_expires_at"] = int(time.time()) + max(60, int(tokens.get("ExpiresIn") or 3600) - 60)
-                return config
+                if auth_method == "oauth":
+                    tokens = refresh_oauth_tokens(refresh, candidate)
+                else:
+                    try:
+                        tokens = refresh_tokens(refresh, candidate)
+                    except Exception:
+                        # Federated refresh tokens often only work via Hosted UI.
+                        tokens = refresh_oauth_tokens(refresh, candidate)
+                        auth_method = "oauth"
+                return _apply_tokens(config, tokens, candidate, auth_method=auth_method or None)
             except Exception as exc:  # noqa: BLE001
                 last_error = _auth_error_message(exc, candidate)
-        if not str(config.get("email") or "") or not str(config.get("password") or ""):
-            raise RuntimeError(last_error)
+        if auth_method == "oauth" or not str(config.get("email") or "") or not str(config.get("password") or ""):
+            raise RuntimeError(
+                last_error
+                + (
+                    " Sign in again with Apple / Google (paste a fresh myapp://callback URL)."
+                    if auth_method == "oauth"
+                    else ""
+                )
+            )
+    if auth_method == "oauth":
+        raise RuntimeError("Apple / Google sign-in expired. Open Settings → Lymow and paste a fresh callback URL.")
     email = str(config.get("email") or "")
     password = str(config.get("password") or "")
     if not email or not password:
-        raise RuntimeError("Lymow email and password are required.")
+        raise RuntimeError("Lymow email and password are required (or use Sign in with Apple / Google).")
     preferred = str(config.get("region") or "auto")
     order = region_try_order(preferred, allow_fallback=preferred in ("", "auto"))
     last_error = "Login failed"
@@ -375,12 +512,12 @@ def ensure_tokens(config: dict[str, Any]) -> dict[str, Any]:
             continue
         try:
             tokens = srp_login(email, password, candidate)
-            config["region"] = candidate
-            config["access_token"] = tokens["AccessToken"]
-            config["id_token"] = tokens.get("IdToken", "")
-            config["refresh_token"] = tokens.get("RefreshToken", refresh)
-            config["access_expires_at"] = int(time.time()) + max(60, int(tokens.get("ExpiresIn") or 86400) - 60)
-            return config
+            return _apply_tokens(
+                config,
+                tokens,
+                candidate,
+                auth_method="password",
+            )
         except Exception as exc:  # noqa: BLE001
             last_error = _auth_error_message(exc, candidate)
     raise RuntimeError(last_error)
@@ -1287,6 +1424,21 @@ def _login_error_message(exc: BaseException) -> str:
     return text
 
 
+def _finish_login(config_path: Path, state_path: Path, config: dict[str, Any]) -> dict[str, Any]:
+    bundle = fetch_device_bundle(config)
+    config["device_thing_name"] = bundle["thing"]
+    config["last_error"] = ""
+    save_config(config_path, config)
+    # Keep Settings → Sign in under the PHP helper budget: a full 35s MQTT
+    # wait after Cognito often caused "Lymow cloud helper timed out." Live
+    # battery comes from the background listener / Refresh.
+    mqtt_state = collect_live_state(config, str(bundle["thing"]), 8.0)
+    state = merge_state(bundle, mqtt_state, read_previous_state(state_path))
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return {"ok": True, "message": "Signed in to Lymow.", "region": config.get("region"), **state}
+
+
 def cmd_login(config_path: Path, state_path: Path) -> int:
     mqtt, err = ensure_paho()
     if mqtt is None:
@@ -1295,18 +1447,56 @@ def cmd_login(config_path: Path, state_path: Path) -> int:
     config = load_config(config_path)
     try:
         config = ensure_tokens(config)
-        bundle = fetch_device_bundle(config)
-        config["device_thing_name"] = bundle["thing"]
-        config["last_error"] = ""
-        save_config(config_path, config)
-        # Keep Settings → Sign in under the PHP helper budget: a full 35s MQTT
-        # wait after Cognito often caused "Lymow cloud helper timed out." Live
-        # battery comes from the background listener / Refresh.
-        mqtt_state = collect_live_state(config, str(bundle["thing"]), 8.0)
-        state = merge_state(bundle, mqtt_state, read_previous_state(state_path))
-        state_path.parent.mkdir(parents=True, exist_ok=True)
-        state_path.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        emit({"ok": True, "message": "Signed in to Lymow.", "region": config.get("region"), **state})
+        emit(_finish_login(config_path, state_path, config))
+        return 0
+    except Exception as exc:  # noqa: BLE001
+        emit({"ok": False, "error": _login_error_message(exc)})
+        return 1
+
+
+def cmd_oauth_url(region: str, identity_provider: str) -> int:
+    try:
+        provider = identity_provider.strip() or "SignInWithApple"
+        if provider.lower() in ("hosted", "login", "any", "all"):
+            provider_arg: str | None = None
+        else:
+            provider_arg = provider
+        url = oauth_authorize_url(region, identity_provider=provider_arg)
+        emit(
+            {
+                "ok": True,
+                "region": region,
+                "identity_provider": provider_arg or "hosted",
+                "oauth_url": url,
+                "redirect_uri": OAUTH_REDIRECT_URI,
+                "message": (
+                    "Open the link, continue with Apple (or Google), then paste the failed "
+                    f"{OAUTH_REDIRECT_URI}… URL back here. Use browser DevTools → Network "
+                    "(Preserve log) if the address bar does not show myapp://."
+                ),
+            }
+        )
+        return 0
+    except Exception as exc:  # noqa: BLE001
+        emit({"ok": False, "error": str(exc)})
+        return 1
+
+
+def cmd_oauth_login(config_path: Path, state_path: Path, region: str, pasted: str) -> int:
+    mqtt, err = ensure_paho()
+    if mqtt is None:
+        emit({"ok": False, "error": err or "Could not install paho-mqtt / websocket-client."})
+        return 1
+    config = load_config(config_path)
+    try:
+        if region not in REGION_CONFIG:
+            raise RuntimeError("Pick Europe / North America / Australia / Asia before Apple sign-in (not Auto).")
+        code = extract_oauth_code(pasted)
+        tokens = exchange_oauth_code(code, region)
+        config = _apply_tokens(config, tokens, region, auth_method="oauth")
+        # Federated accounts often have no Cognito password — drop a stale one.
+        config.pop("password", None)
+        emit(_finish_login(config_path, state_path, config))
         return 0
     except Exception as exc:  # noqa: BLE001
         emit({"ok": False, "error": _login_error_message(exc)})
@@ -1495,10 +1685,24 @@ def cmd_listen(config_path: Path, state_path: Path) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Lymow unofficial cloud bridge")
-    parser.add_argument("command", choices=["deps", "login", "state", "listen", "command", "maps"])
+    parser.add_argument(
+        "command",
+        choices=["deps", "login", "oauth_url", "oauth_login", "state", "listen", "command", "maps"],
+    )
     parser.add_argument("--config", required=True)
     parser.add_argument("--state", default="")
     parser.add_argument("--wait", type=float, default=8.0)
+    parser.add_argument("--region", default="", help="For oauth_url / oauth_login: eu-west-1, …")
+    parser.add_argument(
+        "--provider",
+        default="SignInWithApple",
+        help="For oauth_url: SignInWithApple, Google, or hosted",
+    )
+    parser.add_argument(
+        "--code",
+        default="",
+        help="For oauth_login: pasted myapp://callback URL or bare code",
+    )
     parser.add_argument(
         "--action",
         default="",
@@ -1514,6 +1718,12 @@ def main() -> int:
     state_path = Path(args.state) if args.state else config_path.parent / "lymow-state.json"
     if args.command == "deps":
         return cmd_deps()
+    if args.command == "oauth_url":
+        region = str(args.region or "").strip().lower() or "eu-west-1"
+        return cmd_oauth_url(region, str(args.provider or "SignInWithApple"))
+    if args.command == "oauth_login":
+        region = str(args.region or "").strip().lower()
+        return cmd_oauth_login(config_path, state_path, region, str(args.code or ""))
     if args.command == "login":
         return cmd_login(config_path, state_path)
     if args.command == "state":

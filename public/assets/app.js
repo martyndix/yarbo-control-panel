@@ -234,6 +234,9 @@ const els = {
     settingsLymowPassword: document.getElementById('settings-lymow-password'),
     settingsLymowRegion: document.getElementById('settings-lymow-region'),
     settingsLymowLogin: document.getElementById('settings-lymow-login'),
+    settingsLymowApple: document.getElementById('settings-lymow-apple'),
+    settingsLymowOauthCode: document.getElementById('settings-lymow-oauth-code'),
+    settingsLymowOauthLogin: document.getElementById('settings-lymow-oauth-login'),
     settingsLymowResult: document.getElementById('settings-lymow-result'),
     powerwallLoad: document.getElementById('powerwall-load'),
     powerwallSolar: document.getElementById('powerwall-solar'),
@@ -20160,6 +20163,26 @@ els.settingsModulePowerwall?.addEventListener('change', onModuleCheckboxChange);
 els.settingsModuleLymow?.addEventListener('change', onModuleCheckboxChange);
 els.settingsModuleHome?.addEventListener('change', onModuleCheckboxChange);
 els.settingsModuleUnifi?.addEventListener('change', onModuleCheckboxChange);
+function applyLymowLoginSuccess(data) {
+    const msg = data.message || 'Signed in to Lymow.';
+    if (els.settingsLymowResult) {
+        els.settingsLymowResult.textContent = msg;
+        els.settingsLymowResult.className = 'settings-cloud-result success';
+    }
+    if (els.settingsLymowHost && data.host) els.settingsLymowHost.value = data.host;
+    if (els.settingsLymowRegion && data.region) els.settingsLymowRegion.value = data.region;
+    if (els.settingsLymowName) {
+        const found = data.page_name || data.display_name || data.device_name || '';
+        if (found && !els.settingsLymowName.value.trim()) {
+            els.settingsLymowName.value = found;
+        }
+    }
+    if (els.settingsLymowPassword) els.settingsLymowPassword.value = '';
+    if (els.settingsLymowOauthCode) els.settingsLymowOauthCode.value = '';
+    showToast(msg, 'success');
+    updateLymowDashboard(data);
+}
+
 els.settingsLymowLogin?.addEventListener('click', async (e) => {
     const button = e.currentTarget;
     button.disabled = true;
@@ -20190,23 +20213,93 @@ els.settingsLymowLogin?.addEventListener('click', async (e) => {
         });
         const data = await parseJsonResponse(res);
         if (!data.ok) throw new Error(data.error || 'Lymow login failed');
-        const msg = data.message || 'Signed in to Lymow.';
-        if (els.settingsLymowResult) {
-            els.settingsLymowResult.textContent = msg;
-            els.settingsLymowResult.className = 'settings-cloud-result success';
-        }
-        if (els.settingsLymowHost && data.host) els.settingsLymowHost.value = data.host;
-        if (els.settingsLymowName) {
-            const found = data.page_name || data.display_name || data.device_name || '';
-            if (found && !els.settingsLymowName.value.trim()) {
-                els.settingsLymowName.value = found;
-            }
-        }
-        if (els.settingsLymowPassword) els.settingsLymowPassword.value = '';
-        showToast(msg, 'success');
-        updateLymowDashboard(data);
+        applyLymowLoginSuccess(data);
     } catch (err) {
         const message = err.message || 'Lymow login failed';
+        if (els.settingsLymowResult) {
+            els.settingsLymowResult.textContent = message;
+            els.settingsLymowResult.className = 'settings-cloud-result error';
+        }
+        showToast(message, 'error');
+    } finally {
+        button.disabled = false;
+    }
+});
+
+els.settingsLymowApple?.addEventListener('click', async (e) => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    try {
+        let region = els.settingsLymowRegion?.value || 'auto';
+        if (!region || region === 'auto') {
+            region = 'eu-west-1';
+            if (els.settingsLymowRegion) els.settingsLymowRegion.value = region;
+            showToast('Region set to Europe for Apple sign-in — change it if your account is elsewhere.', 'success');
+        }
+        await fetch('/api/lymow.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                action: 'save',
+                lymow_region: region,
+                lymow_host: els.settingsLymowHost?.value.trim() || '',
+                lymow_display_name: els.settingsLymowName?.value.trim() || '',
+                lymow_email: els.settingsLymowEmail?.value.trim() || '',
+            }),
+        });
+        const res = await fetch('/api/lymow.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'oauth_url', region, provider: 'SignInWithApple' }),
+        });
+        const data = await parseJsonResponse(res);
+        if (!data.ok || !data.oauth_url) throw new Error(data.error || 'Could not build Apple sign-in link');
+        if (els.settingsLymowResult) {
+            els.settingsLymowResult.textContent = data.message
+                || 'Sign in with Apple in the new tab, then paste the myapp://callback URL below.';
+            els.settingsLymowResult.className = 'settings-cloud-result';
+            els.settingsLymowResult.classList.remove('hidden');
+        }
+        window.open(data.oauth_url, '_blank', 'noopener');
+        els.settingsLymowOauthCode?.focus();
+    } catch (err) {
+        const message = err.message || 'Could not open Apple sign-in';
+        if (els.settingsLymowResult) {
+            els.settingsLymowResult.textContent = message;
+            els.settingsLymowResult.className = 'settings-cloud-result error';
+            els.settingsLymowResult.classList.remove('hidden');
+        }
+        showToast(message, 'error');
+    } finally {
+        button.disabled = false;
+    }
+});
+
+els.settingsLymowOauthLogin?.addEventListener('click', async (e) => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    if (els.settingsLymowResult) {
+        els.settingsLymowResult.textContent = 'Exchanging Apple / Google code…';
+        els.settingsLymowResult.className = 'settings-cloud-result';
+        els.settingsLymowResult.classList.remove('hidden');
+    }
+    try {
+        const region = els.settingsLymowRegion?.value || '';
+        if (!region || region === 'auto') {
+            throw new Error('Pick Europe / North America / Australia / Asia before completing Apple sign-in.');
+        }
+        const code = els.settingsLymowOauthCode?.value.trim() || '';
+        if (!code) throw new Error('Paste the myapp://callback/?code=… URL first.');
+        const res = await fetch('/api/lymow.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'oauth_login', region, code }),
+        });
+        const data = await parseJsonResponse(res);
+        if (!data.ok) throw new Error(data.error || 'Apple / Google sign-in failed');
+        applyLymowLoginSuccess(data);
+    } catch (err) {
+        const message = err.message || 'Apple / Google sign-in failed';
         if (els.settingsLymowResult) {
             els.settingsLymowResult.textContent = message;
             els.settingsLymowResult.className = 'settings-cloud-result error';

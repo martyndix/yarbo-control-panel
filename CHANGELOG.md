@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.232] - 2026-12-11
+
+### Added
+- Lymow Settings: **Sign in with Apple / Google** via Cognito Hosted UI — open the link, continue with Apple, paste the failed `myapp://callback/?code=…` URL (DevTools → Network if needed). Region must be set (not Auto). Refresh uses the Hosted UI token endpoint for federated sessions.
+
 ## [5.0.231] - 2026-12-11
 
 ### Fixed

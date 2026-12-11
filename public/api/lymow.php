@@ -49,6 +49,16 @@ if ($method === 'POST') {
     if ($action === 'login') {
         json_response($lymow->loginCloud() + ['config' => $lymow->publicView()]);
     }
+    if ($action === 'oauth_url') {
+        $region = isset($input['region']) ? (string) $input['region'] : null;
+        $provider = (string) ($input['provider'] ?? 'SignInWithApple');
+        json_response($lymow->oauthAuthorizeUrl($region, $provider));
+    }
+    if ($action === 'oauth_login') {
+        $code = (string) ($input['code'] ?? $input['oauth_code'] ?? $input['callback'] ?? '');
+        $region = isset($input['region']) ? (string) $input['region'] : null;
+        json_response($lymow->loginOauth($code, $region) + ['config' => $lymow->publicView()]);
+    }
     if ($action === 'refresh_cloud' || $action === 'refresh') {
         $lymow->refreshCloudIfStale();
         json_response(['ok' => true] + $lymow->dashboardPayload() + ['config' => $lymow->publicView()]);

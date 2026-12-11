@@ -9,7 +9,9 @@ Controls use the same unofficial cloud MQTT `userCtrl` codes as [ha-lymow](https
 Settings → **Lymow**:
 
 1. Tick **Lymow** under Settings → Modules. The **Lymow** login section appears just below.
-2. Enter a Lymow **email and password**. Sign in with Apple / Google alone is not supported — set or reset a password in the Lymow app (Forgot password) for that email first.
+2. Sign in with either:
+   - **Email + password** (Lymow account password), or
+   - **Sign in with Apple / Google**: pick Region (Europe if the account was created there) → **Open Apple / Google sign-in** → Continue with Apple → when the browser fails on `myapp://callback/?code=…`, copy that URL from DevTools → Network (Preserve log) → paste it → **Complete Apple / Google sign-in**. The code is single-use and expires in a few minutes.
 3. Region **Auto** tries Europe first, then NA / AU / Asia.
 4. **Sign in / Test Lymow**. The panel installs `paho-mqtt` and `websocket-client` on this host if they are missing (`python3 -m pip install --break-system-packages …`). Battery and work state then come from Lymow cloud MQTT (not the camera). The first reading can take up to a minute.
 
