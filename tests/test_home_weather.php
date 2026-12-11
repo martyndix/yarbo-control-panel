@@ -150,6 +150,9 @@ assert_true(str_contains((string) file_get_contents(__DIR__ . '/../CHANGELOG.md'
 $weatherSrc = (string) file_get_contents(__DIR__ . '/../src/YarboWeather.php');
 assert_true(str_contains($weatherSrc, 'CURL_IPRESOLVE_V4'), 'Open-Meteo prefers IPv4');
 assert_true(str_contains($weatherSrc, 'fetchMetNo') && str_contains($weatherSrc, 'api.met.no'), 'met.no forecast fallback');
+assert_true(str_contains($weatherSrc, 'httpGetCliCurl') && str_contains($weatherSrc, 'curl -4'), 'CLI curl -4 fallback');
+assert_true(str_contains((string) file_get_contents(__DIR__ . '/../scripts/weather_refresh.php'), '--verbose'), 'weather_refresh verbose');
+assert_true(str_contains((string) file_get_contents(__DIR__ . '/../CHANGELOG.md'), '## [5.0.243]'), 'changelog 5.0.243');
 assert_true(str_contains($js, 'homeLocationWeatherMessage'), 'location save shows forecast result');
 assert_true(str_contains($js, 'Weather offline'), 'Vestaboard card explains weather offline');
 

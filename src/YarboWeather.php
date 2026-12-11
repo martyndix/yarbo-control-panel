@@ -356,30 +356,14 @@ final class YarboWeather
 
             return $fn($url);
         }
-        if (function_exists('curl_init')) {
-            $ch = curl_init($url);
-            if ($ch === false) {
-                return null;
-            }
-            $opts = [
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_CONNECTTIMEOUT => 5,
-                CURLOPT_TIMEOUT => 10,
-                CURLOPT_FOLLOWLOCATION => true,
-                CURLOPT_USERAGENT => $ua,
-            ];
-            if (defined('CURL_IPRESOLVE_V4')) {
-                $opts[CURLOPT_IPRESOLVE] = CURL_IPRESOLVE_V4;
-            }
-            curl_setopt_array($ch, $opts);
-            $raw = curl_exec($ch);
-            $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            curl_close($ch);
-            if (!is_string($raw) || $raw === '' || $code < 200 || $code >= 300) {
-                return null;
-            }
-
-            return $raw;
+        $viaExt = $this->httpGetCurlExt($url, $ua);
+        if ($viaExt !== null) {
+            return $viaExt;
+        }
+        // PHP curl/openssl can fail on some Pis while CLI curl -4 works (seen with met.no).
+        $viaCli = $this->httpGetCliCurl($url, $ua);
+        if ($viaCli !== null) {
+            return $viaCli;
         }
         $ctx = stream_context_create([
             'http' => [
@@ -394,6 +378,65 @@ final class YarboWeather
         ]);
         $raw = @file_get_contents($url, false, $ctx);
         if (!is_string($raw) || $raw === '') {
+            return null;
+        }
+        // file_get_contents still returns the body on HTTP errors when ignore_errors is on.
+        if (isset($http_response_header) && is_array($http_response_header)) {
+            $status = (string) ($http_response_header[0] ?? '');
+            if (preg_match('/\s(4\d\d|5\d\d)\s/', $status) === 1) {
+                return null;
+            }
+        }
+
+        return $raw;
+    }
+
+    private function httpGetCurlExt(string $url, string $ua): ?string
+    {
+        if (!function_exists('curl_init')) {
+            return null;
+        }
+        $ch = curl_init($url);
+        if ($ch === false) {
+            return null;
+        }
+        $opts = [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 10,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_USERAGENT => $ua,
+        ];
+        if (defined('CURL_IPRESOLVE_V4')) {
+            $opts[CURLOPT_IPRESOLVE] = CURL_IPRESOLVE_V4;
+        }
+        curl_setopt_array($ch, $opts);
+        $raw = curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if (!is_string($raw) || $raw === '' || $code < 200 || $code >= 300) {
+            return null;
+        }
+
+        return $raw;
+    }
+
+    private function httpGetCliCurl(string $url, string $ua): ?string
+    {
+        if (!is_executable('/usr/bin/curl') && !is_executable('/bin/curl')) {
+            // Still try PATH curl.
+            $which = trim((string) shell_exec('command -v curl 2>/dev/null'));
+            if ($which === '') {
+                return null;
+            }
+        }
+        $cmd = sprintf(
+            'curl -4 -fsS --connect-timeout 5 --max-time 10 -A %s %s 2>/dev/null',
+            escapeshellarg($ua),
+            escapeshellarg($url)
+        );
+        $raw = shell_exec($cmd);
+        if (!is_string($raw) || trim($raw) === '') {
             return null;
         }
 
