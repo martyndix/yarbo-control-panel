@@ -43,11 +43,13 @@ from lymow_protocol import (  # noqa: E402
     wrap_envelope,
 )
 
-CLIENT_ID = "3h1sqv3hishjiofbv8giskjgb0"
+# Per-region Cognito app clients from the official Lymow app / ha-lymow.
+# Reusing the EU client in another region returns ResourceNotFoundException.
+CLIENT_ID = "3h1sqv3hishjiofbv8giskjgb0"  # eu-west-1 (legacy default)
 REGIONS = ["eu-west-1", "us-east-2", "ap-southeast-2", "ap-east-1"]
 REGION_CONFIG: dict[str, dict[str, str | None]] = {
     "eu-west-1": {
-        "client_id": CLIENT_ID,
+        "client_id": "3h1sqv3hishjiofbv8giskjgb0",
         "user_pool_id": "eu-west-1_6qNPbnrrd",
         "identity_pool_id": "eu-west-1:c905a69c-0153-401a-a879-0c50b892015b",
         "iot_host": "a3j5zqqo5iuph9-ats.iot.eu-west-1.amazonaws.com",
@@ -56,31 +58,31 @@ REGION_CONFIG: dict[str, dict[str, str | None]] = {
         "api_map": "3q1zxz98l2",
     },
     "us-east-2": {
-        "client_id": CLIENT_ID,
-        "user_pool_id": None,
+        "client_id": "3ftv5jumkv375hic8dpdqodj8n",
+        "user_pool_id": "us-east-2_GAyiLkZQf",
         "identity_pool_id": "us-east-2:037db699-5df0-4ed2-92b8-0dd0f1843918",
         "iot_host": "a3j5zqqo5iuph9-ats.iot.us-east-2.amazonaws.com",
-        "api_device_list": "zt810q0p60",
-        "api_device_info": "6r8m5rxeth",
-        "api_map": "bpath65iid",
+        "api_device_list": "453ahng0z4",
+        "api_device_info": "xuw7gtx113",
+        "api_map": "suk4e76xe5",
     },
     "ap-southeast-2": {
-        "client_id": CLIENT_ID,
+        "client_id": "2ch3nqqr0usf5sadvcrj2hp6ll",
         "user_pool_id": "ap-southeast-2_vNriuUNeQ",
         "identity_pool_id": "ap-southeast-2:87d0fe24-16af-4189-b02f-984a7ed14ee0",
         "iot_host": "a3j5zqqo5iuph9-ats.iot.ap-southeast-2.amazonaws.com",
-        "api_device_list": "vvikmtssjh",
+        "api_device_list": "1sfa49lnl8",
         "api_device_info": "7k2iuc99h7",
-        "api_map": "l2gobpcoqc",
+        "api_map": "2xipi98nw3",
     },
     "ap-east-1": {
-        "client_id": CLIENT_ID,
+        "client_id": "46mirppdlu6mrbjd5bkiil0n20",
         "user_pool_id": "ap-east-1_23Lf1WZer",
         "identity_pool_id": "ap-east-1:3e9265aa-f564-4083-8e1e-988e6cfdc446",
         "iot_host": "a3j5zqqo5iuph9-ats.iot.ap-east-1.amazonaws.com",
         "api_device_list": "08ydw34dfj",
-        "api_device_info": "m35t3px95i",
-        "api_map": "kdueg6qcwl",
+        "api_device_info": "i1pbnu30si",
+        "api_map": "m35t3px95i",
     },
 }
 
@@ -303,6 +305,31 @@ def resolved_region(config: dict[str, Any]) -> str:
     return "eu-west-1"
 
 
+def region_try_order(preferred: str, *, allow_fallback: bool) -> list[str]:
+    """Regions to attempt for login/refresh.
+
+    Explicit region → only that pool (avoids overwriting real EU auth errors with
+    ResourceNotFoundException from other regions' Cognito clients).
+    Auto / unknown → try every known region with its own client id.
+    """
+    pref = str(preferred or "").strip().lower()
+    if pref in REGION_CONFIG:
+        if allow_fallback:
+            return [pref] + [r for r in REGIONS if r != pref]
+        return [pref]
+    return list(REGIONS)
+
+
+def _auth_error_message(exc: BaseException, region: str) -> str:
+    text = str(exc)
+    if "ResourceNotFoundException" in text and "User pool client" in text:
+        return (
+            f"{text} (Cognito client for {region} — check Region matches the "
+            "region used when the Lymow account was created, or use Auto.)"
+        )
+    return text
+
+
 def save_config(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -317,7 +344,8 @@ def ensure_tokens(config: dict[str, Any]) -> dict[str, Any]:
         return config
     if refresh:
         preferred = str(config.get("region") or "").strip().lower()
-        order = [preferred] + [r for r in REGIONS if r != preferred] if preferred in REGION_CONFIG else list(REGIONS)
+        # Refresh tokens are pool-bound; only fall back when region was auto/unknown.
+        order = region_try_order(preferred, allow_fallback=preferred not in REGION_CONFIG)
         last_error = "Refresh failed"
         for candidate in order:
             if not REGION_CONFIG[candidate].get("user_pool_id"):
@@ -332,7 +360,7 @@ def ensure_tokens(config: dict[str, Any]) -> dict[str, Any]:
                 config["access_expires_at"] = int(time.time()) + max(60, int(tokens.get("ExpiresIn") or 3600) - 60)
                 return config
             except Exception as exc:  # noqa: BLE001
-                last_error = str(exc)
+                last_error = _auth_error_message(exc, candidate)
         if not str(config.get("email") or "") or not str(config.get("password") or ""):
             raise RuntimeError(last_error)
     email = str(config.get("email") or "")
@@ -340,7 +368,7 @@ def ensure_tokens(config: dict[str, Any]) -> dict[str, Any]:
     if not email or not password:
         raise RuntimeError("Lymow email and password are required.")
     preferred = str(config.get("region") or "auto")
-    order = REGIONS if preferred in ("", "auto") else [preferred] + [r for r in REGIONS if r != preferred]
+    order = region_try_order(preferred, allow_fallback=preferred in ("", "auto"))
     last_error = "Login failed"
     for candidate in order:
         if not REGION_CONFIG[candidate].get("user_pool_id"):
@@ -354,7 +382,7 @@ def ensure_tokens(config: dict[str, Any]) -> dict[str, Any]:
             config["access_expires_at"] = int(time.time()) + max(60, int(tokens.get("ExpiresIn") or 86400) - 60)
             return config
         except Exception as exc:  # noqa: BLE001
-            last_error = str(exc)
+            last_error = _auth_error_message(exc, candidate)
     raise RuntimeError(last_error)
 
 
