@@ -383,17 +383,20 @@ final class YarboHomeAutomations
     }
 
     /**
-     * @return array{latitude: ?float, longitude: ?float, source: ?string, needs_coords: bool}
+     * @return array{latitude: ?float, longitude: ?float, source: ?string, needs_coords: bool, saved: bool}
      */
     public function coordsPublic(): array
     {
+        $store = $this->load();
         $resolved = $this->resolveCoords();
+        $saved = $store['latitude'] !== null && $store['longitude'] !== null;
 
         return [
             'latitude' => $resolved['latitude'],
             'longitude' => $resolved['longitude'],
             'source' => $resolved['source'],
             'needs_coords' => $resolved['latitude'] === null || $resolved['longitude'] === null,
+            'saved' => $saved,
         ];
     }
 

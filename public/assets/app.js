@@ -6423,6 +6423,7 @@ async function loadHomeDashboard(opts = {}) {
         } else {
             renderHomeDashboard(data, { replace: Boolean(opts.replace || opts.force) });
         }
+        if (settingsHomeOpen) fillHomeLocationSettings();
         if (autoPageOpen) {
             if (autoDraft) renderHomeAutoTray();
             else renderHomeAutomations();
@@ -10680,48 +10681,137 @@ function homeAutoSunNeedsCoords() {
     return homeAutoUsesSun() && Boolean((homeDash.sun_coords || {}).needs_coords);
 }
 
-function homeAutoFillCoordFields() {
-    const coords = homeDash.sun_coords || {};
-    const lat = document.getElementById('auto-lat');
-    const lon = document.getElementById('auto-lon');
-    if (lat && document.activeElement !== lat) lat.value = coords.latitude ?? '';
-    if (lon && document.activeElement !== lon) lon.value = coords.longitude ?? '';
+function homeLocationCoordsHintText(coords) {
+    const c = coords || homeDash.sun_coords || {};
+    if (c.needs_coords) {
+        return 'Enter latitude and longitude, or tap Use this panel (timezone, the Pi’s public IP, or last Yarbo GPS). HTTP pages cannot use this browser’s GPS.';
+    }
+    if (c.saved || c.source === 'saved') {
+        return 'Using the saved coordinates for Vestaboard Weather, sunrise/sunset, and adaptive lighting. HTTP pages cannot use this browser’s GPS.';
+    }
+    const src = c.source === 'gps'
+        ? 'the last Yarbo GPS'
+        : (c.source === 'ip'
+            ? 'this panel’s public IP'
+            : (c.source === 'timezone' ? 'this timezone (not saved yet — tap Save location to keep it)' : 'a guessed location'));
+    return `Currently using ${src}. Edit the numbers and tap Save location, or Use this panel. HTTP pages cannot use this browser’s GPS.`;
 }
 
 function homeAutoCoordsHintText() {
     const coords = homeDash.sun_coords || {};
     if (coords.needs_coords) {
-        return 'Sunrise and sunset need a location. Use this panel (timezone or the Pi’s public IP), the last Yarbo GPS, or enter latitude and longitude. HTTP pages cannot use this browser’s GPS.';
+        return 'Sunrise and sunset need a location. Set it under Settings → Home (Use this panel, or enter latitude and longitude), then come back.';
     }
     const src = coords.source === 'gps'
         ? 'the last Yarbo GPS'
         : (coords.source === 'ip'
             ? 'this panel’s public IP'
             : (coords.source === 'timezone' ? 'this timezone' : 'the saved coordinates'));
-    return `Sunrise and sunset use ${src}. HTTP pages cannot use this browser’s GPS.`;
+    return `Sunrise and sunset use ${src}. Change it under Settings → Home. HTTP pages cannot use this browser’s GPS.`;
 }
 
-async function homeAutoLocatePanel() {
-    const btn = document.getElementById('auto-geo');
+function fillHomeLocationSettings() {
+    const coords = homeDash.sun_coords || {};
+    const lat = document.getElementById('settings-home-lat');
+    const lon = document.getElementById('settings-home-lon');
+    if (lat && document.activeElement !== lat) {
+        lat.value = Number.isFinite(Number(coords.latitude)) ? Number(coords.latitude) : '';
+    }
+    if (lon && document.activeElement !== lon) {
+        lon.value = Number.isFinite(Number(coords.longitude)) ? Number(coords.longitude) : '';
+    }
+    const hint = document.getElementById('settings-home-location-hint');
+    if (hint) hint.textContent = homeLocationCoordsHintText(coords);
+}
+
+async function ensureHomeLocationCoords() {
+    if (homeDash?.sun_coords) return homeDash.sun_coords;
+    try {
+        const data = await homeApi();
+        if (data?.sun_coords) homeDash.sun_coords = data.sun_coords;
+    } catch {
+        // Settings can still accept manual entry.
+    }
+    return homeDash.sun_coords || {};
+}
+
+async function homeAutoLocatePanel({ toast = true } = {}) {
+    const btn = document.getElementById('settings-home-geo');
     if (btn) btn.disabled = true;
-    const hint = document.getElementById('auto-coords-hint');
+    const hint = document.getElementById('settings-home-location-hint');
+    const result = document.getElementById('settings-home-location-result');
     try {
         const data = await homeApi({ action: 'automation_save', locate: true });
         if (!data.ok) throw new Error(data.error || 'Could not find this panel’s location');
         if (data.sun_coords) homeDash.sun_coords = data.sun_coords;
-        homeAutoFillCoordFields();
+        fillHomeLocationSettings();
+        if (hint) hint.textContent = homeLocationCoordsHintText(data.sun_coords);
+        if (result) {
+            result.textContent = 'Location saved from this panel.';
+            result.className = 'settings-cloud-result success';
+        }
+        if (toast) showToast('Location saved', 'success');
+        if (autoDraft) renderHomeAutoEditor();
+        return data.sun_coords;
+    } catch (err) {
         if (hint) {
-            hint.hidden = false;
-            hint.textContent = homeAutoCoordsHintText();
+            hint.textContent = err.message || 'Could not find this panel’s location. Enter latitude and longitude.';
+        }
+        if (result) {
+            result.textContent = err.message || 'Could not find location';
+            result.className = 'settings-cloud-result error';
+        }
+        if (toast) showToast(err.message || 'Could not find location', 'error');
+        throw err;
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+async function saveHomeLocationSettings() {
+    const lat = Number(document.getElementById('settings-home-lat')?.value);
+    const lon = Number(document.getElementById('settings-home-lon')?.value);
+    const btn = document.getElementById('settings-home-location-save');
+    const result = document.getElementById('settings-home-location-result');
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+        const msg = 'Enter latitude and longitude, or tap Use this panel';
+        if (result) {
+            result.textContent = msg;
+            result.className = 'settings-cloud-result error';
+        }
+        throw new Error(msg);
+    }
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+        const msg = 'Latitude must be −90…90 and longitude −180…180';
+        if (result) {
+            result.textContent = msg;
+            result.className = 'settings-cloud-result error';
+        }
+        throw new Error(msg);
+    }
+    if (btn) btn.disabled = true;
+    if (result) {
+        result.textContent = 'Saving location…';
+        result.className = 'settings-cloud-result hint';
+    }
+    try {
+        const data = await homeApi({ action: 'automation_save', latitude: lat, longitude: lon });
+        if (!data.ok) throw new Error(data.error || 'Could not save location');
+        if (data.sun_coords) homeDash.sun_coords = data.sun_coords;
+        fillHomeLocationSettings();
+        if (result) {
+            result.textContent = `Saved ${lat.toFixed(4)}, ${lon.toFixed(4)}.`;
+            result.className = 'settings-cloud-result success';
         }
         showToast('Location saved', 'success');
         if (autoDraft) renderHomeAutoEditor();
+        return data.sun_coords;
     } catch (err) {
-        if (hint) {
-            hint.hidden = false;
-            hint.textContent = err.message || 'Could not find this panel’s location. Enter latitude and longitude.';
+        if (result) {
+            result.textContent = err.message || 'Could not save location';
+            result.className = 'settings-cloud-result error';
         }
-        showToast(err.message || 'Could not find location', 'error');
+        showToast(err.message || 'Could not save location', 'error');
         throw err;
     } finally {
         if (btn) btn.disabled = false;
@@ -10969,8 +11059,6 @@ function renderHomeAutoEditor() {
         hint.hidden = !sun;
         if (sun) hint.textContent = homeAutoCoordsHintText();
     }
-    document.getElementById('auto-coords')?.classList.toggle('hidden', !sun);
-    homeAutoFillCoordFields();
     document.getElementById('auto-when-chips').innerHTML = homeAutoWhenChipsHtml();
     const thenBulk = document.getElementById('auto-then-bulk');
     if (thenBulk) {
@@ -12542,15 +12630,13 @@ async function homeAutoSave() {
     });
     autoDraft.hold_sec = Math.max(0, Number(document.getElementById('auto-hold-sec')?.value || autoDraft.hold_sec || 0));
     if (homeAutoUsesSun() && homeAutoSunNeedsCoords()) {
-        const lat = Number(document.getElementById('auto-lat')?.value);
-        const lon = Number(document.getElementById('auto-lon')?.value);
-        if (Number.isFinite(lat) && Number.isFinite(lon)) {
-            await homeApi({ action: 'automation_save', latitude: lat, longitude: lon });
-        } else {
-            await homeAutoLocatePanel();
-            if (homeAutoSunNeedsCoords()) {
-                throw new Error('Add latitude and longitude for sunrise and sunset');
-            }
+        try {
+            await homeAutoLocatePanel({ toast: false });
+        } catch {
+            // Fall through to the Settings hint below.
+        }
+        if (homeAutoSunNeedsCoords()) {
+            throw new Error('Set a location under Settings → Home (Save location), then save this automation');
         }
     }
     const data = await homeApi({
@@ -12598,13 +12684,6 @@ function bindHomeAutomations() {
             showToast(err.message || 'Could not save', 'error');
         } finally {
             if (btn) btn.disabled = false;
-        }
-    });
-    document.getElementById('auto-geo')?.addEventListener('click', async () => {
-        try {
-            await homeAutoLocatePanel();
-        } catch {
-            // Toast already shown.
         }
     });
     document.getElementById('auto-name')?.addEventListener('input', () => {
@@ -14735,7 +14814,10 @@ function showSettingsPane(pane, { updateHash = true } = {}) {
         }
     }
     if (id === 'home') {
-        loadHomeDashboard();
+        loadHomeDashboard().finally(() => {
+            fillHomeLocationSettings();
+        });
+        ensureHomeLocationCoords().then(() => fillHomeLocationSettings()).catch(() => fillHomeLocationSettings());
     }
     if (id === 'unifi') {
         loadUnifiDashboard({ silent: true });
@@ -21787,6 +21869,20 @@ document.getElementById('home-setup')?.addEventListener('click', (event) => {
 });
 document.getElementById('settings-home-setup')?.addEventListener('click', (event) => {
     startHomeSetup(event.currentTarget);
+});
+document.getElementById('settings-home-geo')?.addEventListener('click', async () => {
+    try {
+        await homeAutoLocatePanel();
+    } catch {
+        // Toast already shown.
+    }
+});
+document.getElementById('settings-home-location-save')?.addEventListener('click', async () => {
+    try {
+        await saveHomeLocationSettings();
+    } catch {
+        // Toast already shown.
+    }
 });
 document.getElementById('home-pair')?.addEventListener('click', async () => {
     const input = document.getElementById('home-pair-code');

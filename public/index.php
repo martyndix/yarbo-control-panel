@@ -808,21 +808,7 @@ $config = require dirname(__DIR__) . '/config.php';
                     <input type="text" id="auto-name" maxlength="64" autocomplete="off" placeholder="Front door open 5 min → Porch on">
                     <span class="hint">Follows When and Then unless you type a name.</span>
                 </label>
-                <p class="hint" id="auto-coords-hint" hidden>Sunrise and sunset use this timezone, the last Yarbo GPS, or coordinates you enter. HTTP pages cannot use this browser’s GPS.</p>
-                <div id="auto-coords" class="auto-coords hidden">
-                    <label class="settings-field">
-                        <span class="label">Latitude</span>
-                        <input type="number" id="auto-lat" step="0.0001" min="-90" max="90">
-                    </label>
-                    <label class="settings-field">
-                        <span class="label">Longitude</span>
-                        <input type="number" id="auto-lon" step="0.0001" min="-180" max="180">
-                    </label>
-                    <div class="settings-field auto-geo-field">
-                        <span class="label">This panel</span>
-                        <button type="button" class="btn btn-secondary btn-compact" id="auto-geo">Use this panel</button>
-                    </div>
-                </div>
+                <p class="hint" id="auto-coords-hint" hidden>Sunrise and sunset use the location in Settings → Home. HTTP pages cannot use this browser’s GPS.</p>
                 <div class="auto-editor-layout">
                 <div class="auto-builder">
                     <section class="auto-drop" id="auto-when" data-auto-zone="when" aria-label="When">
@@ -1226,6 +1212,26 @@ $config = require dirname(__DIR__) . '/config.php';
                             <button type="button" class="btn" id="settings-home-setup">Set up Matter server</button>
                             <p class="hint">On a Raspberry Pi, Settings → Panel updates installs Docker and starts the Matter server. Tap the button if pairing is not ready yet. Pairing works on the Pi (IPv6 on). See <code>docs/home.md</code>.</p>
                             <p class="hint">Tap ⚙️ on Home for <strong>Download backup</strong> / <strong>Restore from file</strong> — names, rooms, scenes, HOUSE buttons, and automations as a JSON file on this computer.</p>
+                            <h3 class="settings-subtitle">Location</h3>
+                            <p class="hint" id="settings-home-location-hint">Saved latitude and longitude drive Vestaboard Weather, sunrise/sunset automations, and adaptive lighting. HTTP pages cannot use this browser’s GPS.</p>
+                            <div id="settings-home-location" class="auto-coords">
+                                <label class="settings-field">
+                                    <span class="label">Latitude</span>
+                                    <input type="number" id="settings-home-lat" step="0.0001" min="-90" max="90" inputmode="decimal" autocomplete="off">
+                                </label>
+                                <label class="settings-field">
+                                    <span class="label">Longitude</span>
+                                    <input type="number" id="settings-home-lon" step="0.0001" min="-180" max="180" inputmode="decimal" autocomplete="off">
+                                </label>
+                                <div class="settings-field auto-geo-field">
+                                    <span class="label">This panel</span>
+                                    <button type="button" class="btn btn-secondary btn-compact" id="settings-home-geo">Use this panel</button>
+                                </div>
+                            </div>
+                            <div class="settings-update-actions">
+                                <button type="button" class="btn" id="settings-home-location-save">Save location</button>
+                            </div>
+                            <p id="settings-home-location-result" class="settings-cloud-result hint" role="status"></p>
                         </section>
 
                         <section class="settings-section hidden" id="settings-unifi-section" data-settings-pane="unifi">

@@ -976,6 +976,7 @@ assert_true(is_array($delayed) && $delayed !== [], 'off-after still queues when 
 $auto->save(['latitude' => 51.5, 'longitude' => -0.1]);
 $coords = $auto->coordsPublic();
 assert_true($coords['source'] === 'saved' && abs(($coords['latitude'] ?? 0) - 51.5) < 0.01, 'saved coords: ' . json_encode($coords));
+assert_true(!empty($coords['saved']), 'coordsPublic marks saved: ' . json_encode($coords));
 $sunRule = $auto->save([
     'id' => 'a-sun',
     'enabled' => true,
@@ -1954,9 +1955,14 @@ assert_true(str_contains($js, "['scenes', 'Scenes']"), 'scenes group');
 assert_true(str_contains($js, 'homeAutoReadOffAfter'), 'turn-off-after helper');
 assert_true(str_contains($js, "data-auto-starter=\"motion\""), 'motion starter');
 assert_true(str_contains($js, 'homeAutoLocatePanel'), 'panel location helper');
+assert_true(str_contains($js, 'saveHomeLocationSettings'), 'settings location save helper');
+assert_true(str_contains($js, 'fillHomeLocationSettings'), 'settings location fill helper');
 assert_true(str_contains($js, 'sun_window'), 'sunset/sunrise Only if');
 assert_true(str_contains($js, "which === 'sun'"), 'sunset/sunrise Only if handler');
+assert_true(str_contains($index, 'settings-home-location-save'), 'settings Save location');
+assert_true(str_contains($index, 'settings-home-geo'), 'settings Use this panel');
 assert_true(str_contains($index, 'Use this panel'), 'panel location button');
+assert_true(!str_contains($index, 'id="auto-lat"'), 'coords left Automations editor');
 assert_true(str_contains($index, 'Sunset / sunrise'), 'sun window button');
 assert_true(!str_contains($js, 'getCurrentPosition'), 'HTTP pages must not use browser GPS');
 assert_true(str_contains($js, 'homeAutoCanOpen'), 'capability helper');
