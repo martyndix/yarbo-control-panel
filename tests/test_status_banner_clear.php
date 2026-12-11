@@ -21,8 +21,23 @@ assert_true(str_contains($js, 'if (data.transient) {'), 'transient branch clears
 
 $err = (string) file_get_contents(__DIR__ . '/../src/YarboErrors.php');
 assert_true(str_contains($err, "str_contains(\$lower, 'telemetry timeout')"), 'telemetry timeout maps to robot reply message');
+assert_true(str_contains($err, 'yarbo status timed out'), 'status poll timeout is not a login error');
+assert_true(str_contains($js, 'Panel status is slow right now'), 'UI keeps status-timeout separate from login');
+assert_true(str_contains($js, "lower.includes('cloud login')"), 'login timeout rewrite stays specific');
+
+require __DIR__ . '/../vendor/autoload.php';
+use Yarbo\YarboErrors;
+assert_true(
+    YarboErrors::friendly('Yarbo status timed out. Retrying…') === 'Panel status is slow right now. Retrying…',
+    'friendly status timeout'
+);
+assert_true(
+    YarboErrors::friendly('Cloud login timed out after 8s') === YarboErrors::MSG_TIMEOUT,
+    'real login timeout still maps'
+);
 
 $change = (string) file_get_contents(__DIR__ . '/../CHANGELOG.md');
 assert_true(str_contains($change, '## [4.0.271]'), 'changelog 4.0.271');
+assert_true(str_contains($change, '## [5.0.242]'), 'changelog 5.0.242');
 
 echo "ok\n";

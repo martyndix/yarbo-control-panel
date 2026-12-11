@@ -49,7 +49,28 @@ final class YarboErrors
             return self::MSG_TELEMETRY_TIMEOUT;
         }
 
-        if (str_contains($lower, 'timed out') || str_contains($lower, 'timeout')) {
+        // Slow status.php / Funnel polls — not a bad password.
+        if (
+            str_contains($lower, 'yarbo status timed out')
+            || str_contains($lower, 'status timed out')
+            || str_contains($lower, 'panel is busy')
+            || str_contains($lower, 'panel status')
+        ) {
+            return 'Panel status is slow right now. Retrying…';
+        }
+
+        // Only blame login when the failure is actually about signing in / MQTT connect.
+        if (
+            (str_contains($lower, 'timed out') || str_contains($lower, 'timeout'))
+            && (
+                str_contains($lower, 'login')
+                || str_contains($lower, 'cognito')
+                || str_contains($lower, 'password')
+                || str_contains($lower, 'mqtt broker')
+                || str_contains($lower, 'cloud mqtt')
+                || str_contains($lower, 'cloud login')
+            )
+        ) {
             return self::MSG_TIMEOUT;
         }
 

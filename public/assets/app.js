@@ -3139,7 +3139,25 @@ function formatConnectionError(message) {
     ) {
         return 'Cloud MQTT connected but the robot did not reply. Check the serial in Settings → Yarbo and that the robot is online in the Yarbo app.';
     }
-    if (lower.includes('timed out') || lower.includes('timeout')) {
+    // Client abort of /api/status.php — not a bad Yarbo password (Test cloud can still pass).
+    if (
+        lower.includes('yarbo status timed out')
+        || lower.includes('status timed out')
+        || lower.includes('panel is busy')
+    ) {
+        return 'Panel status is slow right now. Retrying…';
+    }
+    if (
+        (lower.includes('timed out') || lower.includes('timeout'))
+        && (
+            lower.includes('login')
+            || lower.includes('cognito')
+            || lower.includes('password')
+            || lower.includes('mqtt broker')
+            || lower.includes('cloud mqtt')
+            || lower.includes('cloud login')
+        )
+    ) {
         return 'Yarbo cloud login or MQTT timed out. Check internet access and the email/password under Settings → Yarbo.';
     }
     if (lower.includes('establishing a connection to the mqtt broker failed') || lower.includes('cloud mqtt')) {
