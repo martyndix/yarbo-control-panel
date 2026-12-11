@@ -128,8 +128,33 @@ fi
 
 step "Fetching origin/${BRANCH}"
 # '+' updates origin/main even after a rewritten GitHub history (force-push / replaced tag).
-if ! git fetch --prune --quiet origin "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" 2>&1; then
-  fail "git fetch failed"
+# Prefer HTTP/1.1 on retry — some Pis stall on HTTP/2 to GitHub. Capture stderr for the UI.
+fetch_origin() {
+  local extra_cfg=()
+  if [[ "${1:-}" == "http11" ]]; then
+    extra_cfg=(-c http.version=HTTP/1.1)
+  fi
+  # Drop --quiet so a failure can include the real reason (DNS, TLS, proxy).
+  git "${extra_cfg[@]}" fetch --prune origin "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" 2>&1
+}
+
+FETCH_OUT=""
+FETCH_OK=false
+if FETCH_OUT="$(fetch_origin 2>&1)"; then
+  FETCH_OK=true
+else
+  sleep 2
+  if FETCH_OUT="$(fetch_origin http11 2>&1)"; then
+    FETCH_OK=true
+    step "Fetched with HTTP/1.1 after retry"
+  fi
+fi
+if ! $FETCH_OK; then
+  DETAIL="$(printf '%s' "$FETCH_OUT" | tr '\n' ' ' | sed 's/[[:space:]]\+/ /g' | cut -c1-180)"
+  if [[ -n "$DETAIL" ]]; then
+    fail "git fetch failed: ${DETAIL}"
+  fi
+  fail "git fetch failed (Pi cannot reach GitHub — check internet/DNS, or SSH: cd ~/yarbo && git fetch origin && sudo bash scripts/update.sh)"
 fi
 
 REMOTE_REF="origin/${BRANCH}"

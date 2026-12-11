@@ -17559,6 +17559,9 @@ function applyUpdateAvailability(data, { enableUpdateButton = true } = {}) {
     const available = isUpdateAvailable(data);
     const version = data?.pending_version || data?.changelog_version;
     const versionLabel = version ? `v${version}` : 'a new version';
+    // Keep Update enabled on a git install even when Check fails (e.g. git fetch
+    // failed) so a Funnel/DNS blip does not strand the Pi on an old commit.
+    const canTryUpdate = available || Boolean(data?.git_install);
 
     setUpdateBadge(available);
     moveUpdateSectionToTop(available);
@@ -17578,7 +17581,7 @@ function applyUpdateAvailability(data, { enableUpdateButton = true } = {}) {
     if (els.settingsUpdateRun) {
         els.settingsUpdateRun.classList.toggle('btn-update-ready', available);
         if (enableUpdateButton) {
-            els.settingsUpdateRun.disabled = !available;
+            els.settingsUpdateRun.disabled = !canTryUpdate;
         }
     }
 }
@@ -17877,7 +17880,18 @@ async function checkPanelUpdates(button) {
             setUpdateResult('You are on the latest version.', 'success');
         }
     } catch (err) {
-        setUpdateResult(err.message || 'Update check failed', 'error');
+        const msg = err.message || 'Update check failed';
+        setUpdateResult(msg, 'error');
+        if (els.settingsUpdateStatus && /git fetch failed/i.test(msg)) {
+            els.settingsUpdateStatus.textContent = `${formatUpdateStatus(lastUpdateStatus)}\n${msg}`;
+        }
+        // Still allow Update to latest — background update.sh will retry the fetch.
+        applyUpdateAvailability({
+            ...(lastUpdateStatus || {}),
+            git_install: lastUpdateStatus?.git_install !== false,
+            ok: false,
+            update_available: false,
+        });
     } finally {
         if (activeModuleId === 'cctv') startCctvSnapshots();
         if (button) button.disabled = false;

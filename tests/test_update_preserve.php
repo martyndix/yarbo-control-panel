@@ -282,6 +282,18 @@ if (($restored['gateway_host'] ?? '') !== '192.168.9.77' || ($restored['gateway_
     exit(1);
 }
 
+if (!str_contains($update, 'http.version=HTTP/1.1') || !str_contains($update, 'fetch_origin')) {
+    fwrite(STDERR, "update.sh must retry git fetch with HTTP/1.1\n");
+    exit(1);
+}
+if (!str_contains($js, 'canTryUpdate') && !str_contains($js, 'git_install !== false')) {
+    fwrite(STDERR, "Update button must stay enabled when check fails on a git install\n");
+    exit(1);
+}
+if (!str_contains((string) file_get_contents($root . '/CHANGELOG.md'), '## [5.0.237]')) {
+    fwrite(STDERR, "changelog 5.0.237\n");
+    exit(1);
+}
 if (!str_contains($php, 'function localCommitShort')) {
     fwrite(STDERR, "YarboUpdate must expose localCommitShort for fast update start\n");
     exit(1);
