@@ -524,43 +524,50 @@ final class YarboHomeAutomations
     }
 
     /**
-     * Probe Open-Meteo after a location save and nudge Vestaboard Weather if it works.
+     * Kick a background forecast refresh after a location save.
+     * Do not call Open-Meteo / Vestaboard on the request path — that caused Safari
+     * “Load failed” / Funnel timeouts while Save location waited on the network.
      *
-     * @return array{weather: array<string, mixed>, vestaboard?: array<string, mixed>}
+     * @return array{weather: array{ok: bool, pending: bool}}
      */
     private function weatherAfterCoordsSave(): array
     {
-        $coords = $this->resolveCoords();
-        $lat = $coords['latitude'];
-        $lon = $coords['longitude'];
-        $weather = (new YarboWeather($this->projectRoot))->forCoords(
-            is_numeric($lat) ? (float) $lat : null,
-            is_numeric($lon) ? (float) $lon : null
-        );
-        $out = ['weather' => $weather];
-        if (!($weather['ok'] ?? false) || !is_numeric($weather['temp_c'] ?? null)) {
-            return $out;
-        }
-        try {
-            $vb = new YarboVestaboard($this->projectRoot);
-            if (!($vb->load()['enabled'] ?? false)) {
-                return $out;
-            }
-            $hub = new YarboHub($this->projectRoot);
-            if ($hub->vestaboardLive() !== YarboHub::LIVE_WEATHER) {
-                return $out;
-            }
-            $sent = $vb->sendNow();
-            $out['vestaboard'] = [
-                'ok' => !empty($sent['ok']),
-                'sent' => !empty($sent['sent']),
-                'skipped' => !empty($sent['skipped']),
-            ];
-        } catch (\Throwable) {
-            // Location save still succeeded; Vestaboard can catch up on the next tick.
-        }
+        $this->spawnWeatherRefresh();
 
-        return $out;
+        return ['weather' => ['ok' => true, 'pending' => true]];
+    }
+
+    private function spawnWeatherRefresh(): void
+    {
+        $script = $this->projectRoot . '/scripts/weather_refresh.php';
+        if (!is_file($script)) {
+            return;
+        }
+        $log = $this->projectRoot . '/data/weather-refresh.log';
+        $cmd = sprintf(
+            'nohup php %s >> %s 2>&1 &',
+            escapeshellarg($script),
+            escapeshellarg($log)
+        );
+        $descriptorSpec = [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['pipe', 'w'],
+        ];
+        $env = [
+            'HOME' => getenv('HOME') ?: $this->projectRoot,
+            'PATH' => getenv('PATH') ?: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+        ];
+        $process = @proc_open(['bash', '-c', $cmd], $descriptorSpec, $pipes, $this->projectRoot, $env);
+        if (!is_resource($process)) {
+            return;
+        }
+        foreach ($pipes as $pipe) {
+            if (is_resource($pipe)) {
+                fclose($pipe);
+            }
+        }
+        proc_close($process);
     }
 
     /**

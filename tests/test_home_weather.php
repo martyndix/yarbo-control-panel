@@ -184,7 +184,11 @@ assert_true(count($fallbackHits) >= 2, 'tried open-meteo then met.no');
 $metMap = YarboWeather::mapMetNoSymbol('clearsky_day');
 assert_true($metMap['icon'] === 'clear', 'met.no clearsky map');
 $autoSrc = (string) file_get_contents(__DIR__ . '/../src/YarboHomeAutomations.php');
-assert_true(str_contains($autoSrc, 'weatherAfterCoordsSave'), 'location save probes weather');
+assert_true(str_contains($autoSrc, 'weatherAfterCoordsSave'), 'location save kicks weather refresh');
+assert_true(str_contains($autoSrc, 'spawnWeatherRefresh'), 'location save must not block on forecast HTTP');
+assert_true(is_file(__DIR__ . '/../scripts/weather_refresh.php'), 'background weather_refresh.php');
+assert_true(str_contains($js, 'Forecast refresh started in the background'), 'UI explains background forecast');
+assert_true(str_contains((string) file_get_contents(__DIR__ . '/../CHANGELOG.md'), '## [5.0.240]'), 'changelog 5.0.240');
 $vbSrc = (string) file_get_contents(__DIR__ . '/../src/YarboVestaboard.php');
 assert_true(str_contains($vbSrc, "=== 'WEATHER'"), 'watcher still writes offline weather');
 

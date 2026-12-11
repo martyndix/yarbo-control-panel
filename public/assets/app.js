@@ -10779,12 +10779,15 @@ async function homeAutoLocatePanel({ toast = true } = {}) {
 
 function homeLocationWeatherMessage(weather) {
     if (!weather || typeof weather !== 'object') return '';
+    if (weather.pending) {
+        return 'Forecast refresh started in the background — open Weather in a few seconds.';
+    }
     if (weather.ok && Number.isFinite(Number(weather.temp_c))) {
         const label = weather.label ? ` · ${weather.label}` : '';
         return `Forecast OK: ${Number(weather.temp_c).toFixed(1)}°C${label}`;
     }
     if (weather.error === 'fetch_failed') {
-        return 'Location saved, but this Pi could not reach Open-Meteo. Check internet/DNS on the Pi, then tap Save location again.';
+        return 'Location saved, but this Pi could not reach a forecast service. Check internet/DNS on the Pi.';
     }
     if (weather.error === 'no_coords' || weather.error === 'bad_coords') {
         return 'Location did not stick — enter latitude and longitude again.';
@@ -10815,11 +10818,12 @@ async function saveHomeLocationSettings() {
     }
     if (btn) btn.disabled = true;
     if (result) {
-        result.textContent = 'Saving location and checking forecast…';
+        result.textContent = 'Saving location…';
         result.className = 'settings-cloud-result hint';
     }
     try {
-        const data = await homeApi({ action: 'automation_save', latitude: lat, longitude: lon }, 30000);
+        // Keep this short — forecast refresh runs in the background on the Pi.
+        const data = await homeApi({ action: 'automation_save', latitude: lat, longitude: lon }, 15000);
         if (!data.ok) throw new Error(data.error || 'Could not save location');
         if (data.sun_coords) homeDash.sun_coords = data.sun_coords;
         fillHomeLocationSettings();
@@ -10828,25 +10832,35 @@ async function saveHomeLocationSettings() {
             result.textContent = weatherMsg
                 ? `Saved ${lat.toFixed(4)}, ${lon.toFixed(4)}. ${weatherMsg}`
                 : `Saved ${lat.toFixed(4)}, ${lon.toFixed(4)}.`;
-            result.className = data.weather?.ok
-                ? 'settings-cloud-result success'
-                : (data.weather ? 'settings-cloud-result error' : 'settings-cloud-result success');
+            result.className = 'settings-cloud-result success';
         }
-        if (data.weather?.ok) {
-            showToast('Location saved — forecast OK', 'success');
-        } else if (data.weather?.error === 'fetch_failed') {
-            showToast('Location saved, but forecast fetch failed', 'error');
-        } else {
-            showToast('Location saved', 'success');
-        }
+        showToast('Location saved', 'success');
         if (autoDraft) renderHomeAutoEditor();
         return data.sun_coords;
     } catch (err) {
+        const msg = String(err?.message || 'Could not save location');
+        // Safari Funnel blips often say Load failed after the Pi already wrote coords.
+        if (/load failed|failed to fetch|networkerror|timed out/i.test(msg)) {
+            try {
+                await ensureHomeLocationCoords();
+                fillHomeLocationSettings();
+                if (homeDash.sun_coords?.saved) {
+                    if (result) {
+                        result.textContent = `Saved ${lat.toFixed(4)}, ${lon.toFixed(4)} (connection dropped — location is on the Pi).`;
+                        result.className = 'settings-cloud-result success';
+                    }
+                    showToast('Location saved', 'success');
+                    return homeDash.sun_coords;
+                }
+            } catch {
+                // Fall through to the real error.
+            }
+        }
         if (result) {
-            result.textContent = err.message || 'Could not save location';
+            result.textContent = msg;
             result.className = 'settings-cloud-result error';
         }
-        showToast(err.message || 'Could not save location', 'error');
+        showToast(msg, 'error');
         throw err;
     } finally {
         if (btn) btn.disabled = false;
