@@ -166,22 +166,16 @@ final class YarboLymow
     public function connectionWarning(): ?string
     {
         $config = $this->load();
-        if ($config['email'] === '' || $config['password'] === '') {
-            return 'Lymow: not signed in. Open Settings and sign in.';
+        if ($this->cloudSignedIn()) {
+            return null;
         }
-        if (!$this->cloudSignedIn()) {
-            return 'Lymow: sign-in expired. Open Settings and sign in again.';
+        if ($config['email'] === '' && $config['password'] === '') {
+            return 'Lymow: not signed in. Use email/password or Sign in with Apple / Google in Settings.';
         }
-        $error = trim((string) $config['last_error']);
-        $cloud = $this->readCloudState();
-        $cloudError = trim((string) ($cloud['error'] ?? ''));
-        foreach ([$error, $cloudError] as $row) {
-            if ($row !== '' && YarboHub::looksLikeCredentialError($row)) {
-                return 'Lymow: ' . $row;
-            }
+        if ($config['email'] !== '' && $config['password'] === '') {
+            return 'Lymow: not signed in. Sign in with Apple / Google, or enter a Lymow password.';
         }
-
-        return null;
+        return 'Lymow: sign-in expired. Open Settings and sign in again.';
     }
 
     /**
@@ -738,6 +732,72 @@ final class YarboLymow
         // "Lymow cloud helper timed out." Cognito + device list need headroom; MQTT
         // wait in the bridge is short and the listener fills battery afterwards.
         $result = $this->runBridge(['login'], 100.0);
+
+        return $this->finalizeCloudLogin($result);
+    }
+
+    /**
+     * Cognito Hosted UI URL for Sign in with Apple / Google.
+     * Region must be concrete (not auto) — account registration locked the pool.
+     *
+     * @return array<string, mixed>
+     */
+    public function oauthAuthorizeUrl(?string $region = null, string $provider = 'SignInWithApple'): array
+    {
+        $config = $this->load();
+        $resolved = strtolower(trim((string) ($region ?: $config['region'] ?: 'eu-west-1')));
+        if ($resolved === '' || $resolved === 'auto') {
+            $resolved = 'eu-west-1';
+        }
+        $result = $this->runBridge(
+            ['oauth_url', '--region', $resolved, '--provider', $provider !== '' ? $provider : 'SignInWithApple'],
+            20.0
+        );
+        if (!($result['ok'] ?? false)) {
+            return $result;
+        }
+
+        return $result + ['config' => $this->publicView()];
+    }
+
+    /**
+     * Exchange a pasted myapp://callback/?code=… URL from Apple / Google Hosted UI.
+     *
+     * @return array<string, mixed>
+     */
+    public function loginOauth(string $pasted, ?string $region = null): array
+    {
+        $config = $this->load();
+        $resolved = strtolower(trim((string) ($region ?: $config['region'] ?: '')));
+        if ($resolved === '' || $resolved === 'auto') {
+            return [
+                'ok' => false,
+                'error' => 'Pick Europe / North America / Australia / Asia in Region before Apple sign-in (not Auto).',
+            ];
+        }
+        $this->save(['lymow_region' => $resolved]);
+        $this->syncCloudFile($this->load());
+        $deps = $this->runBridge(['deps'], 130.0);
+        if (!($deps['ok'] ?? false)) {
+            return [
+                'ok' => false,
+                'error' => (string) ($deps['error'] ?? 'Could not install paho-mqtt / websocket-client on this host.'),
+            ];
+        }
+        $result = $this->runBridge(
+            ['oauth_login', '--region', $resolved, '--code', $pasted],
+            100.0
+        );
+
+        return $this->finalizeCloudLogin($result);
+    }
+
+    /**
+     * @param array<string, mixed> $result
+     * @return array<string, mixed>
+     */
+    private function finalizeCloudLogin(array $result): array
+    {
         if (!($result['ok'] ?? false)) {
             return $result;
         }
