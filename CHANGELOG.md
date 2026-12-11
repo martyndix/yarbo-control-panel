@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.228] - 2026-12-11
+
+### Fixed
+- Pi SD attach: Imager **v2** (no `firstrun.sh`) no longer overwrites Imager `user-data` with the kit-only cloud-init (that dropped SSH/user). Existing `user-data` is wrapped as multipart cloud-config plus Yarbo bootstrap; `network-config` is left alone.
+
 ## [5.0.227] - 2026-12-09
 
 ### Added

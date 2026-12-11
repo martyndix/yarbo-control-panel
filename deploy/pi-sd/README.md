@@ -60,12 +60,19 @@ cd yarbo-control-panel
 ./scripts/pi_sd_attach_boot.sh /Volumes/bootfs
 ```
 
-Or unzip the kit and copy manually:
+Imager **v2** often has **no** `firstrun.sh` and puts login/Wi‑Fi in `user-data` + `network-config`. Attach must **not** replace that `user-data` with the kit-only template (that drops SSH). Current `pi_sd_attach_boot.sh` wraps Imager’s `user-data` and adds the bootstrap, or injects into `firstrun.sh` when present.
 
-- `yarbo-bootstrap.sh`
-- `yarbo-panel.tgz`
+Or copy manually (safe if you are unsure):
 
-onto the boot partition, then run attach (or inject firstrun as the script does).
+```bash
+cp /tmp/yarbo-pi-sd-kit/yarbo-bootstrap.sh /Volumes/bootfs/
+cp /tmp/yarbo-pi-sd-kit/yarbo-panel.tgz /Volumes/bootfs/
+chmod +x /Volumes/bootfs/yarbo-bootstrap.sh
+touch /Volumes/bootfs/ssh
+# Do NOT copy kit user-data over Imager’s user-data
+```
+
+Then either run attach (preferred) or, with only the two files above, you still need a first-boot hook — use the fixed attach script.
 
 ### D. At the Pi
 
