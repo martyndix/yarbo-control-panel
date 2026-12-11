@@ -1276,6 +1276,17 @@ def cmd_deps() -> int:
     return 0
 
 
+def _login_error_message(exc: BaseException) -> str:
+    text = str(exc)
+    if "NotAuthorizedException" in text or "Incorrect username or password" in text:
+        return (
+            f"{text} If you use Sign in with Apple or Google in the Lymow app, "
+            "this panel needs a Lymow email/password instead — set or reset a password "
+            "in the app (Forgot password), then try again."
+        )
+    return text
+
+
 def cmd_login(config_path: Path, state_path: Path) -> int:
     mqtt, err = ensure_paho()
     if mqtt is None:
@@ -1288,14 +1299,17 @@ def cmd_login(config_path: Path, state_path: Path) -> int:
         config["device_thing_name"] = bundle["thing"]
         config["last_error"] = ""
         save_config(config_path, config)
-        mqtt_state = collect_live_state(config, str(bundle["thing"]), 35.0)
+        # Keep Settings → Sign in under the PHP helper budget: a full 35s MQTT
+        # wait after Cognito often caused "Lymow cloud helper timed out." Live
+        # battery comes from the background listener / Refresh.
+        mqtt_state = collect_live_state(config, str(bundle["thing"]), 8.0)
         state = merge_state(bundle, mqtt_state, read_previous_state(state_path))
         state_path.parent.mkdir(parents=True, exist_ok=True)
         state_path.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         emit({"ok": True, "message": "Signed in to Lymow.", "region": config.get("region"), **state})
         return 0
     except Exception as exc:  # noqa: BLE001
-        emit({"ok": False, "error": str(exc)})
+        emit({"ok": False, "error": _login_error_message(exc)})
         return 1
 
 

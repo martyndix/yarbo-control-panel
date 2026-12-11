@@ -734,7 +734,10 @@ final class YarboLymow
                 'error' => (string) ($deps['error'] ?? 'Could not install paho-mqtt / websocket-client on this host.'),
             ];
         }
-        $result = $this->runBridge(['login'], 70.0);
+        // Login used to wait ~35s for MQTT inside the bridge and died at 70s with
+        // "Lymow cloud helper timed out." Cognito + device list need headroom; MQTT
+        // wait in the bridge is short and the listener fills battery afterwards.
+        $result = $this->runBridge(['login'], 100.0);
         if (!($result['ok'] ?? false)) {
             return $result;
         }

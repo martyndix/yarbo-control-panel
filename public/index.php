@@ -1096,7 +1096,7 @@ $config = require dirname(__DIR__) . '/config.php';
 
                         <section class="settings-section hidden" id="settings-lymow-section" data-settings-pane="lymow">
                             <h3 class="settings-subtitle">Lymow</h3>
-                            <p class="hint">Unofficial Lymow app login (same account as the phone app) for battery, work status, and Start / Pause / Resume / Dock / Cancel. Camera is the LAN IP — stream path is always <code>rtsp://IP:10022/h264ESVideoTest</code>. Needs <code>ffmpeg</code> on this host. Protocol notes from <a href="https://github.com/8408323/ha-lymow" target="_blank" rel="noopener">ha-lymow</a> (MIT). See <code>docs/lymow.md</code>.</p>
+                            <p class="hint">Unofficial Lymow app login (same account as the phone app) for battery, work status, and Start / Pause / Resume / Dock / Cancel. Needs a Lymow <strong>email + password</strong> — Sign in with Apple / Google alone will not work here (set or reset a password in the Lymow app first). Camera is the LAN IP — stream path is always <code>rtsp://IP:10022/h264ESVideoTest</code>. Needs <code>ffmpeg</code> on this host. Protocol notes from <a href="https://github.com/8408323/ha-lymow" target="_blank" rel="noopener">ha-lymow</a> (MIT). See <code>docs/lymow.md</code>.</p>
                             <label class="settings-field">
                                 <span class="label">Lymow email</span>
                                 <input type="email" id="settings-lymow-email" name="lymow_email" autocomplete="username" spellcheck="false" placeholder="app login email">
