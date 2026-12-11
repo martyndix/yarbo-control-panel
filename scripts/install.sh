@@ -57,7 +57,8 @@ install_apt_deps() {
   echo "==> Installing system packages (apt)"
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -y php php-cli php-mbstring php-xml php-zlib php-zip composer unzip git python3 python3-pip docker.io \
+  # zlib is built into php/php-common on Debian — there is no php-zlib package.
+  apt-get install -y php php-cli php-mbstring php-xml php-zip composer unzip git python3 python3-pip docker.io \
     shairport-sync avahi-daemon
   if command -v systemctl >/dev/null 2>&1; then
     systemctl enable avahi-daemon >/dev/null 2>&1 || true
