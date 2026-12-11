@@ -88,16 +88,17 @@ install_from_git() {
   local repo="${YARBO_GIT_URL:-https://github.com/martyndix/yarbo-control-panel.git}"
   local branch="${YARBO_GIT_BRANCH:-main}"
   local staging
-  # Staging must be writable by OWNER (git clone runs as that user).
-  staging="$(sudo -u "$OWNER" -H mktemp -d /tmp/yarbo-git-stage.XXXXXX)"
+  # Clone as root into a home-dir staging path, then chown — avoids Permission denied
+  # when sudo -u OWNER cannot create a work tree under /tmp on some Pi images.
+  staging="${HOME_DIR}/yarbo.git-stage.$$"
+  rm -rf "$staging"
   echo "==> Cloning $repo ($branch) → $PANEL_DIR"
-  if ! sudo -u "$OWNER" -H git clone --depth 1 --branch "$branch" "$repo" "$staging/yarbo"; then
+  if ! git clone --depth 1 --branch "$branch" "$repo" "$staging"; then
     rm -rf "$staging"
     return 1
   fi
   rm -rf "$PANEL_DIR"
-  mv "$staging/yarbo" "$PANEL_DIR"
-  rm -rf "$staging"
+  mv "$staging" "$PANEL_DIR"
   chown -R "${OWNER}:${OWNER}" "$PANEL_DIR"
 }
 

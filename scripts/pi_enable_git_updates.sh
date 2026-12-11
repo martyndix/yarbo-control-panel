@@ -30,11 +30,7 @@ fi
 HOME_DIR="$(getent passwd "$OWNER" | cut -d: -f6)"
 PANEL_DIR="${1:-${YARBO_PANEL_DIR:-}}"
 if [[ -z "$PANEL_DIR" ]]; then
-  if [[ -d "${HOME_DIR}/yarbo" ]]; then
-    PANEL_DIR="${HOME_DIR}/yarbo"
-  else
-    PANEL_DIR="${HOME_DIR}/yarbo"
-  fi
+  PANEL_DIR="${HOME_DIR}/yarbo"
 fi
 
 echo "==== Enable git updates $(date -Is) ===="
@@ -56,12 +52,14 @@ fi
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 BACKUP="${PANEL_DIR}.pre-git-${STAMP}"
-# Create staging as OWNER so git clone (run as that user) can write into it.
-CLONE_TMP="$(sudo -u "$OWNER" -H mktemp -d /tmp/yarbo-git-clone.XXXXXX)"
+# Stage under the owner's home (writable) and clone as root, then chown.
+# Avoid sudo -u git clone into /tmp — some Pi images deny that with Permission denied.
+CLONE_TMP="${HOME_DIR}/yarbo.git-stage-${STAMP}"
 cleanup() {
   rm -rf "$CLONE_TMP"
 }
 trap cleanup EXIT
+rm -rf "$CLONE_TMP"
 
 echo "==> Stopping panel services"
 systemctl stop yarbo-panel 2>/dev/null || true
@@ -69,17 +67,21 @@ systemctl stop yarbo-mqtt-agent 2>/dev/null || true
 # Matter container is left running so fabric state on disk stays consistent.
 
 echo "==> Cloning ${REPO_URL} (${BRANCH})"
-sudo -u "$OWNER" -H git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$CLONE_TMP/yarbo"
+git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$CLONE_TMP"
+chown -R "${OWNER}:${OWNER}" "$CLONE_TMP"
 
 if [[ -d "$PANEL_DIR" ]]; then
   echo "==> Backing up current tree → $BACKUP"
   mv "$PANEL_DIR" "$BACKUP"
+  chown -R "${OWNER}:${OWNER}" "$BACKUP" 2>/dev/null || true
 else
   echo "==> No existing panel at $PANEL_DIR (fresh clone)"
 fi
 
 echo "==> Installing clone at $PANEL_DIR"
-mv "$CLONE_TMP/yarbo" "$PANEL_DIR"
+mv "$CLONE_TMP" "$PANEL_DIR"
+# trap still references CLONE_TMP; clear so cleanup is a no-op after successful move
+CLONE_TMP=""
 chown -R "${OWNER}:${OWNER}" "$PANEL_DIR"
 
 if [[ -d "$BACKUP" ]]; then
