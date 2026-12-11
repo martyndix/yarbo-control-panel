@@ -56,7 +56,8 @@ fi
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 BACKUP="${PANEL_DIR}.pre-git-${STAMP}"
-CLONE_TMP="$(mktemp -d /tmp/yarbo-git-clone.XXXXXX)"
+# Create staging as OWNER so git clone (run as that user) can write into it.
+CLONE_TMP="$(sudo -u "$OWNER" -H mktemp -d /tmp/yarbo-git-clone.XXXXXX)"
 cleanup() {
   rm -rf "$CLONE_TMP"
 }

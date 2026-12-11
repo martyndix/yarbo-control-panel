@@ -88,7 +88,8 @@ install_from_git() {
   local repo="${YARBO_GIT_URL:-https://github.com/martyndix/yarbo-control-panel.git}"
   local branch="${YARBO_GIT_BRANCH:-main}"
   local staging
-  staging="$(mktemp -d /tmp/yarbo-git-stage.XXXXXX)"
+  # Staging must be writable by OWNER (git clone runs as that user).
+  staging="$(sudo -u "$OWNER" -H mktemp -d /tmp/yarbo-git-stage.XXXXXX)"
   echo "==> Cloning $repo ($branch) → $PANEL_DIR"
   if ! sudo -u "$OWNER" -H git clone --depth 1 --branch "$branch" "$repo" "$staging/yarbo"; then
     rm -rf "$staging"
