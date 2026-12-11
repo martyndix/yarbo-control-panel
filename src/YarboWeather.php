@@ -69,12 +69,14 @@ final class YarboWeather
      */
     private function fetchForecast(float $lat, float $lon): ?array
     {
-        $open = $this->fetchOpenMeteo($lat, $lon);
-        if ($open !== null) {
-            return $open;
+        // met.no first: Open-Meteo often returns 503 from home networks while
+        // api.met.no still answers. Fall back to Open-Meteo when met.no fails.
+        $met = $this->fetchMetNo($lat, $lon);
+        if ($met !== null) {
+            return $met;
         }
 
-        return $this->fetchMetNo($lat, $lon);
+        return $this->fetchOpenMeteo($lat, $lon);
     }
 
     /**
@@ -188,11 +190,8 @@ final class YarboWeather
             $lon
         );
         // Prefer IPv4: many Pis have broken IPv6 routes that hang HTTPS.
+        // One try only — 503s are common; met.no is preferred above.
         $raw = $this->httpGet($url);
-        if ($raw === null || $raw === '') {
-            usleep(200000);
-            $raw = $this->httpGet($url);
-        }
         if ($raw === null || $raw === '') {
             return null;
         }

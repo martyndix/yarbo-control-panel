@@ -178,11 +178,34 @@ $fallbackHttp = static function (string $url) use (&$fallbackHits): ?string {
 };
 $fallbackWeather = new YarboWeather($fallbackRoot, $fallbackHttp);
 $fb = $fallbackWeather->forCoords(46.15, 1.11);
-assert_true(!empty($fb['ok']) && abs((float) ($fb['temp_c'] ?? 0) - 8.0) < 0.01, 'met.no fallback ok: ' . json_encode($fb));
+assert_true(!empty($fb['ok']) && abs((float) ($fb['temp_c'] ?? 0) - 8.0) < 0.01, 'met.no primary ok: ' . json_encode($fb));
 assert_true(($fb['icon'] ?? '') === 'rain', 'met.no rain icon');
-assert_true(count($fallbackHits) >= 2, 'tried open-meteo then met.no');
+assert_true(str_contains($fallbackHits[0] ?? '', 'api.met.no'), 'tries met.no before open-meteo');
 $metMap = YarboWeather::mapMetNoSymbol('clearsky_day');
 assert_true($metMap['icon'] === 'clear', 'met.no clearsky map');
+
+// Open-Meteo succeeds only when met.no fails.
+$omRoot = sys_get_temp_dir() . '/yarbo-weather-om-' . bin2hex(random_bytes(3));
+mkdir($omRoot . '/data', 0775, true);
+$omHttp = static function (string $url): ?string {
+    if (str_contains($url, 'api.met.no')) {
+        return null;
+    }
+    if (str_contains($url, 'open-meteo.com')) {
+        return json_encode([
+            'current' => [
+                'temperature_2m' => 11.0,
+                'weather_code' => 0,
+                'is_day' => 1,
+            ],
+        ], JSON_UNESCAPED_SLASHES);
+    }
+
+    return null;
+};
+$omWeather = new YarboWeather($omRoot, $omHttp);
+$om = $omWeather->forCoords(46.15, 1.11);
+assert_true(!empty($om['ok']) && abs((float) ($om['temp_c'] ?? 0) - 11.0) < 0.01, 'open-meteo secondary ok');
 $autoSrc = (string) file_get_contents(__DIR__ . '/../src/YarboHomeAutomations.php');
 assert_true(str_contains($autoSrc, 'weatherAfterCoordsSave'), 'location save kicks weather refresh');
 assert_true(str_contains($autoSrc, 'spawnWeatherRefresh'), 'location save must not block on forecast HTTP');
