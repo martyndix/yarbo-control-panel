@@ -134,7 +134,7 @@ CLEAR
 WED 18 NOV
 ```
 
-The condition row ends with a colour chip: yellow for clear or mostly clear by day, violet on a clear night, white for cloud, fog, or snow, blue for rain or drizzle, orange for thunder. The date uses the Vestaboard timezone when the third row is free. Weather uses the location under **Settings → Home** (Open-Meteo from the Pi). Saving that location checks the forecast and, when Weather is the live page, rewrites the Note. No location or a failed forecast shows **WEATHER** / **OFFLINE** / **NO FORECAST** with a red chip — Settings → Home then explains if the Pi cannot reach Open-Meteo.
+The condition row ends with a colour chip: yellow for clear or mostly clear by day, violet on a clear night, white for cloud, fog, or snow, blue for rain or drizzle, orange for thunder. The date uses the Vestaboard timezone when the third row is free. Weather uses the location under **Settings → Home** (Open-Meteo from the Pi, with met.no as fallback). Saving that location checks the forecast and, when Weather is the live page, rewrites the Note. No location or a failed forecast shows **WEATHER** / **OFFLINE** / **NO FORECAST** with a red chip — the Note card and Settings → Home explain if the Pi cannot reach a forecast service.
 
 **Rotate** on the Vestaboard Note card opens a modal to cycle those views automatically. Tick two or more (Yarbo, Powerwall, Lymow, ALL, Weather) and set minutes per view. The watcher on the Pi advances the live page even with the browser closed. A pill tap (or PaperMono **NOTE**) still switches immediately and starts a fresh dwell. Rotate runs for at most **24 hours**, then turns off and returns to the idle default. Quiet hours and a Vestaboard app message pause rotation with the rest of live status.
 

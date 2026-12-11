@@ -146,10 +146,43 @@ assert_true(str_contains($js, 'data?.weather') || str_contains($js, 'data.weathe
 assert_true(str_contains($css, '.panel-weather') || str_contains($css, '.home-weather'), 'weather chip CSS');
 assert_true(str_contains($statusPhp, 'YarboWeather'), 'status payload includes weather');
 assert_true(str_contains((string) file_get_contents(__DIR__ . '/../CHANGELOG.md'), '## [4.0.320]'), 'changelog 4.0.320');
-assert_true(str_contains((string) file_get_contents(__DIR__ . '/../CHANGELOG.md'), '## [5.0.236]'), 'changelog 5.0.236');
+assert_true(str_contains((string) file_get_contents(__DIR__ . '/../CHANGELOG.md'), '## [5.0.239]'), 'changelog 5.0.239');
 $weatherSrc = (string) file_get_contents(__DIR__ . '/../src/YarboWeather.php');
 assert_true(str_contains($weatherSrc, 'CURL_IPRESOLVE_V4'), 'Open-Meteo prefers IPv4');
+assert_true(str_contains($weatherSrc, 'fetchMetNo') && str_contains($weatherSrc, 'api.met.no'), 'met.no forecast fallback');
 assert_true(str_contains($js, 'homeLocationWeatherMessage'), 'location save shows forecast result');
+assert_true(str_contains($js, 'Weather offline'), 'Vestaboard card explains weather offline');
+
+$fallbackRoot = sys_get_temp_dir() . '/yarbo-weather-fb-' . bin2hex(random_bytes(3));
+mkdir($fallbackRoot . '/data', 0775, true);
+$fallbackHits = [];
+$fallbackHttp = static function (string $url) use (&$fallbackHits): ?string {
+    $fallbackHits[] = $url;
+    if (str_contains($url, 'open-meteo.com')) {
+        return null;
+    }
+    if (str_contains($url, 'api.met.no')) {
+        return json_encode([
+            'properties' => [
+                'timeseries' => [[
+                    'data' => [
+                        'instant' => ['details' => ['air_temperature' => 8.0]],
+                        'next_1_hours' => ['summary' => ['symbol_code' => 'lightrain']],
+                    ],
+                ]],
+            ],
+        ], JSON_UNESCAPED_SLASHES);
+    }
+
+    return null;
+};
+$fallbackWeather = new YarboWeather($fallbackRoot, $fallbackHttp);
+$fb = $fallbackWeather->forCoords(46.15, 1.11);
+assert_true(!empty($fb['ok']) && abs((float) ($fb['temp_c'] ?? 0) - 8.0) < 0.01, 'met.no fallback ok: ' . json_encode($fb));
+assert_true(($fb['icon'] ?? '') === 'rain', 'met.no rain icon');
+assert_true(count($fallbackHits) >= 2, 'tried open-meteo then met.no');
+$metMap = YarboWeather::mapMetNoSymbol('clearsky_day');
+assert_true($metMap['icon'] === 'clear', 'met.no clearsky map');
 $autoSrc = (string) file_get_contents(__DIR__ . '/../src/YarboHomeAutomations.php');
 assert_true(str_contains($autoSrc, 'weatherAfterCoordsSave'), 'location save probes weather');
 $vbSrc = (string) file_get_contents(__DIR__ . '/../src/YarboVestaboard.php');

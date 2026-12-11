@@ -13973,7 +13973,17 @@ function updateVestaboardDashboard(data) {
         els.vestaboardResume.classList.toggle('hidden', !board.external_hold);
     }
     if (els.vestaboardUpdatedDetail) {
-        if (board.last_error) {
+        const liveWeather = (data.hub?.vestaboard_live || data.vestaboard_live) === 'weather'
+            || String(board.verb || '').toUpperCase() === 'WEATHER';
+        const weather = data.weather;
+        if (liveWeather && weather && weather.ok === false) {
+            const why = weather.error === 'no_coords'
+                ? 'set location under Settings → Home'
+                : (weather.error === 'fetch_failed'
+                    ? 'Pi cannot reach the forecast service — check internet, then Save location again'
+                    : (weather.error || 'no forecast'));
+            els.vestaboardUpdatedDetail.textContent = ` · Weather offline (${why})`;
+        } else if (board.last_error) {
             els.vestaboardUpdatedDetail.textContent = ` · ${board.last_error}`;
         } else if (board.external_hold) {
             if (board.external_hold_quiet) {

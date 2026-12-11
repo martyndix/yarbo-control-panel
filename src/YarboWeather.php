@@ -46,7 +46,7 @@ final class YarboWeather
             return $this->publicFromCache($cached);
         }
 
-        $fetched = $this->fetchOpenMeteo($lat, $lon);
+        $fetched = $this->fetchForecast($lat, $lon);
         if ($fetched === null) {
             if (is_array($cached) && isset($cached['icon'], $cached['temp_c'])) {
                 // Stale but usable when the network is down.
@@ -62,6 +62,19 @@ final class YarboWeather
         $this->writeCache($fetched);
 
         return $this->publicFromCache($fetched);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function fetchForecast(float $lat, float $lon): ?array
+    {
+        $open = $this->fetchOpenMeteo($lat, $lon);
+        if ($open !== null) {
+            return $open;
+        }
+
+        return $this->fetchMetNo($lat, $lon);
     }
 
     /**
@@ -213,6 +226,82 @@ final class YarboWeather
     }
 
     /**
+     * Fallback when Open-Meteo is unreachable from the Pi (DNS / filter / IPv6).
+     *
+     * @return array<string, mixed>|null
+     */
+    private function fetchMetNo(float $lat, float $lon): ?array
+    {
+        $url = sprintf(
+            'https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=%.5f&lon=%.5f',
+            $lat,
+            $lon
+        );
+        $raw = $this->httpGet($url, 'YarboControlPanel/weather (+https://github.com/martyndix/yarbo-control-panel)');
+        if ($raw === null || $raw === '') {
+            usleep(200000);
+            $raw = $this->httpGet($url, 'YarboControlPanel/weather (+https://github.com/martyndix/yarbo-control-panel)');
+        }
+        if ($raw === null || $raw === '') {
+            return null;
+        }
+        $json = json_decode($raw, true);
+        if (!is_array($json)) {
+            return null;
+        }
+        $series = $json['properties']['timeseries'] ?? null;
+        if (!is_array($series) || $series === []) {
+            return null;
+        }
+        $first = $series[0] ?? null;
+        if (!is_array($first)) {
+            return null;
+        }
+        $temp = $first['data']['instant']['details']['air_temperature'] ?? null;
+        if (!is_numeric($temp)) {
+            return null;
+        }
+        $symbol = (string) (
+            $first['data']['next_1_hours']['summary']['symbol_code']
+            ?? $first['data']['next_6_hours']['summary']['symbol_code']
+            ?? ''
+        );
+        $mapped = self::mapMetNoSymbol($symbol);
+
+        return [
+            'latitude' => $lat,
+            'longitude' => $lon,
+            'temp_c' => (float) $temp,
+            'weather_code' => null,
+            'is_day' => !str_contains($symbol, '_night'),
+            'icon' => $mapped['icon'],
+            'label' => $mapped['label'],
+            'fetched_at' => time(),
+            'source' => 'met.no',
+        ];
+    }
+
+    /**
+     * @return array{icon: string, label: string}
+     */
+    public static function mapMetNoSymbol(string $symbol): array
+    {
+        $s = strtolower(trim($symbol));
+        $s = preg_replace('/_(day|night)$/', '', $s) ?? $s;
+        return match (true) {
+            $s === '' || $s === 'fair' || $s === 'clearsky' => ['icon' => 'clear', 'label' => 'Clear'],
+            str_contains($s, 'thunder') => ['icon' => 'thunder', 'label' => 'Thunderstorm'],
+            str_contains($s, 'snow') || str_contains($s, 'sleet') => ['icon' => 'snow', 'label' => 'Snow'],
+            str_contains($s, 'rain') || str_contains($s, 'shower') => ['icon' => 'rain', 'label' => 'Rain'],
+            str_contains($s, 'drizzle') => ['icon' => 'drizzle', 'label' => 'Drizzle'],
+            str_contains($s, 'fog') || str_contains($s, 'mist') => ['icon' => 'fog', 'label' => 'Fog'],
+            str_contains($s, 'cloud') && str_contains($s, 'partly') => ['icon' => 'partly_cloudy', 'label' => 'Partly cloudy'],
+            str_contains($s, 'cloud') || $s === 'cloudy' => ['icon' => 'cloudy', 'label' => 'Overcast'],
+            default => ['icon' => 'cloudy', 'label' => 'Clouds'],
+        };
+    }
+
+    /**
      * @return array<string, mixed>|null
      */
     private function readCache(): ?array
@@ -260,8 +349,9 @@ final class YarboWeather
         }
     }
 
-    private function httpGet(string $url): ?string
+    private function httpGet(string $url, ?string $userAgent = null): ?string
     {
+        $ua = $userAgent ?: 'YarboControlPanel/weather';
         if ($this->httpGet !== null) {
             $fn = $this->httpGet;
 
@@ -277,7 +367,7 @@ final class YarboWeather
                 CURLOPT_CONNECTTIMEOUT => 5,
                 CURLOPT_TIMEOUT => 10,
                 CURLOPT_FOLLOWLOCATION => true,
-                CURLOPT_USERAGENT => 'YarboControlPanel/weather',
+                CURLOPT_USERAGENT => $ua,
             ];
             if (defined('CURL_IPRESOLVE_V4')) {
                 $opts[CURLOPT_IPRESOLVE] = CURL_IPRESOLVE_V4;
@@ -296,7 +386,7 @@ final class YarboWeather
             'http' => [
                 'timeout' => 10,
                 'ignore_errors' => true,
-                'header' => "User-Agent: YarboControlPanel/weather\r\n",
+                'header' => "User-Agent: {$ua}\r\n",
             ],
             'socket' => [
                 // Prefer IPv4 when streams are used without curl.
