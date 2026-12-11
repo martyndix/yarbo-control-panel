@@ -169,12 +169,10 @@ final class YarboLymow
         if ($this->cloudSignedIn()) {
             return null;
         }
-        if ($config['email'] === '' && $config['password'] === '') {
-            return 'Lymow: not signed in. Use email/password or Sign in with Apple / Google in Settings.';
+        if ($config['email'] === '' || $config['password'] === '') {
+            return 'Lymow: not signed in. Open Settings and sign in.';
         }
-        if ($config['email'] !== '' && $config['password'] === '') {
-            return 'Lymow: not signed in. Sign in with Apple / Google, or enter a Lymow password.';
-        }
+
         return 'Lymow: sign-in expired. Open Settings and sign in again.';
     }
 

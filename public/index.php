@@ -1096,39 +1096,29 @@ $config = require dirname(__DIR__) . '/config.php';
 
                         <section class="settings-section hidden" id="settings-lymow-section" data-settings-pane="lymow">
                             <h3 class="settings-subtitle">Lymow</h3>
-                            <p class="hint">Unofficial Lymow app login for battery, work status, and Start / Pause / Resume / Dock / Cancel. Use <strong>email + password</strong>, or <strong>Sign in with Apple / Google</strong> below (paste the failed <code>myapp://callback/…</code> URL). Camera is the LAN IP — stream path is always <code>rtsp://IP:10022/h264ESVideoTest</code>. Needs <code>ffmpeg</code> on this host. Protocol notes from <a href="https://github.com/8408323/ha-lymow" target="_blank" rel="noopener">ha-lymow</a> (MIT). See <code>docs/lymow.md</code>.</p>
+                            <p class="hint">Unofficial Lymow app login (same account as the phone app) for battery, work status, and Start / Pause / Resume / Dock / Cancel. Camera is the LAN IP — stream path is always <code>rtsp://IP:10022/h264ESVideoTest</code>. Needs <code>ffmpeg</code> on this host. Protocol notes from <a href="https://github.com/8408323/ha-lymow" target="_blank" rel="noopener">ha-lymow</a> (MIT). See <code>docs/lymow.md</code>.</p>
+                            <label class="settings-field">
+                                <span class="label">Lymow email</span>
+                                <input type="email" id="settings-lymow-email" name="lymow_email" autocomplete="username" spellcheck="false" placeholder="app login email">
+                            </label>
+                            <label class="settings-field">
+                                <span class="label">Lymow password</span>
+                                <input type="password" id="settings-lymow-password" name="lymow_password" autocomplete="new-password" placeholder="Leave blank to keep the saved password">
+                            </label>
                             <label class="settings-field">
                                 <span class="label">Region</span>
                                 <select id="settings-lymow-region" name="lymow_region">
-                                    <option value="auto">Auto (password login only)</option>
+                                    <option value="auto">Auto (try EU, then others)</option>
                                     <option value="eu-west-1">Europe (eu-west-1)</option>
                                     <option value="us-east-2">North America (us-east-2)</option>
                                     <option value="ap-southeast-2">Australia (ap-southeast-2)</option>
                                     <option value="ap-east-1">Asia (ap-east-1)</option>
                                 </select>
                             </label>
-                            <p class="hint">Apple / Google sign-in needs a concrete region (the one used when the Lymow account was created — Europe for most EU accounts).</p>
-                            <label class="settings-field">
-                                <span class="label">Lymow email</span>
-                                <input type="email" id="settings-lymow-email" name="lymow_email" autocomplete="username" spellcheck="false" placeholder="optional if using Apple / Google">
-                            </label>
-                            <label class="settings-field">
-                                <span class="label">Lymow password</span>
-                                <input type="password" id="settings-lymow-password" name="lymow_password" autocomplete="new-password" placeholder="Leave blank for Apple / Google or to keep saved">
-                            </label>
                             <p id="settings-lymow-health" class="hint hidden" role="status"></p>
                             <p id="settings-lymow-result" class="settings-cloud-result hidden" role="status"></p>
                             <div class="settings-update-actions">
-                                <button type="button" class="btn btn-secondary" id="settings-lymow-login">Sign in with email / password</button>
-                                <button type="button" class="btn btn-secondary" id="settings-lymow-apple">Open Apple / Google sign-in</button>
-                            </div>
-                            <label class="settings-field">
-                                <span class="label">Apple / Google callback</span>
-                                <textarea id="settings-lymow-oauth-code" rows="3" spellcheck="false" placeholder="Paste myapp://callback/?code=… here (from DevTools → Network if the address bar stays blank)"></textarea>
-                            </label>
-                            <p class="hint">1) Pick Region → 2) Open Apple / Google sign-in → 3) Continue with Apple → 4) When the browser fails on <code>myapp://callback/…</code>, copy that URL (DevTools → Network, Preserve log) → 5) Paste above → Complete Apple / Google sign-in. The code is single-use and expires in a few minutes.</p>
-                            <div class="settings-update-actions">
-                                <button type="button" class="btn btn-primary" id="settings-lymow-oauth-login">Complete Apple / Google sign-in</button>
+                                <button type="button" class="btn btn-secondary" id="settings-lymow-login">Sign in / Test Lymow</button>
                             </div>
                             <label class="settings-field">
                                 <span class="label">Lymow name</span>
@@ -1139,6 +1129,21 @@ $config = require dirname(__DIR__) . '/config.php';
                                 <span class="label">Lymow IP (camera)</span>
                                 <input type="text" id="settings-lymow-host" name="lymow_host" autocomplete="off" spellcheck="false" inputmode="decimal" placeholder="192.168.40.154">
                             </label>
+                            <details class="settings-details" id="settings-lymow-apple-details">
+                                <summary>Optional: Sign in with Apple / Google</summary>
+                                <p class="hint">Only needed if the Lymow app account has no email/password (Sign in with Apple or Google). Leave this closed if password login already works — it does not change the fields above.</p>
+                                <p class="hint">Pick a concrete Region above (not Auto — Europe for most EU accounts) → Open sign-in → Continue with Apple → when the browser fails on <code>myapp://callback/…</code>, copy that URL (DevTools → Network, Preserve log) → paste → Complete. The code is single-use and expires in a few minutes.</p>
+                                <div class="settings-update-actions">
+                                    <button type="button" class="btn btn-secondary" id="settings-lymow-apple">Open Apple / Google sign-in</button>
+                                </div>
+                                <label class="settings-field">
+                                    <span class="label">Callback URL</span>
+                                    <textarea id="settings-lymow-oauth-code" rows="3" spellcheck="false" placeholder="Paste myapp://callback/?code=… here"></textarea>
+                                </label>
+                                <div class="settings-update-actions">
+                                    <button type="button" class="btn btn-secondary" id="settings-lymow-oauth-login">Complete Apple / Google sign-in</button>
+                                </div>
+                            </details>
                         </section>
 
                         <section class="settings-section hidden" id="settings-powerwall-section" data-settings-pane="powerwall">
