@@ -652,7 +652,7 @@ To turn it off, set `YARBO_METRICS=0` in the systemd unit (`sudo systemctl edit 
 | Map looks flipped vs the phone app | Reload saved areas after v1.3.1 (local X is west, matching the official SDK). The phone app is often not north-up; compare satellite overlay to the real yard. |
 | Page won't load | Is PHP running? `curl http://127.0.0.1:8080/api/status.php` |
 | Pi service won't start | `sudo journalctl -u yarbo-panel -n 50` — check PHP path in the service file |
-| Zip install cannot update | Settings updates need a `git clone`. Reinstall from git to get one-click updates. |
+| Zip / SD-kit tarball cannot update | Settings updates need a `git clone`. On the Pi: `curl -fsSL https://raw.githubusercontent.com/martyndix/yarbo-control-panel/main/scripts/pi_enable_git_updates.sh \| sudo bash -s -- ~/yarbo` (keeps `config.php` + `data/`). |
 | Cloud login fails | Re-enter Yarbo app email/password under Settings → Yarbo; confirm the robot appears in that account |
 
 **API smoke test:**

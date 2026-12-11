@@ -9,6 +9,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.230] - 2026-12-11
+
+### Fixed
+- SD kit / first-boot installs from `yarbo-panel.tgz` had **no `.git`**, so Settings → Panel updates said **Not a git clone**. Bootstrap now prefers `git clone` when the network works; offline tarball installs can convert with `scripts/pi_enable_git_updates.sh` (keeps `config.php` + `data/`).
+- Lymow Settings sign-in: Cognito **ResourceNotFoundException** (`User pool client … does not exist`) — each AWS region now uses its own app client id (EU / US / AU / Asia), and an explicit Region no longer falls through to other pools (which overwrote the real login error with that message).
+
 ## [5.0.229] - 2026-12-11
 
 ### Fixed

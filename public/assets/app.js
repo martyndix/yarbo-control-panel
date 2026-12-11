@@ -17652,7 +17652,9 @@ function renderServiceNotice(service) {
 
 function formatUpdateStatus(data) {
     if (!data?.git_install) {
-        return 'Not a git clone — reinstall with git clone to enable updates.';
+        const cmd = data?.convert_command
+            || 'curl -fsSL https://raw.githubusercontent.com/martyndix/yarbo-control-panel/main/scripts/pi_enable_git_updates.sh | sudo bash -s -- ~/yarbo';
+        return `Not a git clone — SSH to the Pi and run once:\n${cmd}`;
     }
     if (!data.ok) {
         return data.error || 'Could not check for updates';
