@@ -6,7 +6,7 @@ Prepare a **new Raspberry Pi OS** card so first boot installs the panel (systemd
 
 | Included on first boot | Not on a blank card |
 |------------------------|---------------------|
-| Panel from `main` (or packed tarball) | Old `config.php` / Yarbo passwords |
+| Panel from `git clone` of `main` when online (tarball only if clone fails) | Old `config.php` / Yarbo passwords |
 | `install.sh --deps` (PHP, Docker, Matter, systemd) | `data/home.json` rooms/scenes/automations |
 | Hostname `yarbo`, SSH if Imager enabled it | Matter fabric (`data/matter-server/`) — re-pair or restore |
 | | UniFi / Vestaboard / Hisense tokens |
@@ -120,4 +120,4 @@ Or, after `pi_sd_rescue_mac.sh`, follow `NEXT-STEPS.txt` in the Desktop rescue f
 ## Notes
 
 - This kit installs the **Yarbo control panel**, not Homebridge. Re-add Homebridge later if you still want it.
-- First boot needs internet once (apt/Docker/Composer) unless mirrors are cached; the tarball avoids a GitHub clone.
+- First boot needs internet once (apt/Docker/Composer). Bootstrap **prefers `git clone`** so Settings → Panel updates works; `yarbo-panel.tgz` is only used if clone fails (offline). A tarball-only install can convert later: `sudo bash ~/yarbo/scripts/pi_enable_git_updates.sh`.

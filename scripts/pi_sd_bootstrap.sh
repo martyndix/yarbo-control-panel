@@ -87,11 +87,21 @@ install_from_tarball() {
 install_from_git() {
   local repo="${YARBO_GIT_URL:-https://github.com/martyndix/yarbo-control-panel.git}"
   local branch="${YARBO_GIT_BRANCH:-main}"
+  local staging
+  staging="$(mktemp -d /tmp/yarbo-git-stage.XXXXXX)"
   echo "==> Cloning $repo ($branch) → $PANEL_DIR"
+  if ! sudo -u "$OWNER" -H git clone --depth 1 --branch "$branch" "$repo" "$staging/yarbo"; then
+    rm -rf "$staging"
+    return 1
+  fi
   rm -rf "$PANEL_DIR"
-  sudo -u "$OWNER" -H git clone --depth 1 --branch "$branch" "$repo" "$PANEL_DIR"
+  mv "$staging/yarbo" "$PANEL_DIR"
+  rm -rf "$staging"
+  chown -R "${OWNER}:${OWNER}" "$PANEL_DIR"
 }
 
+# Prefer a real git clone whenever GitHub is reachable so Settings → Updates works.
+# The bootfs tarball is only an offline / no-network fallback (no .git → no web updates).
 TGZ=""
 for candidate in \
   "${BOOT_FW}/yarbo-panel.tgz" \
@@ -105,10 +115,23 @@ do
   fi
 done
 
-if [[ -n "$TGZ" ]]; then
-  install_from_tarball "$TGZ"
+GIT_OK=0
+if install_from_git; then
+  GIT_OK=1
 else
-  install_from_git
+  echo "WARNING: git clone failed — will try bootfs tarball if present."
+fi
+
+if [[ "$GIT_OK" -ne 1 ]]; then
+  if [[ -n "$TGZ" ]]; then
+    install_from_tarball "$TGZ"
+    echo "WARNING: installed from tarball (no .git). After network works, run:"
+    echo "  sudo bash ${PANEL_DIR}/scripts/pi_enable_git_updates.sh"
+    echo "  (or: curl -fsSL https://raw.githubusercontent.com/martyndix/yarbo-control-panel/main/scripts/pi_enable_git_updates.sh | sudo bash -s -- ${PANEL_DIR})"
+  else
+    echo "ERROR: git clone failed and no yarbo-panel.tgz on the boot partition." >&2
+    exit 1
+  fi
 fi
 
 echo "==> Running panel installer (apt + systemd + Matter)"

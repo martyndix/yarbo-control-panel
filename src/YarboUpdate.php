@@ -50,11 +50,17 @@ final class YarboUpdate
     public function status(bool $fetchRemote = true): array
     {
         if (!$this->isGitInstall()) {
+            $convert = sprintf(
+                'curl -fsSL https://raw.githubusercontent.com/martyndix/yarbo-control-panel/main/scripts/pi_enable_git_updates.sh | sudo bash -s -- %s',
+                $this->projectRoot
+            );
+
             return [
                 'ok' => true,
                 'git_install' => false,
                 'can_update' => false,
-                'message' => 'Not a git clone. Use git clone to install, then update via git pull.',
+                'message' => 'Not a git clone (common after SD kit tarball). Convert once over SSH, then Updates work.',
+                'convert_command' => $convert,
             ];
         }
 
