@@ -110,6 +110,30 @@ run_owner() {
   fi
 }
 
+# Earlier sudo git/update left root-owned files under .git — admin then cannot fetch.
+ensure_git_owner() {
+  local owner=""
+  if [[ -n "${SUDO_USER:-}" && "${EUID}" -eq 0 ]]; then
+    owner="${SUDO_USER}"
+  elif [[ "${EUID}" -ne 0 ]]; then
+    owner="$(id -un)"
+  else
+    return 0
+  fi
+  if [[ -z "$owner" || ! -d "${ROOT}/.git" ]]; then
+    return 0
+  fi
+  # Only fix when something under .git is not owned by the panel user.
+  if find "${ROOT}/.git" ! -user "$owner" -print -quit 2>/dev/null | grep -q .; then
+    if [[ "${EUID}" -eq 0 ]]; then
+      chown -R "${owner}:${owner}" "${ROOT}/.git" 2>/dev/null || chown -R "${owner}" "${ROOT}/.git" || true
+      step "Fixed .git ownership for ${owner}"
+    else
+      fail "git objects are owned by root. Run: sudo chown -R ${owner}:${owner} ${ROOT}/.git && sudo bash ${ROOT}/scripts/update.sh"
+    fi
+  fi
+}
+
 if [[ ! -d .git ]]; then
   fail "This folder is not a git clone. Reinstall with: git clone https://github.com/martyndix/yarbo-control-panel.git"
 fi
@@ -117,6 +141,8 @@ fi
 if ! command -v git >/dev/null 2>&1; then
   fail "git is not installed"
 fi
+
+ensure_git_owner
 
 CURRENT="$(git rev-parse HEAD)"
 CURRENT_SHORT="$(git rev-parse --short HEAD)"
@@ -129,13 +155,14 @@ fi
 step "Fetching origin/${BRANCH}"
 # '+' updates origin/main even after a rewritten GitHub history (force-push / replaced tag).
 # Prefer HTTP/1.1 on retry — some Pis stall on HTTP/2 to GitHub. Capture stderr for the UI.
+# Always fetch as the panel user so sudo updates do not recreate root-owned objects.
 fetch_origin() {
-  local extra_cfg=()
+  local cfg=""
   if [[ "${1:-}" == "http11" ]]; then
-    extra_cfg=(-c http.version=HTTP/1.1)
+    cfg="-c http.version=HTTP/1.1 "
   fi
   # Drop --quiet so a failure can include the real reason (DNS, TLS, proxy).
-  git "${extra_cfg[@]}" fetch --prune origin "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}" 2>&1
+  run_owner "${cfg}git fetch --prune origin '+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}'" 2>&1
 }
 
 FETCH_OUT=""
@@ -154,7 +181,7 @@ if ! $FETCH_OK; then
   if [[ -n "$DETAIL" ]]; then
     fail "git fetch failed: ${DETAIL}"
   fi
-  fail "git fetch failed (Pi cannot reach GitHub — check internet/DNS, or SSH: cd ~/yarbo && git fetch origin && sudo bash scripts/update.sh)"
+  fail "git fetch failed (Pi cannot reach GitHub — check internet/DNS, or SSH: sudo chown -R \"\$USER\":\"\$USER\" ~/yarbo/.git && sudo bash ~/yarbo/scripts/update.sh)"
 fi
 
 REMOTE_REF="origin/${BRANCH}"

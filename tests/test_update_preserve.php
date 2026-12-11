@@ -286,6 +286,14 @@ if (!str_contains($update, 'http.version=HTTP/1.1') || !str_contains($update, 'f
     fwrite(STDERR, "update.sh must retry git fetch with HTTP/1.1\n");
     exit(1);
 }
+if (!str_contains($update, 'ensure_git_owner') || !str_contains($update, 'chown -R')) {
+    fwrite(STDERR, "update.sh must fix root-owned .git before fetch\n");
+    exit(1);
+}
+if (!str_contains((string) file_get_contents($root . '/CHANGELOG.md'), '## [5.0.238]')) {
+    fwrite(STDERR, "changelog 5.0.238\n");
+    exit(1);
+}
 if (!str_contains($js, 'canTryUpdate') && !str_contains($js, 'git_install !== false')) {
     fwrite(STDERR, "Update button must stay enabled when check fails on a git install\n");
     exit(1);
