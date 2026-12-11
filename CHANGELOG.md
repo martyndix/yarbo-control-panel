@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.244] - 2026-12-11
+
+### Fixed
+- Location Map **Cloud map read timed out after 20s**: live zone load waited only 12s for cloud MQTT (process kill at 20s). It now waits longer, retries once, and points at **Load map backups** when still empty (common after a fresh Pi rebuild with no local map cache).
+
 ## [5.0.243] - 2026-12-11
 
 ### Fixed

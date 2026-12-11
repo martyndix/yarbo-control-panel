@@ -2873,7 +2873,8 @@ async function loadSavedAreas(button = null) {
 
     try {
         const source = 'cloud';
-        const res = await fetchWithTimeout(`/api/map.php?source=${encodeURIComponent(source)}`, { cache: 'no-store' }, 45000);
+        // Server may wait ~40s + one 25s retry for cloud get_map; keep the browser above that.
+        const res = await fetchWithTimeout(`/api/map.php?source=${encodeURIComponent(source)}`, { cache: 'no-store' }, 110000);
         const data = await parseJsonResponse(res);
         if (!data.ok) {
             updateMapAreasStatus(`Saved areas unavailable: ${data.error || 'request failed'}`);

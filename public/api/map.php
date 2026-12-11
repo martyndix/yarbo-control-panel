@@ -10,7 +10,9 @@ use Yarbo\YarboCodec;
 use Yarbo\YarboMap;
 use Yarbo\YarboMapBackup;
 
-set_time_limit(40);
+// Cloud get_map MQTT can take well over 12s after a rebuild or while the robot
+// is waking; keep PHP alive for the longer bridge wait + one gps_ref probe.
+set_time_limit(120);
 
 $projectRoot = dirname(__DIR__, 2);
 $cloudSettings = new YarboCloudSettings($projectRoot . '/data');
@@ -40,13 +42,27 @@ function wrap_cloud_feedback(string $cmd, ?array $payload): ?array
 
 function load_map_cloud(YarboCloud $cloud, string $serial): array
 {
-    $mapData = $cloud->fetch('get_map', $serial, 12.0);
+    // 12s was too short over cloud MQTT (UI showed "timed out after 20s" = 12+8 process).
+    $mapData = $cloud->fetch('get_map', $serial, 40.0);
 
     if ($mapData !== null && ($mapData['ok'] ?? true) === false) {
+        $err = (string) ($mapData['error'] ?? 'Cloud map read failed');
+        if (stripos($err, 'timed out') !== false) {
+            // One retry — first ask often misses while the robot is busy or cloud session is cold.
+            $mapData = $cloud->fetch('get_map', $serial, 25.0);
+        }
+    }
+
+    if ($mapData !== null && ($mapData['ok'] ?? true) === false) {
+        $err = (string) ($mapData['error'] ?? 'Cloud map read failed');
+        if (stripos($err, 'timed out') !== false) {
+            $err .= ' Try again when the robot is idle, or use Load map backups.';
+        }
+
         return [
             'responses' => [],
             'via' => 'cloud',
-            'error' => (string) ($mapData['error'] ?? 'Cloud map read failed'),
+            'error' => $err,
         ];
     }
 
@@ -59,7 +75,7 @@ function load_map_cloud(YarboCloud $cloud, string $serial): array
     // Origin for local x/y → WGS84 when zones omit per-zone ref (common on some firmwares).
     // Without this, walkNode used to treat metre {x,y} as lon/lat and draw zones off-yard.
     try {
-        $gpsRef = $cloud->fetch('read_gps_ref', $serial, 5.0);
+        $gpsRef = $cloud->fetch('read_gps_ref', $serial, 8.0);
         if (is_array($gpsRef) && ($gpsRef['ok'] ?? true) !== false) {
             $gpsPayload = is_array($gpsRef['data'] ?? null) ? $gpsRef['data'] : $gpsRef;
             $wrapped = wrap_cloud_feedback('read_gps_ref', is_array($gpsPayload) ? $gpsPayload : null);

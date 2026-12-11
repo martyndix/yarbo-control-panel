@@ -250,9 +250,14 @@ final class YarboCloud
             return $decoded;
         }
         if ($timedOut) {
+            $action = (string) ($args[0] ?? 'request');
+            $hint = $action === 'get_map'
+                ? ' The robot may still be applying an app edit.'
+                : '';
+
             return [
                 'ok' => false,
-                'error' => 'Cloud map read timed out after ' . (int) $processTimeout . 's. The robot may still be applying an app edit.',
+                'error' => 'Cloud ' . $action . ' timed out after ' . (int) $processTimeout . 's.' . $hint,
             ];
         }
 

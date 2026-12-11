@@ -62,6 +62,9 @@ assert_true(YarboGeo::extractGpsRefFromMapData($top) !== null, 'extractGpsRefFro
 // 4) Cloud map API still requests read_gps_ref for the origin fallback.
 $mapApi = (string) file_get_contents(dirname(__DIR__) . '/public/api/map.php');
 assert_true(str_contains($mapApi, "fetch('read_gps_ref'"), 'cloud map load must fetch read_gps_ref');
+assert_true(str_contains($mapApi, "fetch('get_map', \$serial, 40.0)"), 'cloud get_map waits longer than 12s');
+assert_true(str_contains($mapApi, 'Load map backups'), 'timeout hints at map backups');
+assert_true(str_contains($mapApi, 'set_time_limit(120)'), 'PHP stays alive for get_map retry');
 
 // 5) Frontend must re-add areasLayer and fitBounds even after GPS centered.
 $js = (string) file_get_contents(dirname(__DIR__) . '/public/assets/app.js');
@@ -71,5 +74,7 @@ assert_true(
     && !str_contains($js, 'if (!mapHasCentered && !context.skipFit)'),
     'zone load must fitBounds even when GPS already centered',
 );
+assert_true(str_contains($js, '110000'), 'browser waits long enough for cloud get_map retry');
+assert_true(str_contains((string) file_get_contents(dirname(__DIR__) . '/CHANGELOG.md'), '## [5.0.244]'), 'changelog 5.0.244');
 
 echo "map zone overlays ok\n";
