@@ -17854,7 +17854,10 @@ function isUpdateNetworkError(err) {
     return message === 'Load failed'
         || message === 'Failed to fetch'
         || message.includes('NetworkError')
-        || message.includes('network error');
+        || message.includes('network error')
+        || isTimeoutError(err)
+        || isGatewayTimeoutError(message)
+        || /panel gateway timed out|gateway timed out|524|504/i.test(message);
 }
 
 function sleep(ms) {
@@ -17962,7 +17965,7 @@ async function waitForPanelRestart(maxWaitMs = 120000, targetCommitShort = null)
                 return;
             }
         } catch (err) {
-            if (!isUpdateNetworkError(err) && !isAbortError(err)) {
+            if (!isUpdateNetworkError(err) && !isAbortError(err) && !isTimeoutError(err)) {
                 throw err;
             }
             sawDisconnect = true;
@@ -17978,7 +17981,8 @@ async function waitForPanelRestart(maxWaitMs = 120000, targetCommitShort = null)
         }
 
         try {
-            const res = await fetchWithTimeout('/api/status.php', { cache: 'no-store' }, 8000);
+            // Busy pulls/composer often need longer than the usual 8s command timeout.
+            const res = await fetchWithTimeout('/api/status.php', { cache: 'no-store' }, 20000);
             if (!res.ok) {
                 sawDisconnect = true;
                 continue;
@@ -17999,7 +18003,7 @@ async function waitForPanelRestart(maxWaitMs = 120000, targetCommitShort = null)
                 return;
             }
         } catch (err) {
-            if (isUpdateNetworkError(err) || isAbortError(err)) {
+            if (isUpdateNetworkError(err) || isAbortError(err) || isTimeoutError(err)) {
                 sawDisconnect = true;
                 continue;
             }
@@ -18056,21 +18060,24 @@ async function runPanelUpdate(button) {
     if (els.settingsPiReboot) els.settingsPiReboot.disabled = true;
     releaseLivePictures();
     setUpdateResult('Starting update…');
+    const targetCommit = lastUpdateStatus?.remote_commit_short || null;
     try {
-        const res = await fetch('/api/update.php', {
+        // Keep this short: the API only spawns update.sh. A Funnel/524 wait
+        // used to look like failure even when the background job had started.
+        const res = await fetchWithTimeout('/api/update.php', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ action: 'update', confirm: true }),
-        });
+        }, 45000);
         const data = await parseJsonResponse(res);
         if (!data.ok) throw new Error(data.error || 'Update failed');
 
         if (data.started) {
             const from = data.current_commit_short || 'current';
-            const to = data.remote_commit_short || 'latest';
+            const to = data.remote_commit_short || targetCommit || 'latest';
             setUpdateResult(`Update started (${from} → ${to}). Waiting for panel to restart…`, 'success');
             showToast('Update started', 'success');
-            await waitForPanelRestart(120000, data.remote_commit_short || null);
+            await waitForPanelRestart(180000, data.remote_commit_short || targetCommit || null);
             return;
         }
 
@@ -18088,10 +18095,10 @@ async function runPanelUpdate(button) {
         }
         setUpdateButtonState(data);
     } catch (err) {
-        if (isUpdateNetworkError(err)) {
+        if (isUpdateNetworkError(err) || isTimeoutError(err)) {
             setUpdateResult('Update may be in progress — waiting for panel to restart…', 'success');
             try {
-                await waitForPanelRestart(120000, null);
+                await waitForPanelRestart(180000, targetCommit);
                 return;
             } catch (waitErr) {
                 setUpdateResult(waitErr.message || 'Update status unknown', 'error');

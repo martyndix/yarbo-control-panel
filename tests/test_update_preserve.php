@@ -282,4 +282,37 @@ if (($restored['gateway_host'] ?? '') !== '192.168.9.77' || ($restored['gateway_
     exit(1);
 }
 
+if (!str_contains($php, 'function localCommitShort')) {
+    fwrite(STDERR, "YarboUpdate must expose localCommitShort for fast update start\n");
+    exit(1);
+}
+if (preg_match('/function runUpdateAsync\(\): array\s*\{(?P<body>.*?)\n    public function rollbackAsync/s', $php, $m) !== 1) {
+    fwrite(STDERR, "could not find runUpdateAsync body\n");
+    exit(1);
+}
+if (str_contains($m['body'], 'runScript(true)')) {
+    fwrite(STDERR, "runUpdateAsync must not git-fetch (--check-only) before spawning update.sh\n");
+    exit(1);
+}
+if (!str_contains($js, 'isTimeoutError(err)') || !str_contains($js, 'isGatewayTimeoutError(message)')) {
+    fwrite(STDERR, "update UI must treat timeouts as in-progress, not hard failure\n");
+    exit(1);
+}
+if (!str_contains((string) file_get_contents($root . '/CHANGELOG.md'), '## [5.0.235]')) {
+    fwrite(STDERR, "changelog 5.0.235\n");
+    exit(1);
+}
+
+$gitRoot = sys_get_temp_dir() . '/yarbo-upd-git-' . bin2hex(random_bytes(3));
+mkdir($gitRoot . '/.git/refs/heads', 0775, true);
+mkdir($gitRoot . '/scripts', 0775, true);
+file_put_contents($gitRoot . '/scripts/update.sh', "#!/bin/bash\n");
+file_put_contents($gitRoot . '/.git/HEAD', "ref: refs/heads/main\n");
+file_put_contents($gitRoot . '/.git/refs/heads/main', "abcdef1234567890abcdef1234567890abcdef12\n");
+$short = (new YarboUpdate($gitRoot))->localCommitShort();
+if ($short !== 'abcdef1') {
+    fwrite(STDERR, "localCommitShort got " . json_encode($short) . "\n");
+    exit(1);
+}
+
 echo "ok: update preserve\n";

@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.235] - 2026-12-11
+
+### Fixed
+- **Update to latest** over Funnel/Cloudflare no longer re-runs a slow `git fetch` before starting the background job (that hung until **That command timed out**). The UI also treats poll timeouts as “still restarting” instead of failing the update.
+
 ## [5.0.234] - 2026-12-11
 
 ### Changed

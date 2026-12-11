@@ -359,23 +359,13 @@ BASH;
             ];
         }
 
-        $check = $this->runScript(true);
-        if (!($check['ok'] ?? false)) {
-            return $check;
-        }
-
-        if (!($check['update_available'] ?? false)) {
-            return array_merge($check, [
-                'started' => false,
-                'updated' => false,
-                'message' => (string) ($check['message'] ?? 'Already on latest commit'),
-            ]);
-        }
-
         if (!$this->ensureDataDir()) {
             return ['ok' => false, 'error' => 'Could not create data directory'];
         }
 
+        // Do not run update.sh --check-only here: a remote git fetch can exceed
+        // Funnel/Cloudflare (~100s) and the browser never sees "started". The
+        // background job does the fetch/pull; already-latest finishes quickly.
         $this->writeProgress([
             'state' => 'running',
             'message' => 'Update started',
@@ -406,8 +396,8 @@ BASH;
             'started' => true,
             'message' => 'Update started. The panel will restart when finished.',
             'update_available' => true,
-            'current_commit_short' => $check['current_commit_short'] ?? null,
-            'remote_commit_short' => $check['remote_commit_short'] ?? null,
+            'current_commit_short' => $this->localCommitShort(),
+            'remote_commit_short' => null,
         ];
     }
 
@@ -495,6 +485,48 @@ BASH;
     public function isGitInstall(): bool
     {
         return is_dir($this->projectRoot . '/.git') && is_file($this->projectRoot . '/scripts/update.sh');
+    }
+
+    public function localCommitShort(): ?string
+    {
+        $git = $this->projectRoot . '/.git';
+        if (!is_dir($git)) {
+            return null;
+        }
+        $head = @file_get_contents($git . '/HEAD');
+        if (!is_string($head)) {
+            return null;
+        }
+        $head = trim($head);
+        if (preg_match('/^[0-9a-f]{7,40}$/i', $head) === 1) {
+            return strtolower(substr($head, 0, 7));
+        }
+        if (preg_match('#^ref:\s*(.+)$#', $head, $m) !== 1) {
+            return null;
+        }
+        $ref = trim($m[1]);
+        $refFile = $git . '/' . $ref;
+        if (is_file($refFile)) {
+            $sha = trim((string) @file_get_contents($refFile));
+            if (preg_match('/^[0-9a-f]{7,40}$/i', $sha) === 1) {
+                return strtolower(substr($sha, 0, 7));
+            }
+        }
+        $packed = @file_get_contents($git . '/packed-refs');
+        if (!is_string($packed) || $packed === '') {
+            return null;
+        }
+        foreach (preg_split('/\R/', $packed) ?: [] as $line) {
+            $line = trim($line);
+            if ($line === '' || str_starts_with($line, '#') || str_starts_with($line, '^')) {
+                continue;
+            }
+            if (preg_match('/^([0-9a-f]{7,40})\s+' . preg_quote($ref, '/') . '$/i', $line, $pm) === 1) {
+                return strtolower(substr($pm[1], 0, 7));
+            }
+        }
+
+        return null;
     }
 
     public function isUpdateRunning(): bool
