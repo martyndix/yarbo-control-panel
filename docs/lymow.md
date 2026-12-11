@@ -9,11 +9,10 @@ Controls use the same unofficial cloud MQTT `userCtrl` codes as [ha-lymow](https
 Settings → **Lymow**:
 
 1. Tick **Lymow** under Settings → Modules. The **Lymow** login section appears just below.
-2. Sign in with either:
-   - **Email + password** (Lymow account password), or
-   - **Sign in with Apple / Google**: pick Region (Europe if the account was created there) → **Open Apple / Google sign-in** → Continue with Apple → when the browser fails on `myapp://callback/?code=…`, copy that URL from DevTools → Network (Preserve log) → paste it → **Complete Apple / Google sign-in**. The code is single-use and expires in a few minutes.
+2. Enter the same **email and password** as the Lymow phone app (preferred).
 3. Region **Auto** tries Europe first, then NA / AU / Asia.
 4. **Sign in / Test Lymow**. The panel installs `paho-mqtt` and `websocket-client` on this host if they are missing (`python3 -m pip install --break-system-packages …`). Battery and work state then come from Lymow cloud MQTT (not the camera). The first reading can take up to a minute.
+5. Optional — if the app account is Apple / Google only (no password): open **Optional: Sign in with Apple / Google**, pick a concrete Region, complete the Hosted UI paste flow. Leave that section closed when password login already works.
 
 On the Lymow card: tap **Refresh** under **Zones** to load go-zone names from the Lymow map (same unofficial MQTT `QUERY_MAP` as ha-lymow). Select one or more zones, then **Start** (sends those hash IDs only — not “mow everything”). While a task is active, **State** shows the zone name(s) (for example `MOWING · South Lawn`) and those chips stay highlighted. Once the mower is back on the pad charging after the job finishes, **State** is just **CHARGE** (or **IDLE**) — it does not keep the last zone name, even if Lymow still reports WAIT/PAUSE/DOCKING underneath. A mid-mow top-up that stays in **MOWING** still shows the zone. **Pause**, **Resume**, and **Dock** work without a zone pick — Dock keeps mow progress while a task is active, and still sends the mower home after Cancel when it is sitting idle. **Cancel** clears the current mowing task and leaves the mower where it is (it does not return to dock by itself). The same commands are available as Automations **Then** actions.
 

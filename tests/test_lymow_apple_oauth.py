@@ -67,12 +67,18 @@ def main() -> None:
     html = (ROOT / "public" / "index.php").read_text(encoding="utf-8")
     if "settings-lymow-apple" not in html or "settings-lymow-oauth-code" not in html:
         fail("Settings Apple UI missing")
+    if "settings-lymow-apple-details" not in html:
+        fail("Apple sign-in must be optional/collapsed")
+    if "Sign in / Test Lymow" not in html:
+        fail("password Sign in / Test Lymow button must stay primary")
     js = (ROOT / "public" / "assets" / "app.js").read_text(encoding="utf-8")
     if "oauth_login" not in js or "SignInWithApple" not in js:
         fail("JS Apple flow missing")
     change = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     if "## [5.0.232]" not in change:
         fail("changelog 5.0.232 missing")
+    if "## [5.0.233]" not in change:
+        fail("changelog 5.0.233 missing")
     print("ok")
 
 

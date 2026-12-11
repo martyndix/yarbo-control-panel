@@ -813,6 +813,31 @@ body.home-automations-open #panel-sections {
     line-height: 1.45;
 }
 
+.settings-details {
+    margin: 1rem 0 0;
+    padding: 0.75rem 0.85rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+}
+
+.settings-details > summary {
+    cursor: pointer;
+    font-weight: 600;
+    list-style: none;
+}
+
+.settings-details > summary::-webkit-details-marker {
+    display: none;
+}
+
+.settings-details[open] > summary {
+    margin-bottom: 0.65rem;
+}
+
+.settings-details .settings-field textarea {
+    min-height: 4.5rem;
+}
+
 .settings-error {
     margin: 0;
     color: var(--error-text);
