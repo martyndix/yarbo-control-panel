@@ -969,6 +969,11 @@ final class YarboVestaboard
                     return $result;
                 }
             }
+            // Weather with no forecast is still a live page — write OFFLINE / update
+            // when Open-Meteo comes back. Skipping left the Note stuck after a rebuild.
+            if (strtoupper((string) ($layout['verb'] ?? '')) === 'WEATHER') {
+                return $this->sendLayout($layout, false);
+            }
 
             return [
                 'ok' => true,

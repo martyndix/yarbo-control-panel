@@ -30,7 +30,7 @@ final class YarboWeather
     /**
      * Public Home payload. Missing coords or failed fetch → ok false (UI hides chip).
      *
-     * @return array{ok: bool, icon?: string, label?: string, temp_c?: float|null, is_day?: bool, at?: int, error?: string}
+     * @return array{ok: bool, icon?: string, label?: string, temp_c?: float|null, is_day?: bool, at?: int, error?: string, stale?: bool}
      */
     public function forCoords(?float $lat, ?float $lon): array
     {
@@ -174,7 +174,12 @@ final class YarboWeather
             $lat,
             $lon
         );
+        // Prefer IPv4: many Pis have broken IPv6 routes that hang HTTPS.
         $raw = $this->httpGet($url);
+        if ($raw === null || $raw === '') {
+            usleep(200000);
+            $raw = $this->httpGet($url);
+        }
         if ($raw === null || $raw === '') {
             return null;
         }
@@ -267,13 +272,17 @@ final class YarboWeather
             if ($ch === false) {
                 return null;
             }
-            curl_setopt_array($ch, [
+            $opts = [
                 CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_CONNECTTIMEOUT => 3,
-                CURLOPT_TIMEOUT => 5,
+                CURLOPT_CONNECTTIMEOUT => 5,
+                CURLOPT_TIMEOUT => 10,
                 CURLOPT_FOLLOWLOCATION => true,
                 CURLOPT_USERAGENT => 'YarboControlPanel/weather',
-            ]);
+            ];
+            if (defined('CURL_IPRESOLVE_V4')) {
+                $opts[CURLOPT_IPRESOLVE] = CURL_IPRESOLVE_V4;
+            }
+            curl_setopt_array($ch, $opts);
             $raw = curl_exec($ch);
             $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
             curl_close($ch);
@@ -285,9 +294,13 @@ final class YarboWeather
         }
         $ctx = stream_context_create([
             'http' => [
-                'timeout' => 5,
+                'timeout' => 10,
                 'ignore_errors' => true,
                 'header' => "User-Agent: YarboControlPanel/weather\r\n",
+            ],
+            'socket' => [
+                // Prefer IPv4 when streams are used without curl.
+                'bindto' => '0:0',
             ],
         ]);
         $raw = @file_get_contents($url, false, $ctx);

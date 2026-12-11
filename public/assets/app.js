@@ -10741,16 +10741,25 @@ async function homeAutoLocatePanel({ toast = true } = {}) {
     const hint = document.getElementById('settings-home-location-hint');
     const result = document.getElementById('settings-home-location-result');
     try {
-        const data = await homeApi({ action: 'automation_save', locate: true });
+        const data = await homeApi({ action: 'automation_save', locate: true }, 30000);
         if (!data.ok) throw new Error(data.error || 'Could not find this panel’s location');
         if (data.sun_coords) homeDash.sun_coords = data.sun_coords;
         fillHomeLocationSettings();
         if (hint) hint.textContent = homeLocationCoordsHintText(data.sun_coords);
+        const weatherMsg = homeLocationWeatherMessage(data.weather);
         if (result) {
-            result.textContent = 'Location saved from this panel.';
-            result.className = 'settings-cloud-result success';
+            result.textContent = weatherMsg
+                ? `Location saved from this panel. ${weatherMsg}`
+                : 'Location saved from this panel.';
+            result.className = data.weather && !data.weather.ok
+                ? 'settings-cloud-result error'
+                : 'settings-cloud-result success';
         }
-        if (toast) showToast('Location saved', 'success');
+        if (toast) {
+            if (data.weather?.ok) showToast('Location saved — forecast OK', 'success');
+            else if (data.weather?.error === 'fetch_failed') showToast('Location saved, but forecast fetch failed', 'error');
+            else showToast('Location saved', 'success');
+        }
         if (autoDraft) renderHomeAutoEditor();
         return data.sun_coords;
     } catch (err) {
@@ -10766,6 +10775,21 @@ async function homeAutoLocatePanel({ toast = true } = {}) {
     } finally {
         if (btn) btn.disabled = false;
     }
+}
+
+function homeLocationWeatherMessage(weather) {
+    if (!weather || typeof weather !== 'object') return '';
+    if (weather.ok && Number.isFinite(Number(weather.temp_c))) {
+        const label = weather.label ? ` · ${weather.label}` : '';
+        return `Forecast OK: ${Number(weather.temp_c).toFixed(1)}°C${label}`;
+    }
+    if (weather.error === 'fetch_failed') {
+        return 'Location saved, but this Pi could not reach Open-Meteo. Check internet/DNS on the Pi, then tap Save location again.';
+    }
+    if (weather.error === 'no_coords' || weather.error === 'bad_coords') {
+        return 'Location did not stick — enter latitude and longitude again.';
+    }
+    return weather.error ? `Location saved, but forecast failed (${weather.error}).` : '';
 }
 
 async function saveHomeLocationSettings() {
@@ -10791,19 +10815,30 @@ async function saveHomeLocationSettings() {
     }
     if (btn) btn.disabled = true;
     if (result) {
-        result.textContent = 'Saving location…';
+        result.textContent = 'Saving location and checking forecast…';
         result.className = 'settings-cloud-result hint';
     }
     try {
-        const data = await homeApi({ action: 'automation_save', latitude: lat, longitude: lon });
+        const data = await homeApi({ action: 'automation_save', latitude: lat, longitude: lon }, 30000);
         if (!data.ok) throw new Error(data.error || 'Could not save location');
         if (data.sun_coords) homeDash.sun_coords = data.sun_coords;
         fillHomeLocationSettings();
+        const weatherMsg = homeLocationWeatherMessage(data.weather);
         if (result) {
-            result.textContent = `Saved ${lat.toFixed(4)}, ${lon.toFixed(4)}.`;
-            result.className = 'settings-cloud-result success';
+            result.textContent = weatherMsg
+                ? `Saved ${lat.toFixed(4)}, ${lon.toFixed(4)}. ${weatherMsg}`
+                : `Saved ${lat.toFixed(4)}, ${lon.toFixed(4)}.`;
+            result.className = data.weather?.ok
+                ? 'settings-cloud-result success'
+                : (data.weather ? 'settings-cloud-result error' : 'settings-cloud-result success');
         }
-        showToast('Location saved', 'success');
+        if (data.weather?.ok) {
+            showToast('Location saved — forecast OK', 'success');
+        } else if (data.weather?.error === 'fetch_failed') {
+            showToast('Location saved, but forecast fetch failed', 'error');
+        } else {
+            showToast('Location saved', 'success');
+        }
         if (autoDraft) renderHomeAutoEditor();
         return data.sun_coords;
     } catch (err) {

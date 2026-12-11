@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.236] - 2026-12-11
+
+### Fixed
+- Vestaboard Weather stayed **OFFLINE** after saving a location: Open-Meteo fetch now prefers IPv4 and retries, saving location reports whether the forecast worked, and Weather pages are written again when the forecast returns (instead of being skipped as “offline”).
+
 ## [5.0.235] - 2026-12-11
 
 ### Fixed

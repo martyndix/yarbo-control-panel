@@ -146,6 +146,14 @@ assert_true(str_contains($js, 'data?.weather') || str_contains($js, 'data.weathe
 assert_true(str_contains($css, '.panel-weather') || str_contains($css, '.home-weather'), 'weather chip CSS');
 assert_true(str_contains($statusPhp, 'YarboWeather'), 'status payload includes weather');
 assert_true(str_contains((string) file_get_contents(__DIR__ . '/../CHANGELOG.md'), '## [4.0.320]'), 'changelog 4.0.320');
+assert_true(str_contains((string) file_get_contents(__DIR__ . '/../CHANGELOG.md'), '## [5.0.236]'), 'changelog 5.0.236');
+$weatherSrc = (string) file_get_contents(__DIR__ . '/../src/YarboWeather.php');
+assert_true(str_contains($weatherSrc, 'CURL_IPRESOLVE_V4'), 'Open-Meteo prefers IPv4');
+assert_true(str_contains($js, 'homeLocationWeatherMessage'), 'location save shows forecast result');
+$autoSrc = (string) file_get_contents(__DIR__ . '/../src/YarboHomeAutomations.php');
+assert_true(str_contains($autoSrc, 'weatherAfterCoordsSave'), 'location save probes weather');
+$vbSrc = (string) file_get_contents(__DIR__ . '/../src/YarboVestaboard.php');
+assert_true(str_contains($vbSrc, "=== 'WEATHER'"), 'watcher still writes offline weather');
 
 echo "ok\n";
 

@@ -441,12 +441,18 @@ final class YarboHomeAutomations
             'timezone' => $this->timezonePublic(),
             'runner' => $this->runnerPublic(),
         ];
+        $coordsTouched = !empty($input['locate'])
+            || array_key_exists('latitude', $input)
+            || array_key_exists('longitude', $input);
         $hasRule = isset($input['trigger']) || isset($input['triggers']) || isset($input['actions']) || isset($input['name']) || isset($input['id']);
         if ($hasRule && !isset($input['trigger']) && !isset($input['triggers']) && !isset($input['actions'])) {
             if (!$this->write($store)) {
                 return ['ok' => false, 'error' => 'Could not save'];
             }
             $meta['sun_coords'] = $this->coordsPublic();
+            if ($coordsTouched) {
+                $meta = array_merge($meta, $this->weatherAfterCoordsSave());
+            }
 
             return ['ok' => true] + $meta;
         }
@@ -455,6 +461,9 @@ final class YarboHomeAutomations
                 return ['ok' => false, 'error' => 'Could not save'];
             }
             $meta['sun_coords'] = $this->coordsPublic();
+            if ($coordsTouched) {
+                $meta = array_merge($meta, $this->weatherAfterCoordsSave());
+            }
 
             return ['ok' => true] + $meta;
         }
@@ -506,8 +515,52 @@ final class YarboHomeAutomations
         $this->syncDelayedForRule($rule);
         $meta['automations'] = $store['automations'];
         $meta['runner'] = $this->runnerPublic();
+        $meta['sun_coords'] = $this->coordsPublic();
+        if ($coordsTouched) {
+            $meta = array_merge($meta, $this->weatherAfterCoordsSave());
+        }
 
         return ['ok' => true, 'automation' => $rule] + $meta;
+    }
+
+    /**
+     * Probe Open-Meteo after a location save and nudge Vestaboard Weather if it works.
+     *
+     * @return array{weather: array<string, mixed>, vestaboard?: array<string, mixed>}
+     */
+    private function weatherAfterCoordsSave(): array
+    {
+        $coords = $this->resolveCoords();
+        $lat = $coords['latitude'];
+        $lon = $coords['longitude'];
+        $weather = (new YarboWeather($this->projectRoot))->forCoords(
+            is_numeric($lat) ? (float) $lat : null,
+            is_numeric($lon) ? (float) $lon : null
+        );
+        $out = ['weather' => $weather];
+        if (!($weather['ok'] ?? false) || !is_numeric($weather['temp_c'] ?? null)) {
+            return $out;
+        }
+        try {
+            $vb = new YarboVestaboard($this->projectRoot);
+            if (!($vb->load()['enabled'] ?? false)) {
+                return $out;
+            }
+            $hub = new YarboHub($this->projectRoot);
+            if ($hub->vestaboardLive() !== YarboHub::LIVE_WEATHER) {
+                return $out;
+            }
+            $sent = $vb->sendNow();
+            $out['vestaboard'] = [
+                'ok' => !empty($sent['ok']),
+                'sent' => !empty($sent['sent']),
+                'skipped' => !empty($sent['skipped']),
+            ];
+        } catch (\Throwable) {
+            // Location save still succeeded; Vestaboard can catch up on the next tick.
+        }
+
+        return $out;
     }
 
     /**
