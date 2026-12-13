@@ -22170,15 +22170,23 @@ async function homeTvAdd(host) {
     const data = await homeApi({ action: 'tv_add', host }, 90000);
     if (!data.ok) throw new Error(data.error || 'Could not add the TV');
     const tv = data.tv || {};
+    const unreachable = data.reachable === false;
     if (tv.needs_pin) {
         homeTvShowPin(tv.id || '');
         homeTvStatus('The TV is showing a code. Enter it here.');
+        showToast('Enter the code on the TV', 'info');
+    } else if (unreachable) {
+        homeTvShowPin('');
+        homeTvStatus(data.note || 'TV IP saved (not reachable yet)');
+        showToast(data.note || 'TV IP saved', 'success');
     } else {
         homeTvShowPin('');
         homeTvStatus(tv.status || 'TV added');
+        showToast('TV added', 'success');
     }
-    showToast(tv.needs_pin ? 'Enter the code on the TV' : 'TV added', tv.needs_pin ? 'info' : 'success');
-    await loadHomeDashboard({ force: true });
+    homeManageOpen = true;
+    applyHomeManageUi();
+    await reloadHomeList();
 }
 
 function homeTahomaStatus(text) {
@@ -22322,7 +22330,7 @@ document.getElementById('home-tv-add')?.addEventListener('click', async () => {
         return;
     }
     if (btn) btn.disabled = true;
-    homeTvStatus('Talking to the TV…');
+    homeTvStatus('Saving TV IP…');
     try {
         await homeTvAdd(host);
     } catch (err) {

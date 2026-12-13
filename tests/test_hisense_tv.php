@@ -140,9 +140,33 @@ $tv->setTransport(static function (string $host, array $profile, array $outgoing
 $added = $tv->add('192.168.1.50');
 assert_true(($added['ok'] ?? false) === true, 'add ' . json_encode($added));
 assert_true(($added['tv']['needs_pin'] ?? true) === false, 'pin not required when sources arrived');
+assert_true(($added['reachable'] ?? false) === true, 'reachable when probe works');
 $rows = $tv->homeRows();
 assert_true(count($rows) === 1 && $rows[0]['id'] === 'hisense:192.168.1.50' && $rows[0]['kind'] === 'tv', 'home row');
 assert_true(count($rows[0]['inputs']) === 2, 'inputs stored');
+
+$offlineRoot = sys_get_temp_dir() . '/yarbo-hisense-offline-' . bin2hex(random_bytes(4));
+mkdir($offlineRoot . '/data', 0775, true);
+file_put_contents($offlineRoot . '/data/hub-config.json', json_encode([
+    'modules' => ['home' => true],
+    'active_module' => 'home',
+], JSON_UNESCAPED_SLASHES));
+$offline = new YarboHisense($offlineRoot);
+// No transport stub: portOpen would treat a stub as "open". Use an unroutable IP.
+$savedOffline = $offline->add('203.0.113.50');
+assert_true(($savedOffline['ok'] ?? false) === true, 'save IP while unreachable ' . json_encode($savedOffline));
+assert_true(($savedOffline['reachable'] ?? true) === false, 'marks unreachable');
+assert_true(str_contains((string) ($savedOffline['note'] ?? ''), 'IP saved'), 'note says IP saved');
+$offlineRows = $offline->homeRows();
+assert_true(
+    count($offlineRows) === 1
+    && ($offlineRows[0]['id'] ?? '') === 'hisense:203.0.113.50'
+    && ($offlineRows[0]['host'] ?? '') === '203.0.113.50',
+    'unreachable TV still appears on Home'
+);
+$js = (string) file_get_contents(__DIR__ . '/../public/assets/app.js');
+assert_true(str_contains($js, 'reachable === false'), 'UI keeps an unreachable TV IP');
+assert_true(str_contains((string) file_get_contents(__DIR__ . '/../CHANGELOG.md'), '## [5.0.246]'), 'changelog 5.0.246');
 
 $publishes = [];
 $on = $tv->command('hisense:192.168.1.50', 'on', []);

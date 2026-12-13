@@ -727,7 +727,7 @@ $config = require dirname(__DIR__) . '/config.php';
                 </p>
                 <div id="home-pair-tip" class="info-tip-panel" hidden role="region" aria-label="Pairing help">
                     <p><strong>Matter already in Apple Home</strong> (IKEA plug, motion, door/window, Bilresa, DUBBELKISEL, …): accessory → <strong>Turn On Pairing Mode</strong> → paste the fresh code → <strong>Add device</strong> (not the sticker QR, not Look for devices). Keep a HomePod or Apple TV online for Thread. DUBBELKISEL is dimmable only. Bilresa buttons show in Automations, not in a room.</p>
-                    <p><strong>Hisense TV:</strong> use Look for TV / IP → Add TV → Show code once. <strong>Somfy TaHoma:</strong> Developer Mode token + PIN → Load covers. <strong>Hue:</strong> Hue app → Settings → Smart Home → Matter code once. New bulbs: Look for devices (or ~15 min) — do not pair the Bridge again. Check Hidden first.</p>
+                    <p><strong>Hisense TV:</strong> type the IP and tap Add TV (saves even if the set is off). When it is reachable, tap Show code once. <strong>Somfy TaHoma:</strong> Developer Mode token + PIN → Load covers. <strong>Hue:</strong> Hue app → Settings → Smart Home → Matter code once. New bulbs: Look for devices (or ~15 min) — do not pair the Bridge again. Check Hidden first.</p>
                 </div>
             </div>
             <div id="home-room-add" class="home-room-add">

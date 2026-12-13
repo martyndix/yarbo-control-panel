@@ -96,14 +96,10 @@ final class YarboHisense
         if ($host === '') {
             return ['ok' => false, 'error' => 'Enter the TV IP address'];
         }
+        // Always keep the typed IP even when the set is off / asleep / on another VLAN.
+        // Pairing and On/Off can finish later when the TV answers on 36669.
         $probe = $this->probe($host);
-        if (empty($probe['port_open']) && empty($probe['connected'])) {
-            return [
-                'ok' => false,
-                'error' => (string) ($probe['error'] ?? 'That address did not answer on the TV port'),
-                'probe' => $probe,
-            ];
-        }
+        $reachable = !empty($probe['port_open']) || !empty($probe['connected']);
         $id = self::ID_PREFIX . $host;
         $store = $this->load();
         $prev = is_array($store['tvs'][$id] ?? null) ? $store['tvs'][$id] : [];
@@ -114,10 +110,13 @@ final class YarboHisense
         if (!empty($probe['sources'])) {
             $row['sources'] = $probe['sources'];
         }
-        $row['needs_pin'] = !empty($probe['needs_pin']);
+        $row['needs_pin'] = $reachable && !empty($probe['needs_pin']);
         $row['connected'] = !empty($probe['connected']);
         $row['mode'] = (string) ($probe['mode'] ?? ($prev['mode'] ?? ''));
-        $row['error'] = (string) ($probe['error'] ?? '');
+        $probeErr = trim((string) ($probe['error'] ?? ''));
+        $row['error'] = $reachable
+            ? $probeErr
+            : ($probeErr !== '' ? $probeErr : 'TV not reachable yet — IP saved');
         if (array_key_exists('on', $probe) && $probe['on'] !== null) {
             $row['on'] = $probe['on'];
         }
@@ -133,7 +132,15 @@ final class YarboHisense
         $store['tvs'][$id] = $row;
         $this->save($store);
 
-        return ['ok' => true, 'tv' => $this->publicRow($row), 'probe' => $probe];
+        return [
+            'ok' => true,
+            'tv' => $this->publicRow($row),
+            'probe' => $probe,
+            'reachable' => $reachable,
+            'note' => $reachable
+                ? null
+                : 'TV IP saved. It will connect when the set is on and reachable.',
+        ];
     }
 
     /**

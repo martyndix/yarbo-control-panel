@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.246] - 2026-12-13
+
+### Fixed
+- Hisense **Add TV** now saves the typed IP even when the set does not answer (off, asleep, or not on this network). The TV tile appears as unreachable until it comes online; Show code / On-Off still wait for a live connection.
+
 ## [5.0.245] - 2026-12-13
 
 ### Fixed
