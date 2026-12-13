@@ -22268,9 +22268,9 @@ document.getElementById('home-tahoma-load')?.addEventListener('click', async () 
     const token = document.getElementById('home-tahoma-token')?.value.trim() || '';
     if (btn) {
         btn.disabled = true;
-        btn.textContent = 'Loading…';
+        btn.textContent = 'Saving…';
     }
-    homeTahomaStatus('Talking to the TaHoma switch…');
+    homeTahomaStatus('Saving TaHoma details…');
     try {
         const data = await homeApi({
             action: 'tahoma_refresh',
@@ -22281,12 +22281,20 @@ document.getElementById('home-tahoma-load')?.addEventListener('click', async () 
         }, 60000);
         if (!data.ok) throw new Error(data.error || 'Could not load TaHoma covers');
         applyHomeTahomaSettings(data.settings || {});
-        const count = Number(data.count ?? data.settings?.device_count ?? 0);
-        homeTahomaStatus(count ? `Loaded ${count} cover${count === 1 ? '' : 's'}` : 'No covers found on that gateway');
-        showToast(count ? `Loaded ${count} TaHoma cover${count === 1 ? '' : 's'}` : 'No covers found', count ? 'success' : 'info');
         const tokenField = document.getElementById('home-tahoma-token');
         if (tokenField) tokenField.value = '';
-        await loadHomeDashboard({ force: true, replace: true });
+        const unreachable = data.reachable === false;
+        const count = Number(data.count ?? data.settings?.device_count ?? 0);
+        if (unreachable) {
+            homeTahomaStatus(data.note || 'TaHoma details saved (gateway not reachable yet)');
+            showToast(data.note || 'TaHoma details saved', 'success');
+        } else {
+            homeTahomaStatus(count ? `Loaded ${count} cover${count === 1 ? '' : 's'}` : 'No covers found on that gateway');
+            showToast(count ? `Loaded ${count} TaHoma cover${count === 1 ? '' : 's'}` : 'No covers found', count ? 'success' : 'info');
+        }
+        homeManageOpen = true;
+        applyHomeManageUi();
+        await reloadHomeList();
     } catch (err) {
         homeTahomaStatus(err.message || 'Could not load TaHoma covers');
         showToast(err.message || 'Could not load TaHoma covers', 'error');

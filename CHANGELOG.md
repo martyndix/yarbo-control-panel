@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.247] - 2026-12-13
+
+### Fixed
+- Somfy TaHoma **Load covers** now keeps the PIN / host / token when the gateway is offline or times out, and tells you the details were saved. Tap Load covers again later to pull shutters once the switch is online.
+
 ## [5.0.246] - 2026-12-13
 
 ### Fixed

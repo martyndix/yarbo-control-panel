@@ -98,9 +98,30 @@ try {
         'tahoma_save' => (new \Yarbo\YarboTahoma($projectRoot))->saveSettings($input),
         'tahoma_refresh' => (static function () use ($projectRoot, $input): array {
             $tahoma = new \Yarbo\YarboTahoma($projectRoot);
-            $tahoma->saveSettings($input);
+            // Always persist PIN / host / token first so details can be saved
+            // before the switch is online (same idea as Hisense Add TV).
+            $saved = $tahoma->saveSettings(array_merge($input, ['enabled' => true]));
+            $refresh = $tahoma->refresh();
+            if ($refresh['ok'] ?? false) {
+                return $refresh;
+            }
+            $settings = is_array($refresh['settings'] ?? null)
+                ? $refresh['settings']
+                : (is_array($saved['settings'] ?? null) ? $saved['settings'] : []);
+            $hasCreds = !empty($settings['has_token'])
+                && (trim((string) ($settings['pin'] ?? '')) !== '' || trim((string) ($settings['host'] ?? '')) !== '');
+            if ($hasCreds) {
+                return [
+                    'ok' => true,
+                    'reachable' => false,
+                    'count' => (int) ($settings['device_count'] ?? 0),
+                    'note' => 'TaHoma details saved. Covers will load when the gateway is online.',
+                    'error' => (string) ($refresh['error'] ?? ''),
+                    'settings' => $settings,
+                ];
+            }
 
-            return $tahoma->refresh();
+            return $refresh;
         })(),
         'forget' => $home->forgetNode((int) ($input['node_id'] ?? 0)),
         'hide' => $home->hideDevice((string) ($input['id'] ?? ''), true),

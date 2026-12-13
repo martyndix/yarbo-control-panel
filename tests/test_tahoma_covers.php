@@ -155,18 +155,40 @@ $removed = $home->removeDevice((string) $rts['id']);
 assert_true(($removed['ok'] ?? false) === true, 'remove cover');
 assert_true(count($tahoma->homeRows()) === 1, 'one cover left');
 
+$offlineRoot = sys_get_temp_dir() . '/yarbo-tahoma-off-' . bin2hex(random_bytes(3));
+mkdir($offlineRoot . '/data', 0775, true);
+$offline = new YarboTahoma($offlineRoot);
+$offline->setHttp(static function (): array {
+    return ['ok' => false, 'error' => 'Connection timed out after 8002 milliseconds'];
+});
+$offline->saveSettings([
+    'pin' => '999988887777',
+    'token' => 'OFFLINE-TOKEN',
+    'enabled' => true,
+]);
+$offlineRefresh = $offline->refresh();
+assert_true(($offlineRefresh['ok'] ?? true) === false, 'refresh fails while gateway is down');
+$api = file_get_contents(dirname(__DIR__) . '/public/api/home.php') ?: '';
+assert_true(str_contains($api, "reachable' => false"), 'API keeps TaHoma details when gateway is offline');
+assert_true(str_contains($api, 'TaHoma details saved'), 'API notes that credentials were kept');
+$stored = json_decode((string) file_get_contents($offlineRoot . '/data/tahoma.json'), true);
+assert_true(($stored['token'] ?? '') === 'OFFLINE-TOKEN', 'token kept after failed refresh');
+assert_true(($stored['pin'] ?? '') === '9999-8888-7777', 'pin kept after failed refresh');
+
 $appJs = file_get_contents(dirname(__DIR__) . '/public/assets/app.js') ?: '';
 $index = file_get_contents(dirname(__DIR__) . '/public/index.php') ?: '';
-$api = file_get_contents(dirname(__DIR__) . '/public/api/home.php') ?: '';
 $change = file_get_contents(dirname(__DIR__) . '/CHANGELOG.md') ?: '';
 $docs = file_get_contents(dirname(__DIR__) . '/docs/home.md') ?: '';
 assert_true(str_contains($appJs, 'home-tahoma-load'), 'app has Load covers');
+assert_true(str_contains($appJs, "reachable === false"), 'UI treats offline TaHoma save as success');
 assert_true(str_contains($appJs, 'data-home-cover-cmd'), 'app has cover commands');
 assert_true(str_contains($appJs, 'data-home-cover-pct'), 'app has open % slider');
 assert_true(str_contains($index, 'Developer Mode token'), 'index has token field');
 assert_true(str_contains($index, 'home-tahoma-pin'), 'index has PIN field');
+assert_true(str_contains($index, 'saves even if the gateway is offline'), 'pairing help mentions offline save');
 assert_true(str_contains($api, 'tahoma_refresh'), 'API has tahoma_refresh');
 assert_true(str_contains($change, '## [5.0.225]'), 'changelog 5.0.225');
+assert_true(str_contains($change, '## [5.0.247]'), 'changelog 5.0.247');
 assert_true(str_contains($docs, 'Somfy TaHoma'), 'docs mention TaHoma');
 
 echo "ALL PASSED\n";
