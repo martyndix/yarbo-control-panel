@@ -678,49 +678,61 @@ $config = require dirname(__DIR__) . '/config.php';
             <p id="home-setup-status" class="hint hidden"></p>
             <button type="button" class="btn btn-secondary hidden" id="home-setup">Set up Matter server</button>
             <div class="home-add-wrap">
-                <div class="home-add">
-                    <label class="settings-field">
-                        <span class="label">Pairing code or QR text</span>
-                        <input type="text" id="home-pair-code" spellcheck="false" autocomplete="off" placeholder="11-digit code or MT:…">
-                    </label>
-                    <button type="button" class="btn" id="home-pair">Add device</button>
-                    <button type="button" class="btn btn-secondary" id="home-scan">Look for devices</button>
-                </div>
-                <div class="home-add">
-                    <label class="settings-field">
-                        <span class="label">Hisense TV IP</span>
-                        <input type="text" id="home-tv-host" spellcheck="false" autocomplete="off" placeholder="192.168.1.20" inputmode="decimal">
-                    </label>
-                    <button type="button" class="btn btn-secondary" id="home-tv-look">Look for TV</button>
-                    <button type="button" class="btn" id="home-tv-add">Add TV</button>
-                </div>
-                <p id="home-tv-status" class="hint hidden" role="status"></p>
-                <div id="home-tv-found" class="home-tv-found"></div>
-                <div id="home-tv-pin" class="home-add hidden">
-                    <button type="button" class="btn btn-secondary" id="home-tv-pin-show">Show code</button>
-                    <label class="settings-field">
-                        <span class="label">Code on the TV</span>
-                        <input type="text" id="home-tv-pin-code" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="4 digits">
-                    </label>
-                    <button type="button" class="btn" id="home-tv-pin-send">Send code</button>
-                </div>
-                <div class="home-add home-tahoma-add">
-                    <label class="settings-field">
-                        <span class="label">TaHoma PIN</span>
-                        <input type="text" id="home-tahoma-pin" spellcheck="false" autocomplete="off" placeholder="xxxx-xxxx-xxxx" maxlength="14">
-                    </label>
-                    <label class="settings-field">
-                        <span class="label">Host (optional)</span>
-                        <input type="text" id="home-tahoma-host" spellcheck="false" autocomplete="off" placeholder="gateway-xxxx-xxxx-xxxx.local or IP">
-                    </label>
-                    <label class="settings-field">
-                        <span class="label">Developer Mode token</span>
-                        <input type="password" id="home-tahoma-token" autocomplete="new-password" placeholder="Leave blank to keep the saved token">
-                    </label>
-                    <button type="button" class="btn" id="home-tahoma-load">Load covers</button>
-                </div>
-                <p id="home-tahoma-status" class="hint hidden" role="status"></p>
-                <p id="home-pair-status" class="hint hidden" role="status"></p>
+                <section class="home-add-section" aria-label="Matter pairing">
+                    <h3 class="home-add-section-title">Matter</h3>
+                    <div class="home-add">
+                        <label class="settings-field">
+                            <span class="label">Pairing code or QR text</span>
+                            <input type="text" id="home-pair-code" spellcheck="false" autocomplete="off" placeholder="11-digit code or MT:…">
+                        </label>
+                        <button type="button" class="btn" id="home-pair">Add device</button>
+                        <button type="button" class="btn btn-secondary" id="home-scan">Look for devices</button>
+                    </div>
+                    <p id="home-pair-status" class="hint hidden" role="status"></p>
+                </section>
+                <hr class="home-add-rule" aria-hidden="true">
+                <section class="home-add-section" aria-label="Hisense TV">
+                    <h3 class="home-add-section-title">Hisense TV</h3>
+                    <div class="home-add">
+                        <label class="settings-field">
+                            <span class="label">Hisense TV IP</span>
+                            <input type="text" id="home-tv-host" spellcheck="false" autocomplete="off" placeholder="192.168.1.20" inputmode="decimal">
+                        </label>
+                        <button type="button" class="btn btn-secondary" id="home-tv-look">Look for TV</button>
+                        <button type="button" class="btn" id="home-tv-add">Add TV</button>
+                    </div>
+                    <p id="home-tv-status" class="hint hidden" role="status"></p>
+                    <div id="home-tv-found" class="home-tv-found"></div>
+                    <div id="home-tv-pin" class="home-add hidden">
+                        <button type="button" class="btn btn-secondary" id="home-tv-pin-show">Show code</button>
+                        <label class="settings-field">
+                            <span class="label">Code on the TV</span>
+                            <input type="text" id="home-tv-pin-code" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="4 digits">
+                        </label>
+                        <button type="button" class="btn" id="home-tv-pin-send">Send code</button>
+                    </div>
+                </section>
+                <hr class="home-add-rule" aria-hidden="true">
+                <section class="home-add-section" aria-label="Somfy TaHoma">
+                    <h3 class="home-add-section-title">Somfy TaHoma</h3>
+                    <div class="home-add home-tahoma-add">
+                        <label class="settings-field">
+                            <span class="label">TaHoma PIN</span>
+                            <input type="text" id="home-tahoma-pin" spellcheck="false" autocomplete="off" placeholder="xxxx-xxxx-xxxx" maxlength="14">
+                        </label>
+                        <label class="settings-field">
+                            <span class="label">Host (optional)</span>
+                            <input type="text" id="home-tahoma-host" spellcheck="false" autocomplete="off" placeholder="gateway-xxxx-xxxx-xxxx.local or IP">
+                        </label>
+                        <label class="settings-field">
+                            <span class="label">Developer Mode token</span>
+                            <input type="password" id="home-tahoma-token" autocomplete="new-password" placeholder="Leave blank to keep the saved token">
+                        </label>
+                        <button type="button" class="btn" id="home-tahoma-load">Load covers</button>
+                    </div>
+                    <p id="home-tahoma-status" class="hint hidden" role="status"></p>
+                </section>
+                <hr class="home-add-rule" aria-hidden="true">
                 <p class="info-tip-inline">
                     <button type="button" class="info-tip-btn" data-info-tip="home-pair-tip" aria-expanded="false" aria-controls="home-pair-tip" title="Pairing help">i</button>
                     <span>Pairing help (Apple Home, Hue, TV, TaHoma)</span>
