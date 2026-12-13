@@ -9,6 +9,15 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.245] - 2026-12-13
+
+### Fixed
+- Home **Add room** (and delete room / add group / save scene) did not refresh while ⚙️ Manage was open, so the new room only appeared after a full page reload. Manage mutations now force-refresh, and Add room paints immediately from the save response.
+- **Add device** after an 11-digit / Matter code could also leave a stale list while Manage was open if the Home reload was aborted — forced reloads now retry once.
+
+### Changed
+- Long Home / Map / Cameras / Drive / Plans / UniFi help copy is behind compact **i** info popups instead of occupying the page.
+
 ## [5.0.244] - 2026-12-11
 
 ### Fixed

@@ -346,7 +346,13 @@ $config = require dirname(__DIR__) . '/config.php';
                     <button type="button" class="section-drag-handle" draggable="true" aria-label="Drag to reorder" title="Drag to reorder">⋮⋮</button>
                 </div>
             </div>
-            <p class="hint">Live GPS from RTK telemetry. Valid GPS lock is required (outdoors). Map view is read-only — this panel never writes zones to Yarbo. Saved areas load via Yarbo cloud MQTT (local MQTT is closed on current firmware).</p>
+            <p class="info-tip-inline">
+                <button type="button" class="info-tip-btn" data-info-tip="map-intro-tip" aria-expanded="false" aria-controls="map-intro-tip" title="About Location Map">i</button>
+                <span>Live GPS · read-only map</span>
+            </p>
+            <div id="map-intro-tip" class="info-tip-panel" hidden role="region" aria-label="About Location Map">
+                <p>Live GPS from RTK telemetry. Valid GPS lock is required (outdoors). Map view is read-only — this panel never writes zones to Yarbo. Saved areas load via Yarbo cloud MQTT (local MQTT is closed on current firmware).</p>
+            </div>
             <div class="map-actions">
                 <button type="button" class="btn btn-secondary" id="map-load-areas">Load saved mowing areas</button>
                 <button type="button" class="btn btn-secondary" id="map-load-backups">Load map backups</button>
@@ -393,7 +399,13 @@ $config = require dirname(__DIR__) . '/config.php';
                     <button type="button" class="section-drag-handle" draggable="true" aria-label="Drag to reorder" title="Drag to reorder">⋮⋮</button>
                 </div>
             </div>
-            <p class="hint">Start live view opens the four cameras. The pictures go out through Yarbo's video service and come back to this page on your home network. It stays off, and stops, while the robot is on 4G. Open the panel with HTTPS so the browser can show the pictures. Stopping here also stops Smart Vision in the Yarbo phone app. Drag a camera name onto another camera to move it. Drive stays off until a live picture is showing.</p>
+            <p class="info-tip-inline">
+                <button type="button" class="info-tip-btn" data-info-tip="camera-intro-tip" aria-expanded="false" aria-controls="camera-intro-tip" title="About cameras">i</button>
+                <span>Live cameras · HTTPS on home network</span>
+            </p>
+            <div id="camera-intro-tip" class="info-tip-panel" hidden role="region" aria-label="About cameras">
+                <p>Start live view opens the four cameras via Yarbo’s video service on your home network. It stays off (and stops) on 4G. Use HTTPS so the browser can show pictures. Stopping here also stops Smart Vision in the Yarbo app. Drag a camera name onto another to move it. Drive stays off until a live picture is showing.</p>
+            </div>
             <div id="camera-alert" class="banner warning hidden" role="status"></div>
             <ol id="camera-setup" class="camera-setup hidden"></ol>
             <div class="camera-toolbar" id="camera-toolbar">
@@ -451,7 +463,13 @@ $config = require dirname(__DIR__) . '/config.php';
                 <h2>Manual Drive</h2>
                 <button type="button" class="section-drag-handle" draggable="true" aria-label="Drag to reorder" title="Drag to reorder">⋮⋮</button>
             </div>
-            <p class="hint">The direction pad sits between the cameras. Start view, the controller, lights, buzzer, pause, dock, and stop are above the pictures. Drive stays off until a picture is showing. Holding a direction takes the controller. Release or press Stop to halt.</p>
+            <p class="info-tip-inline">
+                <button type="button" class="info-tip-btn" data-info-tip="drive-intro-tip" aria-expanded="false" aria-controls="drive-intro-tip" title="About drive">i</button>
+                <span>Drive pad · hold to take control</span>
+            </p>
+            <div id="drive-intro-tip" class="info-tip-panel" hidden role="region" aria-label="About drive">
+                <p>The direction pad sits between the cameras. Start view, controller, lights, buzzer, pause, dock, and stop are above the pictures. Drive stays off until a picture is showing. Holding a direction takes the controller; release or Stop to halt.</p>
+            </div>
         </section>
 
         <section class="card panel-section plans-card" data-panel-id="plans" data-module="yarbo">
@@ -459,7 +477,13 @@ $config = require dirname(__DIR__) . '/config.php';
                 <h2>Work Plans</h2>
                 <button type="button" class="section-drag-handle" draggable="true" aria-label="Drag to reorder" title="Drag to reorder">⋮⋮</button>
             </div>
-            <p class="hint">Saved plans stay in this browser after Load (or the first automatic fetch). They refresh quietly about once a day, or sooner if you click Load plans. Listing plans does not stop a running job. Create or delete plans in the Yarbo app — this panel only starts them. Plans load via Yarbo cloud MQTT. Start at 0% means from the beginning. Starting a plan wakes the robot and holds control so the official app cannot cancel it.</p>
+            <p class="info-tip-inline">
+                <button type="button" class="info-tip-btn" data-info-tip="plans-intro-tip" aria-expanded="false" aria-controls="plans-intro-tip" title="About plans">i</button>
+                <span>Start plans from the Yarbo app · cloud MQTT</span>
+            </p>
+            <div id="plans-intro-tip" class="info-tip-panel" hidden role="region" aria-label="About plans">
+                <p>Saved plans stay in this browser after Load (or the first automatic fetch). They refresh about once a day, or when you click Load plans. Listing does not stop a running job. Create or delete plans in the Yarbo app — this panel only starts them via cloud MQTT. Start at 0% means from the beginning. Starting wakes the robot and holds control so the official app cannot cancel it.</p>
+            </div>
             <div class="plans-toolbar">
                 <label class="plan-percent">
                     Start at
@@ -638,14 +662,18 @@ $config = require dirname(__DIR__) . '/config.php';
 
         <section class="card panel-section module-pane-hidden" data-panel-id="home" data-module="home" id="home-card">
             <div class="section-header section-header--simple">
-                <h2>Home</h2>
+                <h2>Home <button type="button" class="info-tip-btn home-intro-hint" data-info-tip="home-intro-tip" aria-expanded="false" aria-controls="home-intro-tip" title="About Home">i</button></h2>
                 <div class="section-header-actions">
                     <button type="button" class="btn btn-secondary btn-compact" id="home-automations-open" aria-controls="home-automations-page" aria-expanded="false">Automations</button>
                     <button type="button" class="home-manage-toggle" id="home-manage-toggle" aria-pressed="false" aria-label="Show Home settings" title="Rename, reorder, rooms, scenes, backup, PaperMono assignment, hide, and add devices">⚙️</button>
                     <button type="button" class="section-drag-handle" draggable="true" aria-label="Drag to reorder" title="Drag to reorder">⋮⋮</button>
                 </div>
             </div>
-                            <p class="hint home-intro-hint">Matter devices. Pair with a code from the Hue app, Apple Home, or the device itself. Tick UniFi devices in Settings → UniFi to show them here too. A Hue Bridge is one pairing: every Hue light then appears as its own row. New Hue bulbs show up after Look for devices, or within about 15 minutes — do not pair the Bridge again. If a light is in Apple Home but missing here, tap ⚙️, check Hidden, then Look for devices. This is not a clone of the Home app — Hue scenes and Apple scenes stay in those apps. Tap ⚙️ to drag rooms, groups, lights, and scenes into the order you want.</p>
+            <div id="home-intro-tip" class="info-tip-panel" hidden role="region" aria-label="About Home">
+                <p>Matter devices. Pair with a code from the Hue app, Apple Home, or the device itself. Tick UniFi devices in Settings → UniFi to show them here too.</p>
+                <p>A Hue Bridge is one pairing: every Hue light then appears as its own row. New Hue bulbs show up after Look for devices, or within about 15 minutes — do not pair the Bridge again. If a light is in Apple Home but missing here, tap ⚙️, check Hidden, then Look for devices.</p>
+                <p>This is not a clone of the Home app — Hue scenes and Apple scenes stay in those apps. Tap ⚙️ to drag rooms, groups, lights, and scenes into the order you want.</p>
+            </div>
             <p id="home-server-status" class="updated">Matter server: —</p>
             <p id="home-setup-status" class="hint hidden"></p>
             <button type="button" class="btn btn-secondary hidden" id="home-setup">Set up Matter server</button>
@@ -693,7 +721,14 @@ $config = require dirname(__DIR__) . '/config.php';
                 </div>
                 <p id="home-tahoma-status" class="hint hidden" role="status"></p>
                 <p id="home-pair-status" class="hint hidden" role="status"></p>
-                <p class="hint"><strong>Matter device already in Apple Home</strong> (IKEA plug, motion, door/window, Bilresa button, DUBBELKISEL LED driver, …): open the accessory → <strong>Turn On Pairing Mode</strong> → paste that fresh code (XXXX-XXX-XXXX) and tap <strong>Add device</strong> — not the sticker QR, and not Look for devices. Keep a HomePod or Apple TV online for Thread. A DUBBELKISEL shows as a dimmable light (on/off and brightness, no colour). A Bilresa button does not appear in a room. It shows up in Automations as pressed, double pressed, or held. <strong>Hisense TV:</strong> Apple Home does not give this panel a pairing code. Use <strong>Look for TV</strong> or type the TV’s IP, then <strong>Add TV</strong>. Tap <strong>Show code</strong> once and enter the code here. On and Off use that saved login. <strong>Somfy TaHoma:</strong> TaHoma app → Settings → Advanced → Developer Mode → create a local token. Paste the gateway PIN and token here, then <strong>Load covers</strong>. Shutters, awnings, and screens appear as Home tiles with Open / Close / Stop and % open when the motor reports position. <strong>Hue:</strong> Hue app → Settings → Smart Home → Matter code (adds the bridge and its lights). Do not pair the same Hue Bridge twice. New Hue bulbs later appear after <strong>Look for devices</strong> (wait for it to finish), or on the next hunt (~15 minutes). Check Hidden before pairing anything again.</p>
+                <p class="info-tip-inline">
+                    <button type="button" class="info-tip-btn" data-info-tip="home-pair-tip" aria-expanded="false" aria-controls="home-pair-tip" title="Pairing help">i</button>
+                    <span>Pairing help (Apple Home, Hue, TV, TaHoma)</span>
+                </p>
+                <div id="home-pair-tip" class="info-tip-panel" hidden role="region" aria-label="Pairing help">
+                    <p><strong>Matter already in Apple Home</strong> (IKEA plug, motion, door/window, Bilresa, DUBBELKISEL, …): accessory → <strong>Turn On Pairing Mode</strong> → paste the fresh code → <strong>Add device</strong> (not the sticker QR, not Look for devices). Keep a HomePod or Apple TV online for Thread. DUBBELKISEL is dimmable only. Bilresa buttons show in Automations, not in a room.</p>
+                    <p><strong>Hisense TV:</strong> use Look for TV / IP → Add TV → Show code once. <strong>Somfy TaHoma:</strong> Developer Mode token + PIN → Load covers. <strong>Hue:</strong> Hue app → Settings → Smart Home → Matter code once. New bulbs: Look for devices (or ~15 min) — do not pair the Bridge again. Check Hidden first.</p>
+                </div>
             </div>
             <div id="home-room-add" class="home-room-add">
                 <input type="text" id="home-room-name" placeholder="Kitchen" maxlength="32" aria-label="New room name">
@@ -701,8 +736,10 @@ $config = require dirname(__DIR__) . '/config.php';
             </div>
             <div id="home-devices" class="home-device-grid"></div>
             <div id="home-hidden-wrap" class="home-hidden-wrap hidden">
-                <h3 class="settings-subtitle">Hidden</h3>
-                <p class="hint">Hidden devices stay paired and still work in Automations. Unhide to show them on Home and PaperMono again.</p>
+                <h3 class="settings-subtitle">Hidden <button type="button" class="info-tip-btn" data-info-tip="home-hidden-tip" aria-expanded="false" aria-controls="home-hidden-tip" title="About hidden devices">i</button></h3>
+                <div id="home-hidden-tip" class="info-tip-panel" hidden role="region" aria-label="About hidden devices">
+                    <p>Hidden devices stay paired and still work in Automations. Unhide to show them on Home and PaperMono again.</p>
+                </div>
                 <div id="home-hidden-devices" class="home-device-grid"></div>
             </div>
             <div id="home-scenes-block" class="home-scenes-block" hidden>
@@ -716,15 +753,20 @@ $config = require dirname(__DIR__) . '/config.php';
             </label>
             <label class="settings-field settings-checkbox" id="home-doors-tile-sensors-row">
                 <input type="checkbox" id="home-doors-tile-sensors">
-                <span>Also show UniFi door sensors (Open/Closed, no unlock). IKEA and other Matter contacts are already in DOORS / WINDOWS.</span>
+                <span>Also show UniFi door sensors (Open/Closed, no unlock)</span>
             </label>
-            <p class="hint">Each open/close sensor can be <strong>Door</strong> or <strong>Window</strong> on its row. That chooses 🚪 or 🪟 on Home and on the PaperMono <strong>ACCESS</strong> page. Lockable Access doors stay doors.</p>
-            <h3 class="settings-subtitle">On the DOORS / WINDOWS list</h3>
-            <p class="hint">Untick a door or window to leave it off this list. It still shows in the room it is assigned to. The list itself is Doors, Windows, and Controllable doors. Those headings collapse. While this menu is open, the arrows on each heading change their order, and that order is remembered. A heading turns green when something in it is open.</p>
+            <h3 class="settings-subtitle">On the DOORS / WINDOWS list <button type="button" class="info-tip-btn" data-info-tip="home-doors-tip" aria-expanded="false" aria-controls="home-doors-tip" title="About doors list">i</button></h3>
+            <div id="home-doors-tip" class="info-tip-panel" hidden role="region" aria-label="About doors list">
+                <p>Each open/close sensor can be <strong>Door</strong> or <strong>Window</strong> on its row (🚪 / 🪟 on Home and PaperMono ACCESS). Lockable Access doors stay doors. IKEA and other Matter contacts are already in DOORS / WINDOWS.</p>
+                <p>Untick a door or window to leave it off this list — it still shows in its room. Headings are Doors, Windows, and Controllable doors; arrows reorder them while Manage is open. A heading turns green when something in it is open.</p>
+            </div>
             <div id="home-doors-overview-picks" class="home-doors-picks"></div>
             <div class="home-backup">
-                <h3 class="settings-subtitle">Backup</h3>
-                <p class="hint">Download names, rooms, groups, scenes, HOUSE buttons, and automations to this computer. Restore replaces those on the Pi — Matter pairing stays. After a blank SD, use <strong>Restore stable IDs only</strong> so UniFi doors/sensors/cameras/relays come back without Hue/IKEA ghosts (Matter <code>13:…</code> / <code>86:…</code> ids change when you re-pair). Same JSON file either way.</p>
+                <h3 class="settings-subtitle">Backup <button type="button" class="info-tip-btn" data-info-tip="home-backup-tip" aria-expanded="false" aria-controls="home-backup-tip" title="About backup">i</button></h3>
+                <div id="home-backup-tip" class="info-tip-panel" hidden role="region" aria-label="About backup">
+                    <p>Download names, rooms, groups, scenes, HOUSE buttons, and automations. Restore replaces those on the Pi — Matter pairing stays.</p>
+                    <p>After a blank SD, use <strong>Restore stable IDs only</strong> so UniFi doors/sensors/cameras/relays come back without Hue/IKEA ghosts (Matter <code>13:…</code> / <code>86:…</code> ids change when you re-pair). Same JSON file either way.</p>
+                </div>
                 <div class="home-backup-actions">
                     <button type="button" class="btn" id="home-backup-download">Download backup</button>
                     <button type="button" class="btn btn-secondary" id="home-backup-restore">Restore from file</button>
@@ -732,8 +774,10 @@ $config = require dirname(__DIR__) . '/config.php';
                     <input type="file" id="home-backup-file" class="home-backup-file" accept="application/json,.json" hidden>
                 </div>
             </div>
-            <h3 class="settings-subtitle">Scene editor</h3>
-            <p class="hint">Pick which lights and UniFi relays belong to a scene and set on/off, brightness, and colour. Relays are on/off only. Colour and white lights can tick <strong>Time of day</strong> (warm at night, cooler in the day) on a scene, a Then, or the light tile. It keeps changing while that light stays on. Search or open In scene to skip the long list. PaperMono can run a scene and tap again to turn those devices off. These are not Apple or Hue scenes.</p>
+            <h3 class="settings-subtitle">Scene editor <button type="button" class="info-tip-btn" data-info-tip="home-scene-tip" aria-expanded="false" aria-controls="home-scene-tip" title="About scenes">i</button></h3>
+            <div id="home-scene-tip" class="info-tip-panel" hidden role="region" aria-label="About scenes">
+                <p>Pick lights and UniFi relays for a scene (on/off, brightness, colour). Relays are on/off only. Colour/white lights can tick <strong>Time of day</strong>. PaperMono can run a scene and tap again to turn those devices off. These are not Apple or Hue scenes.</p>
+            </div>
             <div id="home-scene-editor" class="home-scene-editor">
                 <div class="home-scene-add">
                     <input type="text" id="home-scene-name" placeholder="Evening" maxlength="32" aria-label="Scene name">
@@ -751,8 +795,10 @@ $config = require dirname(__DIR__) . '/config.php';
                 </div>
                 <div id="home-scene-members" class="home-scene-members"></div>
             </div>
-            <h3 class="settings-subtitle">PaperMono HOUSE</h3>
-            <p class="hint">Each tablet has its own 12 HOUSE buttons. Tap a tablet to see what is on it, then tick lights or scenes. Drag or use ▲/▼ for button order. Changes save as you go.</p>
+            <h3 class="settings-subtitle">PaperMono HOUSE <button type="button" class="info-tip-btn" data-info-tip="home-paper-tip" aria-expanded="false" aria-controls="home-paper-tip" title="About HOUSE buttons">i</button></h3>
+            <div id="home-paper-tip" class="info-tip-panel" hidden role="region" aria-label="About HOUSE buttons">
+                <p>Each tablet has its own 12 HOUSE buttons. Tap a tablet, then tick lights or scenes. Drag or use ▲/▼ for order. Changes save as you go.</p>
+            </div>
             <div id="home-paper-tablets" class="home-paper-tablets" role="tablist" aria-label="PaperMono tablets"></div>
             <div id="home-paper-assign" class="home-paper-assign"></div>
             </div>
@@ -765,7 +811,13 @@ $config = require dirname(__DIR__) . '/config.php';
                     <button type="button" class="section-drag-handle" draggable="true" aria-label="Drag to reorder" title="Drag to reorder">⋮⋮</button>
                 </div>
             </div>
-            <p class="hint">Protect cameras, floodlights, relays, and sensors, plus Access doors and door controllers. Tick a device below to put it on the Home grid. Credentials stay in Settings → UniFi. Radio Player (when enabled) is the header <strong>Radio</strong> button.</p>
+            <p class="info-tip-inline">
+                <button type="button" class="info-tip-btn" data-info-tip="unifi-intro-tip" aria-expanded="false" aria-controls="unifi-intro-tip" title="About UniFi">i</button>
+                <span>Cameras, lights, relays, doors · tick for Home</span>
+            </p>
+            <div id="unifi-intro-tip" class="info-tip-panel" hidden role="region" aria-label="About UniFi">
+                <p>Protect cameras, floodlights, relays, and sensors, plus Access doors and door controllers. Tick a device below to put it on the Home grid. Credentials stay in Settings → UniFi. Radio Player (when enabled) is the header <strong>Radio</strong> button.</p>
+            </div>
             <p id="unifi-status" class="updated">UniFi: —</p>
             <div id="unifi-home-picker" class="unifi-pick" aria-label="Show on Home"></div>
             <div id="unifi-cameras" class="unifi-camera-grid"></div>

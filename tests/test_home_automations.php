@@ -2135,7 +2135,7 @@ assert_true(str_contains($js, 'data-home-vac-mode="vacuum_mop"'), 'Vac + mop is 
 assert_true(str_contains($js, "status === 'Refilling'"), 'empty/refill is a working vacuum status');
 assert_true(str_contains($js, 'd.vacuum_battery == null'), 'missing vacuum battery is not shown as 0%');
 assert_true(str_contains($js, "btn.textContent = 'Adding…'"), 'Add device shows Adding while pairing');
-assert_true(str_contains($js, 'loadHomeDashboard({ force: true })'), 'Add device reloads Home after pairing');
+assert_true(str_contains($js, 'await reloadHomeList()'), 'Add device reloads Home after pairing');
 assert_true(str_contains($js, 'function applyHomeHiddenLocal'), 'Hide moves the tile before the dashboard reload');
 assert_true(str_contains($js, 'function reloadHomeList'), 'Hide force-reloads the Home list');
 assert_true(str_contains($js, 'applyHomeHiddenLocal(id, true)'), 'Hide applies locally');

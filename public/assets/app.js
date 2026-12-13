@@ -6461,6 +6461,15 @@ async function loadHomeDashboard(opts = {}) {
     } catch (err) {
         if (isAbortError(err)) {
             aborted = true;
+            // Forced refreshes (add room / pair / delete) must not die silently while
+            // Manage is open — that left empty rooms invisible until a full page reload.
+            if (opts.force && !opts._retried) {
+                homeLoadBusy = false;
+                window.setTimeout(() => {
+                    loadHomeDashboard({ ...opts, force: true, _retried: true });
+                }, 400);
+                return;
+            }
             if (homePollBlocked() || homeManageOpen) {
                 homeLoadBusy = false;
                 return;
@@ -8966,8 +8975,22 @@ function bindHomeDashboard() {
             if (!data.ok) throw new Error(data.error || 'Could not add room');
             if (input) input.value = '';
             homeManageOpen = true;
+            applyHomeManageUi();
+            const room = data.room && data.room.id
+                ? { id: String(data.room.id), name: String(data.room.name || name), groups: [] }
+                : null;
+            if (room) {
+                homeExpandedRooms.add(room.id);
+                if (!homeDash) homeDash = { devices: [], rooms: [], hidden_devices: [], scenes: [] };
+                const rooms = [...(homeDash.rooms || [])];
+                if (!rooms.some((r) => r.id === room.id)) {
+                    rooms.push(room);
+                    homeDash.rooms = rooms;
+                }
+                renderHomeDashboard(homeDash, { replace: true });
+            }
             showToast('Room added', 'success');
-            await loadHomeDashboard();
+            await reloadHomeList();
         } catch (err) {
             showToast(err.message || 'Could not add room', 'error');
         } finally {
@@ -9172,7 +9195,7 @@ function bindHomeDashboard() {
                 const data = await homeApi({ action: 'room_delete', id });
                 if (!data.ok) throw new Error(data.error || 'Could not delete room');
                 showToast('Room deleted', 'success');
-                await loadHomeDashboard();
+                await reloadHomeList();
             } catch (err) {
                 showToast(err.message || 'Could not delete room', 'error');
                 roomDel.disabled = false;
@@ -9191,7 +9214,7 @@ function bindHomeDashboard() {
                 const data = await homeApi({ action: 'group_delete', id });
                 if (!data.ok) throw new Error(data.error || 'Could not delete group');
                 showToast('Group deleted', 'success');
-                await loadHomeDashboard();
+                await reloadHomeList();
             } catch (err) {
                 showToast(err.message || 'Could not delete group', 'error');
                 groupDel.disabled = false;
@@ -9211,7 +9234,7 @@ function bindHomeDashboard() {
                 if (data.group?.id) homeExpandedGroups.add(data.group.id);
                 homeExpandedRooms.add(roomId);
                 showToast('Group added', 'success');
-                await loadHomeDashboard();
+                await reloadHomeList();
             } catch (err) {
                 showToast(err.message || 'Could not add group', 'error');
             } finally {
@@ -22076,8 +22099,10 @@ document.getElementById('home-pair')?.addEventListener('click', async () => {
                 const message = data.message || 'Device added';
                 if (status) status.textContent = message;
                 showToast(message, 'success');
-                await loadHomeDashboard({ force: true });
-                window.setTimeout(() => loadHomeDashboard({ force: true }), 3000);
+                homeManageOpen = true;
+                applyHomeManageUi();
+                await reloadHomeList();
+                window.setTimeout(() => reloadHomeList(), 3000);
                 return;
             }
             if (jobStatus === 'error' || data.ok === false) {
@@ -22528,7 +22553,7 @@ document.getElementById('home-scene-save')?.addEventListener('click', async () =
         const nameEl = document.getElementById('home-scene-name');
         if (nameEl) nameEl.value = '';
         showToast('Scene saved', 'success');
-        await loadHomeDashboard();
+        await reloadHomeList();
     } catch (err) {
         showToast(err.message || 'Could not save scene', 'error');
     }
@@ -22597,7 +22622,7 @@ document.getElementById('home-scenes')?.addEventListener('click', async (event) 
             if (homeSceneDraft.id === del.getAttribute('data-home-scene-del')) {
                 homeResetSceneDraft();
             }
-            await loadHomeDashboard();
+            await reloadHomeList();
         }
     } catch (err) {
         showToast(err.message || 'Scene failed', 'error');
@@ -22642,6 +22667,41 @@ document.getElementById('home-paper-assign')?.addEventListener('change', async (
     }
     await homeSavePaperAssignment(ids);
 });
+function closeInfoTips(exceptId = '') {
+    document.querySelectorAll('.info-tip-panel').forEach((panel) => {
+        if (exceptId && panel.id === exceptId) return;
+        panel.hidden = true;
+    });
+    document.querySelectorAll('.info-tip-btn[aria-expanded="true"]').forEach((btn) => {
+        if (exceptId && btn.getAttribute('aria-controls') === exceptId) return;
+        btn.setAttribute('aria-expanded', 'false');
+    });
+}
+
+function bindInfoTips() {
+    document.addEventListener('click', (event) => {
+        const btn = event.target.closest?.('.info-tip-btn');
+        if (btn) {
+            const id = btn.getAttribute('data-info-tip') || btn.getAttribute('aria-controls') || '';
+            const panel = id ? document.getElementById(id) : null;
+            if (!panel) return;
+            const open = panel.hidden;
+            closeInfoTips(open ? id : '');
+            panel.hidden = !open;
+            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            event.preventDefault();
+            return;
+        }
+        if (!event.target.closest?.('.info-tip-panel')) {
+            closeInfoTips();
+        }
+    });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') closeInfoTips();
+    });
+}
+
+bindInfoTips();
 setupUnifiLive();
 bindCctvWall();
 // Do not call stop_pictures on pagehide — Safari reload used that path and could
