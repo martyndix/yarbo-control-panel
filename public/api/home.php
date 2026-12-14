@@ -52,12 +52,31 @@ if ($method === 'GET') {
     try {
         json_response($home->dashboard());
     } catch (Throwable $e) {
+        // Keep disk-backed TVs / covers so a Matter failure after Add TV does not
+        // look like the IP was never saved.
+        $devices = [];
+        try {
+            foreach ((new \Yarbo\YarboHisense($projectRoot))->homeRows() as $tv) {
+                if (is_array($tv) && ($tv['id'] ?? '') !== '') {
+                    $devices[] = $tv;
+                }
+            }
+        } catch (Throwable) {
+        }
+        try {
+            foreach ((new \Yarbo\YarboTahoma($projectRoot))->homeRows() as $cover) {
+                if (is_array($cover) && ($cover['id'] ?? '') !== '') {
+                    $devices[] = $cover;
+                }
+            }
+        } catch (Throwable) {
+        }
         json_response([
             'ok' => false,
             'error' => friendly_error($e),
             'enabled' => true,
             'server' => ['ok' => false, 'error' => friendly_error($e)],
-            'devices' => [],
+            'devices' => $devices,
             'hidden_devices' => [],
             'rooms' => [],
             'scenes' => [],
@@ -84,7 +103,7 @@ if ($action === 'sensor_history_sample') {
 }
 
 set_time_limit($action === 'commission' || $action === 'scan' ? 150 : ($action === 'setup' ? 12 : ($action === 'room_command' || $action === 'group_command' || $action === 'scene_run' || $action === 'scene_off' ? 180 : ($action === 'command' ? 100 : (in_array($action, ['tv_discover', 'tv_add', 'tv_pin', 'tv_code', 'tv_refresh', 'tahoma_refresh', 'tahoma_save'], true) ? 120 : 70)))));
-ignore_user_abort($action === 'setup' || $action === 'commission_start' || $action === 'commission_status' || $action === 'scan_start' || $action === 'scan_status' || $action === 'recover_runtime');
+ignore_user_abort($action === 'setup' || $action === 'commission_start' || $action === 'commission_status' || $action === 'scan_start' || $action === 'scan_status' || $action === 'recover_runtime' || $action === 'tv_add' || $action === 'tahoma_refresh' || $action === 'tahoma_save');
 
 try {
     $result = match ($action) {
