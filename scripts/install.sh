@@ -341,6 +341,17 @@ install_update_sudoers() {
       echo "${owner} ALL=(ALL) NOPASSWD: ${systemctl_bin} restart homebridge"
       echo "${owner} ALL=(ALL) NOPASSWD: ${systemctl_bin} enable --now homebridge"
     fi
+    # Homebridge Node updates (hb-service lives under /opt/homebridge or PATH).
+    if [[ -x /opt/homebridge/bin/hb-service ]]; then
+      echo "${owner} ALL=(ALL) NOPASSWD: /opt/homebridge/bin/hb-service update-node"
+      echo "${owner} ALL=(ALL) NOPASSWD: /opt/homebridge/bin/hb-service update-node 22"
+      echo "${owner} ALL=(ALL) NOPASSWD: /opt/homebridge/bin/hb-service update-node 24"
+    fi
+    if [[ -x /usr/bin/hb-service ]]; then
+      echo "${owner} ALL=(ALL) NOPASSWD: /usr/bin/hb-service update-node"
+      echo "${owner} ALL=(ALL) NOPASSWD: /usr/bin/hb-service update-node 22"
+      echo "${owner} ALL=(ALL) NOPASSWD: /usr/bin/hb-service update-node 24"
+    fi
   } > "${sudoers_path}"
   chmod 440 "${sudoers_path}"
   if ! visudo -cf "${sudoers_path}" >/dev/null 2>&1; then

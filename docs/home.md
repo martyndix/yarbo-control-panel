@@ -42,6 +42,8 @@ The panel talks to [python-matter-server](https://github.com/home-assistant-libs
 
 If you still want [Homebridge](https://homebridge.io) plugins or its Config UI next to this panel, open **Settings → Home → Install Homebridge**. On a Pi that installs the official apt package and starts the service (Config UI on port **8581**). When it is ready, **Open Homebridge** appears there, and a small **Homebridge** link shows on the Home card. Homebridge does not replace Matter pairing in this panel.
 
+**Update Node.js** (same Settings → Home section) runs Homebridge’s supported `hb-service update-node` from the panel when the Config UI cannot update Node itself. On 32-bit Raspberry Pi OS it pins to Node **22** (Node 24+ has no 32-bit ARM builds). The update can take a few minutes and restarts Homebridge when finished.
+
 On a Mac, Matter pairing is optional and needs Docker Desktop; use the Pi for day-to-day Home.
 
 ### Pairing tips

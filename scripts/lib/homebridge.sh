@@ -15,7 +15,9 @@ cd "$ROOT"
 
 HB_PORT="${YARBO_HOMEBRIDGE_PORT:-8581}"
 STATUS_FILE="${ROOT}/data/homebridge-setup.json"
+NODE_STATUS_FILE="${ROOT}/data/homebridge-node.json"
 LOG_FILE="${ROOT}/data/homebridge-setup.log"
+NODE_LOG_FILE="${ROOT}/data/homebridge-node.log"
 
 yarbo_hb_root() {
   if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
@@ -44,6 +46,78 @@ with open(path, "w", encoding="utf-8") as fh:
     json.dump(payload, fh, separators=(",", ":"))
     fh.write("\n")
 PY
+}
+
+yarbo_hb_write_node_status() {
+  local state="$1"
+  local message="${2:-}"
+  local error="${3:-}"
+  local version="${4:-}"
+  mkdir -p "${ROOT}/data"
+  python3 - "$NODE_STATUS_FILE" "$state" "$message" "$error" "$version" <<'PY'
+import json, sys, datetime
+path, state, message, error, version = sys.argv[1:6]
+payload = {
+    "state": state,
+    "message": message or None,
+    "error": error or None,
+    "version": version or None,
+    "updated_at": datetime.datetime.utcnow().replace(microsecond=0).isoformat() + "Z",
+}
+with open(path, "w", encoding="utf-8") as fh:
+    json.dump(payload, fh, separators=(",", ":"))
+    fh.write("\n")
+PY
+}
+
+yarbo_hb_node_bin() {
+  local candidate
+  for candidate in \
+    /opt/homebridge/bin/node \
+    /usr/lib/homebridge/bin/node \
+    /var/lib/homebridge/.homebridge/node \
+    "$(command -v node 2>/dev/null || true)"
+  do
+    if [[ -n "$candidate" && -x "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+yarbo_hb_node_version() {
+  local bin ver
+  bin="$(yarbo_hb_node_bin 2>/dev/null)" || return 1
+  ver="$("$bin" -v 2>/dev/null | tr -d '\r\n')" || return 1
+  [[ -n "$ver" ]] || return 1
+  printf '%s\n' "$ver"
+}
+
+yarbo_hb_hb_service() {
+  if command -v hb-service >/dev/null 2>&1; then
+    command -v hb-service
+    return 0
+  fi
+  for candidate in /opt/homebridge/bin/hb-service /usr/bin/hb-service /usr/local/bin/hb-service; do
+    if [[ -x "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# 32-bit ARM cannot install Node 24+; pin update-node to 22.
+yarbo_hb_update_node_major() {
+  local arch bits
+  arch="$(uname -m 2>/dev/null || true)"
+  bits="$(getconf LONG_BIT 2>/dev/null || echo 64)"
+  if [[ "$bits" == "32" || "$arch" == armv6* || "$arch" == armv7* ]]; then
+    printf '22\n'
+    return 0
+  fi
+  return 1
 }
 
 yarbo_hb_port_up() {
@@ -169,8 +243,89 @@ yarbo_hb_setup() {
   return 1
 }
 
+yarbo_hb_update_node() {
+  mkdir -p "${ROOT}/data"
+  : >>"$NODE_LOG_FILE"
+  local before after svc major
+  before="$(yarbo_hb_node_version 2>/dev/null || true)"
+  yarbo_hb_write_node_status "running" "Updating Node.js for Homebridge" "" "${before}"
+
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    yarbo_hb_write_node_status "failed" "" "Node.js updates from Settings are for Raspberry Pi / Linux." "${before}"
+    return 1
+  fi
+
+  if ! yarbo_hb_installed; then
+    yarbo_hb_write_node_status "failed" "" "Install Homebridge first, then tap Update Node.js." "${before}"
+    return 1
+  fi
+
+  svc="$(yarbo_hb_hb_service 2>/dev/null || true)"
+  if [[ -z "$svc" ]]; then
+    yarbo_hb_write_node_status "failed" "" "hb-service was not found. Reinstall Homebridge from Settings, then try again." "${before}"
+    return 1
+  fi
+
+  if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
+    if sudo -n /usr/local/sbin/yarbo-matter-setup "$ROOT" homebridge-update-node >/dev/null 2>&1; then
+      after="$(yarbo_hb_node_version 2>/dev/null || true)"
+      if [[ -f "$NODE_STATUS_FILE" ]] && grep -Eq '"state":"(done|failed)"' "$NODE_STATUS_FILE" 2>/dev/null; then
+        return 0
+      fi
+      if [[ -n "$after" && "$after" != "$before" ]]; then
+        yarbo_hb_write_node_status "done" "Node.js is now ${after}" "" "${after}"
+        return 0
+      fi
+    fi
+    yarbo_hb_write_node_status "failed" "" "Need root to update Node.js. Update the panel once, then tap Update Node.js again." "${before}"
+    return 1
+  fi
+
+  major=""
+  if yarbo_hb_update_node_major >/dev/null 2>&1; then
+    major="$(yarbo_hb_update_node_major)"
+  fi
+  if [[ -n "$major" ]]; then
+    yarbo_hb_write_node_status "running" "Updating Node.js to the latest ${major}.x (32-bit Pi limit)" "" "${before}"
+    if ! "$svc" update-node "$major" >>"$NODE_LOG_FILE" 2>&1; then
+      yarbo_hb_write_node_status "failed" "" "hb-service update-node ${major} failed. Check data/homebridge-node.log" "${before}"
+      return 1
+    fi
+  else
+    yarbo_hb_write_node_status "running" "Updating Node.js to the latest LTS via hb-service" "" "${before}"
+    if ! "$svc" update-node >>"$NODE_LOG_FILE" 2>&1; then
+      yarbo_hb_write_node_status "failed" "" "hb-service update-node failed. Check data/homebridge-node.log" "${before}"
+      return 1
+    fi
+  fi
+
+  # Restart Homebridge so Config UI picks up the new runtime.
+  yarbo_hb_enable_start
+  after="$(yarbo_hb_node_version 2>/dev/null || true)"
+  if [[ -n "$after" ]]; then
+    yarbo_hb_write_node_status "done" "Node.js is now ${after}" "" "${after}"
+  else
+    yarbo_hb_write_node_status "done" "Node.js update finished" "" "${before}"
+  fi
+  # Keep the main Homebridge status friendly after a node bump.
+  if yarbo_hb_port_up; then
+    yarbo_hb_write_status "done" "Homebridge is running"
+  fi
+  return 0
+}
+
 # When sourced by matter_server.sh as a function library, do not auto-run.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  job="${YARBO_HB_JOB:-}"
+  if [[ -z "$job" ]]; then
+    if [[ "${1:-}" == "update-node" || "${2:-}" == "update-node" ]]; then
+      job="update-node"
+    fi
+  fi
+  if [[ "$job" == "update-node" ]]; then
+    yarbo_hb_update_node
+    exit $?
+  fi
   yarbo_hb_setup
   exit $?
 fi

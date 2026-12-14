@@ -6422,6 +6422,10 @@ function applyHomebridgeUi(status) {
     const ready = Boolean(homebridgeStatus?.ready);
     const installed = Boolean(homebridgeStatus?.installed || ready);
     const running = homebridgeStatus?.state === 'running' && !ready;
+    const node = homebridgeStatus?.node && typeof homebridgeStatus.node === 'object'
+        ? homebridgeStatus.node
+        : {};
+    const nodeUpdating = Boolean(node.updating || node.state === 'running');
     const port = Number(homebridgeStatus?.port) > 0 ? Number(homebridgeStatus.port) : 8581;
     const url = homebridgeUiUrl(port);
     const err = homebridgeStatus?.error || '';
@@ -6431,15 +6435,32 @@ function applyHomebridgeUi(status) {
             ? (homebridgeStatus?.message || 'Installing Homebridge…')
             : (err || (installed ? 'Homebridge is installed' : 'Not installed')));
     const settingsStatus = document.getElementById('settings-homebridge-status');
+    const settingsNodeStatus = document.getElementById('settings-homebridge-node-status');
     const settingsBtn = document.getElementById('settings-homebridge-setup');
+    const settingsNodeBtn = document.getElementById('settings-homebridge-update-node');
     const settingsLink = document.getElementById('settings-homebridge-open');
     if (settingsStatus) settingsStatus.textContent = `Homebridge: ${message}`;
+    if (settingsNodeStatus) {
+        const nodeVer = node.version ? String(node.version) : '';
+        let nodeMsg = nodeVer ? nodeVer : '—';
+        if (nodeUpdating) nodeMsg = node.message || 'Updating…';
+        else if (node.state === 'failed' && node.error) nodeMsg = node.error;
+        else if (node.state === 'done' && node.message) nodeMsg = node.message;
+        else if (nodeVer) nodeMsg = nodeVer;
+        settingsNodeStatus.textContent = `Node.js: ${nodeMsg}`;
+        settingsNodeStatus.classList.toggle('hidden', !installed && !nodeUpdating && !nodeVer);
+    }
     if (settingsBtn) {
-        settingsBtn.disabled = running;
+        settingsBtn.disabled = running || nodeUpdating;
         settingsBtn.classList.toggle('hidden', ready);
         settingsBtn.textContent = running
             ? 'Installing…'
             : (installed ? 'Start Homebridge' : 'Install Homebridge');
+    }
+    if (settingsNodeBtn) {
+        settingsNodeBtn.classList.toggle('hidden', !installed);
+        settingsNodeBtn.disabled = running || nodeUpdating;
+        settingsNodeBtn.textContent = nodeUpdating ? 'Updating Node.js…' : 'Update Node.js';
     }
     if (settingsLink) {
         settingsLink.href = url;
@@ -6449,7 +6470,7 @@ function applyHomebridgeUi(status) {
     const dashLink = document.getElementById('home-homebridge-open');
     if (dashLink) dashLink.href = url;
     if (dashWrap) dashWrap.classList.toggle('hidden', !ready);
-    if (running) {
+    if (running || nodeUpdating) {
         if (!homebridgePollTimer) {
             homebridgePollTimer = window.setTimeout(() => {
                 homebridgePollTimer = 0;
@@ -6501,6 +6522,7 @@ async function startHomebridgeSetup(button) {
         message: 'Setting up Homebridge. First time can take a few minutes.',
         error: null,
         port: homebridgeStatus?.port || 8581,
+        node: homebridgeStatus?.node || null,
     });
     try {
         const data = await homebridgeApi({ action: 'setup' }, 15000);
@@ -6520,6 +6542,38 @@ async function startHomebridgeSetup(button) {
             return;
         }
         showToast(err.message || 'Homebridge setup failed', 'error');
+        if (button) button.disabled = false;
+        loadHomebridgeStatus({ silent: true });
+    }
+}
+
+async function startHomebridgeUpdateNode(button) {
+    if (button) button.disabled = true;
+    const prev = homebridgeStatus || {};
+    applyHomebridgeUi({
+        ...prev,
+        installed: true,
+        node: {
+            ...(prev.node || {}),
+            state: 'running',
+            updating: true,
+            message: 'Updating Node.js for Homebridge. This can take a few minutes.',
+            error: null,
+        },
+    });
+    try {
+        const data = await homebridgeApi({ action: 'update_node' }, 15000);
+        if (!data.ok) throw new Error(data.error || 'Could not start Node.js update');
+        showToast(data.message || 'Updating Node.js', 'success');
+        applyHomebridgeUi(data.homebridge || homebridgeStatus);
+        loadHomebridgeStatus({ silent: true });
+    } catch (err) {
+        if (isAbortError(err)) {
+            showToast('Node.js update is running in the background.', 'success');
+            loadHomebridgeStatus({ silent: true });
+            return;
+        }
+        showToast(err.message || 'Node.js update failed', 'error');
         if (button) button.disabled = false;
         loadHomebridgeStatus({ silent: true });
     }
@@ -22112,6 +22166,9 @@ document.getElementById('settings-home-setup')?.addEventListener('click', (event
 });
 document.getElementById('settings-homebridge-setup')?.addEventListener('click', (event) => {
     startHomebridgeSetup(event.currentTarget);
+});
+document.getElementById('settings-homebridge-update-node')?.addEventListener('click', (event) => {
+    startHomebridgeUpdateNode(event.currentTarget);
 });
 document.getElementById('settings-home-geo')?.addEventListener('click', async () => {
     try {

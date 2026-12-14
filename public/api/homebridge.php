@@ -17,8 +17,9 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 }
 $action = (string) ($input['action'] ?? $_GET['action'] ?? 'status');
 
-set_time_limit($action === 'setup' ? 15 : 20);
-ignore_user_abort($action === 'setup');
+$long = $action === 'setup' || $action === 'update_node';
+set_time_limit($long ? 15 : 20);
+ignore_user_abort($long);
 
 try {
     if ($action === 'status') {
@@ -26,6 +27,10 @@ try {
     }
     if ($action === 'setup') {
         $result = $hb->startSetup();
+        json_response($result, ($result['ok'] ?? false) ? 200 : 400);
+    }
+    if ($action === 'update_node') {
+        $result = $hb->startUpdateNode();
         json_response($result, ($result['ok'] ?? false) ? 200 : 400);
     }
     json_response(['ok' => false, 'error' => 'Unknown action'], 400);

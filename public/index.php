@@ -1280,10 +1280,12 @@ $config = require dirname(__DIR__) . '/config.php';
                             <p class="hint">On a Raspberry Pi, Settings → Panel updates installs Docker and starts the Matter server. Tap the button if pairing is not ready yet. Pairing works on the Pi (IPv6 on). See <code>docs/home.md</code>.</p>
                             <p class="hint">Tap ⚙️ on Home for <strong>Download backup</strong> / <strong>Restore from file</strong> — names, rooms, scenes, HOUSE buttons, and automations as a JSON file on this computer.</p>
                             <h3 class="settings-subtitle">Homebridge <span class="settings-beta-badge">Optional</span></h3>
-                            <p class="hint">Install Homebridge on this Pi if you still want its plugins or Config UI next to this panel. It does not replace Matter pairing here.</p>
+                            <p class="hint">Install Homebridge on this Pi if you still want its plugins or Config UI next to this panel. It does not replace Matter pairing here. <strong>Update Node.js</strong> runs Homebridge’s <code>hb-service update-node</code> from this panel when the Config UI cannot do it itself.</p>
                             <p id="settings-homebridge-status" class="updated">Homebridge: —</p>
+                            <p id="settings-homebridge-node-status" class="updated hidden">Node.js: —</p>
                             <div class="settings-update-actions">
                                 <button type="button" class="btn" id="settings-homebridge-setup">Install Homebridge</button>
+                                <button type="button" class="btn btn-secondary hidden" id="settings-homebridge-update-node">Update Node.js</button>
                                 <a id="settings-homebridge-open" class="settings-homebridge-link hidden" href="http://127.0.0.1:8581/" target="_blank" rel="noopener noreferrer">Open Homebridge</a>
                             </div>
                             <h3 class="settings-subtitle">Location</h3>
