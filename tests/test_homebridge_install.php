@@ -277,6 +277,8 @@ assert_true(str_contains($matter, 'homebridge-upgrade'), 'matter_server homebrid
 assert_true(str_contains($matter, 'yarbo_hb_upgrade'), 'matter_server calls yarbo_hb_upgrade');
 assert_true(str_contains($matter, 'yarbo_hb_matter_link_prepare'), 'matter_server calls prepare');
 assert_true(str_contains($install, 'homebridge'), 'install.sh sudoers mention homebridge');
+assert_true(str_contains($change, '## [5.0.253]'), 'changelog 5.0.253');
+assert_true(str_contains($change, 'home-pre-matter-link'), 'changelog mentions pre-matter-link snapshot');
 assert_true(str_contains($change, '## [5.0.252]'), 'changelog 5.0.252');
 assert_true(str_contains($change, '0.0.0'), 'changelog mentions stub version fix');
 assert_true(str_contains($change, 'Config UI address'), 'changelog mentions Config UI address');
@@ -293,5 +295,31 @@ assert_true(is_file($root . '/scripts/homebridge_matter_commission.php'), 'commi
 $ml = (string) file_get_contents($root . '/scripts/lib/homebridge_matter_link.sh');
 assert_true(str_contains($ml, 'disableIpv4'), 'matter link sets disableIpv4');
 assert_true(str_contains($ml, 'Manual Pairing Code'), 'matter link parses pairing code');
+assert_true(str_contains($ml, 'pre-matter-link'), 'matter link backs up config.json');
+assert_true(!str_contains($ml, '"accessories": []'), 'matter link does not invent empty HB config');
+assert_true(str_contains($php, 'snapshotBeforeMatterLink'), 'PHP snapshots before Matter link');
+
+$homePhp = (string) file_get_contents($root . '/src/YarboHome.php');
+assert_true(str_contains($homePhp, 'must never wipe'), 'commission empty list must not wipe cache');
+$mergeRoot = sys_get_temp_dir() . '/yarbo-hb-merge-' . bin2hex(random_bytes(3));
+mkdir($mergeRoot . '/data', 0775, true);
+file_put_contents($mergeRoot . '/data/home.json', json_encode([
+    'names' => ['1:1' => 'KeepMe'],
+    'rooms' => [],
+    'room_defs' => [['id' => 'living', 'name' => 'Living']],
+    'hidden' => [],
+    'last_devices' => [['id' => '1:1', 'name' => 'KeepMe', 'kind' => 'light']],
+], JSON_UNESCAPED_SLASHES));
+file_put_contents($mergeRoot . '/data/home-nodes-cache.json', json_encode([
+    'devices' => [['id' => '1:1', 'name' => 'KeepMe', 'kind' => 'light']],
+    'fabric_mtime' => 1,
+], JSON_UNESCAPED_SLASHES));
+$mergeHome = new \Yarbo\YarboHome($mergeRoot);
+$mergeFn = new ReflectionMethod(\Yarbo\YarboHome::class, 'mergeCommissionedDevices');
+$mergeFn->setAccessible(true);
+$mergeFn->invoke($mergeHome, []);
+assert_true(is_file($mergeRoot . '/data/home-nodes-cache.json'), 'empty commission keeps device cache');
+$mergeHome->snapshotBeforeMatterLink();
+assert_true(is_file($mergeRoot . '/data/home-pre-matter-link/latest-home.json'), 'pre-matter-link snapshot written');
 
 echo "homebridge install ok\n";

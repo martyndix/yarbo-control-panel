@@ -4883,8 +4883,26 @@ final class YarboHomeAutomations
             'timezone' => YarboVestaboard::normalizeTimezone((string) ($store['timezone'] ?? '')),
             'automations' => $store['automations'] ?? [],
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        if ($json === false) {
+            return false;
+        }
+        // Atomic replace so a crash mid-write cannot leave an empty/partial file
+        // (GPS + automations live here).
+        $path = $this->storePath();
+        $tmp = $path . '.tmp.' . getmypid();
+        if (file_put_contents($tmp, $json . "\n", LOCK_EX) === false) {
+            @unlink($tmp);
 
-        return $json !== false && file_put_contents($this->storePath(), $json . "\n", LOCK_EX) !== false;
+            return false;
+        }
+        if (!@rename($tmp, $path)) {
+            $ok = @copy($tmp, $path);
+            @unlink($tmp);
+
+            return $ok;
+        }
+
+        return true;
     }
 
     private static function optionalFloat(mixed $value): ?float
