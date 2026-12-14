@@ -46,6 +46,11 @@ final class YarboHomebridge
         return $this->projectRoot . '/data/homebridge-monitor.json';
     }
 
+    public function settingsPath(): string
+    {
+        return $this->projectRoot . '/data/homebridge-settings.json';
+    }
+
     public function port(): int
     {
         $env = trim((string) (getenv('YARBO_HOMEBRIDGE_PORT') ?: ''));
@@ -54,6 +59,87 @@ final class YarboHomebridge
         }
 
         return self::PORT;
+    }
+
+    /**
+     * Optional Config UI URL override (empty = same host + port).
+     */
+    public function uiUrl(): string
+    {
+        $path = $this->settingsPath();
+        if (!is_file($path)) {
+            return '';
+        }
+        $decoded = json_decode((string) file_get_contents($path), true);
+        if (!is_array($decoded)) {
+            return '';
+        }
+
+        return $this->normalizeUiUrl((string) ($decoded['ui_url'] ?? ''));
+    }
+
+    /**
+     * @return array{ok: bool, ui_url?: string, error?: string, homebridge?: array<string, mixed>}
+     */
+    public function saveUiUrl(string $raw): array
+    {
+        $normalized = $this->normalizeUiUrl($raw);
+        if ($raw !== '' && trim($raw) !== '' && $normalized === '') {
+            return ['ok' => false, 'error' => 'Enter a full http(s) URL, or leave blank for this host on port ' . $this->port() . '.'];
+        }
+        $dataDir = $this->projectRoot . '/data';
+        if (!is_dir($dataDir) && !mkdir($dataDir, 0775, true) && !is_dir($dataDir)) {
+            return ['ok' => false, 'error' => 'Could not create data directory'];
+        }
+        $payload = [
+            'ui_url' => $normalized,
+            'updated_at' => gmdate('c'),
+        ];
+        if (@file_put_contents($this->settingsPath(), json_encode($payload, JSON_UNESCAPED_SLASHES) . "\n") === false) {
+            return ['ok' => false, 'error' => 'Could not save Homebridge URL'];
+        }
+        $status = $this->status();
+
+        return [
+            'ok' => true,
+            'ui_url' => $normalized,
+            'homebridge' => $status,
+        ];
+    }
+
+    /**
+     * Accept absolute http(s) URLs; blank clears the override.
+     */
+    public function normalizeUiUrl(string $raw): string
+    {
+        $raw = trim($raw);
+        if ($raw === '') {
+            return '';
+        }
+        if (!preg_match('#^https?://#i', $raw)) {
+            // Allow host-only or host:port shorthand → assume http.
+            if (preg_match('#^[a-z0-9.-]+(:\d+)?(/.*)?$#i', $raw) === 1) {
+                $raw = 'http://' . $raw;
+            } else {
+                return '';
+            }
+        }
+        $parts = parse_url($raw);
+        if (!is_array($parts) || empty($parts['host'])) {
+            return '';
+        }
+        $scheme = strtolower((string) ($parts['scheme'] ?? 'http'));
+        if ($scheme !== 'http' && $scheme !== 'https') {
+            return '';
+        }
+        $host = (string) $parts['host'];
+        $port = isset($parts['port']) ? ':' . (int) $parts['port'] : '';
+        $path = (string) ($parts['path'] ?? '/');
+        if ($path === '') {
+            $path = '/';
+        }
+        // Drop query/fragment — Config UI open link only.
+        return $scheme . '://' . $host . $port . $path;
     }
 
     public function portUp(): bool
@@ -505,6 +591,8 @@ final class YarboHomebridge
             $linkMatterIntent = true;
         }
 
+        $uiUrl = $this->uiUrl();
+
         return [
             'ok' => $ready || $state !== 'failed',
             'state' => $state,
@@ -514,6 +602,7 @@ final class YarboHomebridge
             'installed' => $installed,
             'port' => $port,
             'url' => 'http://HOST:' . $port . '/',
+            'ui_url' => $uiUrl,
             'updated_at' => $updatedAt !== '' ? $updatedAt : null,
             'node' => $node,
             'package' => $package,

@@ -17,6 +17,9 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Changed
 - Home card no longer shows a Homebridge link; open Config UI from **Settings → Home → Open Homebridge** only.
 
+### Added
+- Settings → Home → Homebridge **Config UI address**: optional custom URL (subdomain or other host). Blank keeps the default same-host port 8581 link.
+
 ## [5.0.251] - 2026-12-14
 
 ### Added

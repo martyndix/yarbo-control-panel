@@ -1289,11 +1289,17 @@ $config = require dirname(__DIR__) . '/config.php';
                                 <input type="checkbox" id="settings-homebridge-link-matter">
                                 <span>Link Matter to this panel on install</span>
                             </label>
+                            <label class="settings-field" id="settings-homebridge-url-wrap">
+                                <span class="label">Config UI address</span>
+                                <input type="url" id="settings-homebridge-url" spellcheck="false" autocomplete="off" placeholder="http://this-host:8581/">
+                            </label>
+                            <p class="hint">Leave blank to open this same host on port 8581. Set a full URL if Homebridge is reached via another hostname or subdomain (for example <code>https://homebridge.example.com/</code>).</p>
                             <div class="settings-update-actions">
                                 <button type="button" class="btn" id="settings-homebridge-setup">Install Homebridge</button>
                                 <button type="button" class="btn btn-secondary hidden" id="settings-homebridge-link-matter-btn">Link Matter</button>
                                 <button type="button" class="btn btn-secondary hidden" id="settings-homebridge-update-package">Update Homebridge</button>
                                 <button type="button" class="btn btn-secondary hidden" id="settings-homebridge-update-node">Update Node.js</button>
+                                <button type="button" class="btn btn-secondary" id="settings-homebridge-url-save">Save address</button>
                                 <a id="settings-homebridge-open" class="settings-homebridge-link hidden" href="http://127.0.0.1:8581/" target="_blank" rel="noopener noreferrer">Open Homebridge</a>
                             </div>
                             <h3 class="settings-subtitle">Location</h3>
