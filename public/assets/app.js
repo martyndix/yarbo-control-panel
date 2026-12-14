@@ -6567,10 +6567,6 @@ function applyHomebridgeUi(status) {
         settingsLink.href = url;
         settingsLink.classList.toggle('hidden', !(ready || installed));
     }
-    const dashWrap = document.getElementById('home-homebridge-link-wrap');
-    const dashLink = document.getElementById('home-homebridge-open');
-    if (dashLink) dashLink.href = url;
-    if (dashWrap) dashWrap.classList.toggle('hidden', !ready);
     // After install finishes with link intent, kick Matter link once.
     if (ready && matterPending && !matterLinking && !homebridgeMatterLinkKick) {
         homebridgeMatterLinkKick = true;

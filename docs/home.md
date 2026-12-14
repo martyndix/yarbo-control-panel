@@ -40,7 +40,7 @@ The panel talks to [python-matter-server](https://github.com/home-assistant-libs
 
 ### Optional Homebridge
 
-If you still want [Homebridge](https://homebridge.io) plugins or its Config UI next to this panel, open **Settings → Home → Install Homebridge**. On a Pi that installs the official apt package and starts the service (Config UI on port **8581**). When it is ready, **Open Homebridge** appears there, and a small **Homebridge** link shows on the Home card.
+If you still want [Homebridge](https://homebridge.io) plugins or its Config UI next to this panel, open **Settings → Home → Install Homebridge**. On a Pi that installs the official apt package and starts the service (Config UI on port **8581**). When it is ready, **Open Homebridge** appears in that Settings section (not on the Home card).
 
 After install, Settings shows a compact **status** block from local checks only (no Config UI password):
 

@@ -207,8 +207,9 @@ assert_true(str_contains($html, 'settings-homebridge-package-status'), 'settings
 assert_true(str_contains($html, 'settings-homebridge-link-matter'), 'settings Link Matter checkbox');
 assert_true(str_contains($html, 'settings-homebridge-link-matter-btn'), 'settings Link Matter button');
 assert_true(str_contains($html, 'settings-homebridge-matter-status'), 'settings Matter link status');
-assert_true(str_contains($html, 'home-homebridge-open'), 'Home card Homebridge link');
+assert_true(!str_contains($html, 'home-homebridge-open'), 'Home card has no Homebridge link');
 assert_true(str_contains($js, 'startHomebridgeSetup'), 'app.js startHomebridgeSetup');
+assert_true(!str_contains($js, 'home-homebridge-link-wrap'), 'app.js does not drive Home card Homebridge link');
 assert_true(str_contains($js, 'startHomebridgeUpdateNode'), 'app.js startHomebridgeUpdateNode');
 assert_true(str_contains($js, 'startHomebridgeUpdatePackage'), 'app.js startHomebridgeUpdatePackage');
 assert_true(str_contains($js, 'startHomebridgeMatterLink'), 'app.js startHomebridgeMatterLink');

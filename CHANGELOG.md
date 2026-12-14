@@ -14,6 +14,9 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Fixed
 - Settings → Home → Homebridge version no longer shows the apt wrapper’s stub `0.0.0`; it prefers the real `homebridge` package / `dpkg` version.
 
+### Changed
+- Home card no longer shows a Homebridge link; open Config UI from **Settings → Home → Open Homebridge** only.
+
 ## [5.0.251] - 2026-12-14
 
 ### Added

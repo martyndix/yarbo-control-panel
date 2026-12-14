@@ -677,9 +677,6 @@ $config = require dirname(__DIR__) . '/config.php';
             <p id="home-server-status" class="updated">Matter server: —</p>
             <p id="home-setup-status" class="hint hidden"></p>
             <button type="button" class="btn btn-secondary hidden" id="home-setup">Set up Matter server</button>
-            <p id="home-homebridge-link-wrap" class="hint home-homebridge-link-wrap hidden">
-                <a id="home-homebridge-open" class="home-homebridge-link" href="http://127.0.0.1:8581/" target="_blank" rel="noopener noreferrer">Homebridge</a>
-            </p>
             <div class="home-add-wrap">
                 <section class="home-add-section" aria-label="Matter pairing">
                     <h3 class="home-add-section-title">Matter</h3>
