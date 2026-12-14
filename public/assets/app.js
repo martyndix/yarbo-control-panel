@@ -5725,6 +5725,7 @@ let homeStateTimer = 0;
 let homeSetupPollTimer = 0;
 let homebridgePollTimer = 0;
 let homebridgeStatus = null;
+let homebridgeMatterLinkKick = false;
 let homeManageOpen = false;
 let homeDoorSectionsOpen = null;
 let homeDrag = null;
@@ -6425,7 +6426,14 @@ function applyHomebridgeUi(status) {
     const node = homebridgeStatus?.node && typeof homebridgeStatus.node === 'object'
         ? homebridgeStatus.node
         : {};
+    const matterLink = homebridgeStatus?.matter_link && typeof homebridgeStatus.matter_link === 'object'
+        ? homebridgeStatus.matter_link
+        : {};
     const nodeUpdating = Boolean(node.updating || node.state === 'running');
+    const matterLinking = Boolean(matterLink.linking || matterLink.state === 'running' || matterLink.state === 'code_ready');
+    const matterLinked = Boolean(matterLink.linked || matterLink.state === 'done');
+    const matterPending = Boolean(homebridgeStatus?.link_matter || matterLink.pending) && !matterLinked && !matterLinking;
+    const busy = running || nodeUpdating || matterLinking;
     const port = Number(homebridgeStatus?.port) > 0 ? Number(homebridgeStatus.port) : 8581;
     const url = homebridgeUiUrl(port);
     const err = homebridgeStatus?.error || '';
@@ -6436,9 +6444,13 @@ function applyHomebridgeUi(status) {
             : (err || (installed ? 'Homebridge is installed' : 'Not installed')));
     const settingsStatus = document.getElementById('settings-homebridge-status');
     const settingsNodeStatus = document.getElementById('settings-homebridge-node-status');
+    const settingsMatterStatus = document.getElementById('settings-homebridge-matter-status');
     const settingsBtn = document.getElementById('settings-homebridge-setup');
     const settingsNodeBtn = document.getElementById('settings-homebridge-update-node');
+    const settingsLinkBtn = document.getElementById('settings-homebridge-link-matter-btn');
     const settingsLink = document.getElementById('settings-homebridge-open');
+    const linkWrap = document.getElementById('settings-homebridge-link-matter-wrap');
+    const linkCheck = document.getElementById('settings-homebridge-link-matter');
     if (settingsStatus) settingsStatus.textContent = `Homebridge: ${message}`;
     if (settingsNodeStatus) {
         const nodeVer = node.version ? String(node.version) : '';
@@ -6450,8 +6462,21 @@ function applyHomebridgeUi(status) {
         settingsNodeStatus.textContent = `Node.js: ${nodeMsg}`;
         settingsNodeStatus.classList.toggle('hidden', !installed && !nodeUpdating && !nodeVer);
     }
+    if (settingsMatterStatus) {
+        let matterMsg = '—';
+        if (matterLinking) matterMsg = matterLink.message || 'Linking…';
+        else if (matterLink.state === 'failed' && matterLink.error) matterMsg = matterLink.error;
+        else if (matterLinked) matterMsg = matterLink.message || 'Linked to this panel';
+        else if (matterPending) matterMsg = 'Will link after Homebridge is ready';
+        else matterMsg = 'Not linked';
+        settingsMatterStatus.textContent = `Matter link: ${matterMsg}`;
+        settingsMatterStatus.classList.toggle(
+            'hidden',
+            !installed && !matterLinking && !matterLinked && !matterPending && matterLink.state !== 'failed'
+        );
+    }
     if (settingsBtn) {
-        settingsBtn.disabled = running || nodeUpdating;
+        settingsBtn.disabled = busy;
         settingsBtn.classList.toggle('hidden', ready);
         settingsBtn.textContent = running
             ? 'Installing…'
@@ -6459,8 +6484,20 @@ function applyHomebridgeUi(status) {
     }
     if (settingsNodeBtn) {
         settingsNodeBtn.classList.toggle('hidden', !installed);
-        settingsNodeBtn.disabled = running || nodeUpdating;
+        settingsNodeBtn.disabled = busy;
         settingsNodeBtn.textContent = nodeUpdating ? 'Updating Node.js…' : 'Update Node.js';
+    }
+    if (settingsLinkBtn) {
+        settingsLinkBtn.classList.toggle('hidden', !installed || matterLinked);
+        settingsLinkBtn.disabled = busy;
+        settingsLinkBtn.textContent = matterLinking ? 'Linking Matter…' : 'Link Matter';
+    }
+    if (linkWrap) {
+        linkWrap.classList.toggle('hidden', matterLinked || (installed && !matterPending && ready));
+    }
+    if (linkCheck) {
+        linkCheck.disabled = busy || matterLinked;
+        if (matterPending || matterLinked) linkCheck.checked = true;
     }
     if (settingsLink) {
         settingsLink.href = url;
@@ -6470,7 +6507,12 @@ function applyHomebridgeUi(status) {
     const dashLink = document.getElementById('home-homebridge-open');
     if (dashLink) dashLink.href = url;
     if (dashWrap) dashWrap.classList.toggle('hidden', !ready);
-    if (running || nodeUpdating) {
+    // After install finishes with link intent, kick Matter link once.
+    if (ready && matterPending && !matterLinking && !homebridgeMatterLinkKick) {
+        homebridgeMatterLinkKick = true;
+        startHomebridgeMatterLink(null, { quiet: true });
+    }
+    if (busy || matterPending) {
         if (!homebridgePollTimer) {
             homebridgePollTimer = window.setTimeout(() => {
                 homebridgePollTimer = 0;
@@ -6515,6 +6557,8 @@ async function loadHomebridgeStatus({ silent = false } = {}) {
 
 async function startHomebridgeSetup(button) {
     if (button) button.disabled = true;
+    const linkMatter = Boolean(document.getElementById('settings-homebridge-link-matter')?.checked);
+    homebridgeMatterLinkKick = false;
     applyHomebridgeUi({
         state: 'running',
         ready: false,
@@ -6523,16 +6567,23 @@ async function startHomebridgeSetup(button) {
         error: null,
         port: homebridgeStatus?.port || 8581,
         node: homebridgeStatus?.node || null,
+        matter_link: homebridgeStatus?.matter_link || null,
+        link_matter: linkMatter,
     });
     try {
-        const data = await homebridgeApi({ action: 'setup' }, 15000);
+        const data = await homebridgeApi({ action: 'setup', link_matter: linkMatter }, 15000);
         if (!data.ok) throw new Error(data.error || 'Could not start Homebridge setup');
         showToast(data.message || 'Setting up Homebridge', 'success');
+        if (data.start_link) {
+            await startHomebridgeMatterLink(null, { quiet: true });
+            return;
+        }
         applyHomebridgeUi(data.homebridge || {
             state: 'running',
             ready: false,
             message: data.message || 'Setting up Homebridge…',
             port: 8581,
+            link_matter: linkMatter,
         });
         loadHomebridgeStatus({ silent: true });
     } catch (err) {
@@ -6574,6 +6625,44 @@ async function startHomebridgeUpdateNode(button) {
             return;
         }
         showToast(err.message || 'Node.js update failed', 'error');
+        if (button) button.disabled = false;
+        loadHomebridgeStatus({ silent: true });
+    }
+}
+
+async function startHomebridgeMatterLink(button, opts = {}) {
+    if (button) button.disabled = true;
+    const quiet = Boolean(opts.quiet);
+    const prev = homebridgeStatus || {};
+    applyHomebridgeUi({
+        ...prev,
+        installed: true,
+        ready: Boolean(prev.ready),
+        link_matter: true,
+        matter_link: {
+            ...(prev.matter_link || {}),
+            state: 'running',
+            linking: true,
+            linked: false,
+            pending: false,
+            message: 'Linking Homebridge Matter to this panel…',
+            error: null,
+        },
+    });
+    try {
+        const data = await homebridgeApi({ action: 'link_matter' }, 15000);
+        if (!data.ok) throw new Error(data.error || 'Could not start Matter link');
+        if (!quiet) showToast(data.message || 'Linking Homebridge Matter', 'success');
+        applyHomebridgeUi(data.homebridge || homebridgeStatus);
+        loadHomebridgeStatus({ silent: true });
+    } catch (err) {
+        if (isAbortError(err)) {
+            if (!quiet) showToast('Matter link is running in the background.', 'success');
+            loadHomebridgeStatus({ silent: true });
+            return;
+        }
+        showToast(err.message || 'Matter link failed', 'error');
+        homebridgeMatterLinkKick = false;
         if (button) button.disabled = false;
         loadHomebridgeStatus({ silent: true });
     }
@@ -22169,6 +22258,10 @@ document.getElementById('settings-homebridge-setup')?.addEventListener('click', 
 });
 document.getElementById('settings-homebridge-update-node')?.addEventListener('click', (event) => {
     startHomebridgeUpdateNode(event.currentTarget);
+});
+document.getElementById('settings-homebridge-link-matter-btn')?.addEventListener('click', (event) => {
+    homebridgeMatterLinkKick = false;
+    startHomebridgeMatterLink(event.currentTarget);
 });
 document.getElementById('settings-home-geo')?.addEventListener('click', async () => {
     try {

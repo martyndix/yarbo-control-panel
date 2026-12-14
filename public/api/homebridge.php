@@ -17,7 +17,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 }
 $action = (string) ($input['action'] ?? $_GET['action'] ?? 'status');
 
-$long = $action === 'setup' || $action === 'update_node';
+$long = $action === 'setup' || $action === 'update_node' || $action === 'link_matter';
 set_time_limit($long ? 15 : 20);
 ignore_user_abort($long);
 
@@ -26,11 +26,16 @@ try {
         json_response(['ok' => true, 'homebridge' => $hb->status()]);
     }
     if ($action === 'setup') {
-        $result = $hb->startSetup();
+        $linkMatter = (bool) ($input['link_matter'] ?? false);
+        $result = $hb->startSetup($linkMatter);
         json_response($result, ($result['ok'] ?? false) ? 200 : 400);
     }
     if ($action === 'update_node') {
         $result = $hb->startUpdateNode();
+        json_response($result, ($result['ok'] ?? false) ? 200 : 400);
+    }
+    if ($action === 'link_matter') {
+        $result = $hb->startMatterLink();
         json_response($result, ($result['ok'] ?? false) ? 200 : 400);
     }
     json_response(['ok' => false, 'error' => 'Unknown action'], 400);

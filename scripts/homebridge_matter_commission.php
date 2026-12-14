@@ -1,0 +1,149 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * After Homebridge Matter is enabled and a pairing code is in homebridge-matter.json,
+ * ensure the panel Matter server is up and commission that code.
+ *
+ * Usage: php scripts/homebridge_matter_commission.php [ROOT]
+ */
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+use Yarbo\YarboHome;
+use Yarbo\YarboHomebridge;
+
+$root = $argv[1] ?? dirname(__DIR__);
+if (!is_dir($root . '/scripts')) {
+    fwrite(STDERR, "bad ROOT\n");
+    exit(1);
+}
+
+$hb = new YarboHomebridge($root);
+$home = new YarboHome($root);
+$path = $hb->matterStatusPath();
+
+$write = static function (string $state, ?string $message, ?string $error, ?string $code = null, ?string $hint = null, ?string $nodeId = null) use ($path, $hb): void {
+    $prev = [];
+    if (is_file($path)) {
+        $decoded = json_decode((string) file_get_contents($path), true);
+        if (is_array($decoded)) {
+            $prev = $decoded;
+        }
+    }
+    $payload = [
+        'state' => $state,
+        'message' => $message,
+        'error' => $error,
+        'pairing_code' => $code ?? ($prev['pairing_code'] ?? null),
+        'code_hint' => $hint ?? ($prev['code_hint'] ?? null),
+        'node_id' => $nodeId ?? ($prev['node_id'] ?? null),
+        'updated_at' => gmdate('c'),
+    ];
+    // Do not leave the raw pairing code on disk after success.
+    if ($state === 'done') {
+        $payload['pairing_code'] = null;
+    }
+    @file_put_contents($path, json_encode($payload, JSON_UNESCAPED_SLASHES) . "\n");
+};
+
+$link = $hb->matterLinkStatus();
+$code = trim((string) ($hb->matterPairingCodeFromDisk() ?? ''));
+if ($code === '') {
+    // Wait briefly for the prepare step to finish writing code_ready.
+    for ($i = 0; $i < 120; $i++) {
+        usleep(500000);
+        $link = $hb->matterLinkStatus();
+        if (($link['state'] ?? '') === 'failed') {
+            exit(1);
+        }
+        $code = trim((string) ($hb->matterPairingCodeFromDisk() ?? ''));
+        if ($code !== '') {
+            break;
+        }
+    }
+}
+if ($code === '') {
+    $write('failed', null, 'No Homebridge Matter pairing code was found. Tap Link Matter to try again.');
+    exit(1);
+}
+
+$write('running', 'Making sure the panel Matter server is ready', null, $code, $link['code_hint'] ?? null);
+
+$setup = $home->setupStatus();
+if (!($setup['ready'] ?? false)) {
+    $home->startSetup();
+    $deadline = time() + 240;
+    while (time() < $deadline) {
+        sleep(2);
+        $setup = $home->setupStatus();
+        if ($setup['ready'] ?? false) {
+            break;
+        }
+        if (($setup['state'] ?? '') === 'failed') {
+            $write('failed', null, (string) ($setup['error'] ?? 'Matter server setup failed. Tap Set up Matter server, then Link Matter.'));
+            exit(1);
+        }
+        $write('running', (string) ($setup['message'] ?? 'Setting up the Matter server…'), null, $code);
+    }
+}
+if (!($home->setupStatus()['ready'] ?? false)) {
+    $write('failed', null, 'Matter server is not ready. Tap Set up Matter server, then Link Matter.');
+    exit(1);
+}
+
+$write('running', 'Pairing Homebridge Matter into this panel', null, $code);
+
+$started = $home->commissionStart($code);
+if (!($started['ok'] ?? false)) {
+    $write('failed', null, (string) ($started['error'] ?? 'Could not start Matter pairing'));
+    exit(1);
+}
+$jobId = (string) ($started['job_id'] ?? '');
+$deadline = time() + 420;
+$nodeId = null;
+while (time() < $deadline) {
+    sleep(2);
+    $st = $home->commissionStatus($jobId);
+    $status = (string) ($st['status'] ?? '');
+    if ($status === 'ok') {
+        $nodeId = isset($st['node_id']) ? (string) $st['node_id'] : null;
+        break;
+    }
+    if (($st['ok'] ?? true) === false || $status === 'error') {
+        $write('failed', null, (string) ($st['error'] ?? 'Pairing Homebridge Matter failed'));
+        exit(1);
+    }
+    $write('running', (string) ($st['message'] ?? 'Pairing Homebridge Matter…'), null, $code);
+}
+
+if ($nodeId === null && (($st['status'] ?? '') !== 'ok')) {
+    $write('failed', null, 'Pairing Homebridge Matter timed out. Tap Link Matter to try again.');
+    exit(1);
+}
+
+if ($nodeId !== null && $nodeId !== '') {
+    // Prefer naming the bridge node; Matter ids are often "N:0" or "N".
+    $ids = [$nodeId];
+    if (!str_contains($nodeId, ':')) {
+        $ids[] = $nodeId . ':0';
+        $ids[] = $nodeId . ':1';
+    }
+    $names = [];
+    foreach ($ids as $id) {
+        $names[$id] = 'Homebridge';
+    }
+    try {
+        $home->saveMeta(['names' => $names]);
+    } catch (Throwable) {
+    }
+}
+
+$write('done', 'Homebridge Matter is linked to this panel', null, null, $link['code_hint'] ?? null, $nodeId);
+// Clear pending install intent.
+$intent = $root . '/data/homebridge-link-matter.flag';
+if (is_file($intent)) {
+    @unlink($intent);
+}
+exit(0);

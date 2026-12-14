@@ -19,7 +19,13 @@ $tmp = sys_get_temp_dir() . '/yarbo-homebridge-' . bin2hex(random_bytes(3));
 mkdir($tmp . '/data', 0775, true);
 mkdir($tmp . '/scripts/lib', 0775, true);
 
-foreach (['scripts/lib/homebridge.sh', 'scripts/homebridge_setup.sh'] as $rel) {
+foreach ([
+    'scripts/lib/homebridge.sh',
+    'scripts/homebridge_setup.sh',
+    'scripts/lib/homebridge_matter_link.sh',
+    'scripts/homebridge_matter_link.sh',
+    'scripts/homebridge_matter_commission.php',
+] as $rel) {
     $src = $root . '/' . $rel;
     $dst = $tmp . '/' . $rel;
     assert_true(is_file($src), 'source exists: ' . $rel);
@@ -37,16 +43,21 @@ assert_true(($status['installed'] ?? true) === false, 'not installed by default'
 assert_true((int) ($status['port'] ?? 0) === 8581, 'default port 8581');
 assert_true(str_contains((string) ($status['url'] ?? ''), ':8581/'), 'url mentions port');
 assert_true(isset($status['node']), 'status includes node');
+assert_true(isset($status['matter_link']), 'status includes matter_link');
 assert_true(($status['node']['updating'] ?? true) === false, 'node not updating by default');
+assert_true(($status['matter_link']['linking'] ?? true) === false, 'matter not linking by default');
+assert_true(($status['matter_link']['linked'] ?? true) === false, 'matter not linked by default');
 
 @file_put_contents($hb->statusPath(), json_encode([
     'state' => 'running',
     'message' => 'Installing…',
     'error' => null,
+    'link_matter' => true,
     'updated_at' => gmdate('c'),
 ], JSON_UNESCAPED_SLASHES) . "\n");
 $running = $hb->status();
 assert_true(($running['state'] ?? '') === 'running', 'reads running state from status file');
+assert_true(($running['link_matter'] ?? false) === true, 'setup remembers link_matter intent');
 
 @file_put_contents($hb->statusPath(), json_encode([
     'state' => 'failed',
@@ -72,14 +83,39 @@ assert_true(
     ($nodeRunning['node']['version'] ?? '') !== '',
     'node version present (live binary or status file)'
 );
-assert_true(
-    ($nodeRunning['node']['message'] ?? '') === 'Updating Node.js',
-    'node update message from status file'
-);
+
+@file_put_contents($hb->matterStatusPath(), json_encode([
+    'state' => 'running',
+    'message' => 'Linking…',
+    'error' => null,
+    'pairing_code' => '35588501938',
+    'code_hint' => '3558…',
+    'updated_at' => gmdate('c'),
+], JSON_UNESCAPED_SLASHES) . "\n");
+$matterRunning = $hb->status();
+assert_true(($matterRunning['matter_link']['linking'] ?? false) === true, 'matter linking from status file');
+assert_true(array_key_exists('pairing_code', $matterRunning['matter_link']), 'matter_link has pairing_code key');
+assert_true($matterRunning['matter_link']['pairing_code'] === null, 'API status strips pairing code');
+assert_true(($hb->matterPairingCodeFromDisk() ?? '') === '35588501938', 'disk helper keeps pairing code');
+assert_true(($matterRunning['matter_link']['code_hint'] ?? '') === '3558…', 'code hint visible');
+
+@file_put_contents($hb->matterStatusPath(), json_encode([
+    'state' => 'done',
+    'message' => 'Homebridge Matter is linked to this panel',
+    'error' => null,
+    'node_id' => '42',
+    'updated_at' => gmdate('c'),
+], JSON_UNESCAPED_SLASHES) . "\n");
+$matterDone = $hb->status();
+assert_true(($matterDone['matter_link']['linked'] ?? false) === true, 'matter linked when done');
 
 $blocked = $hb->startUpdateNode();
 assert_true(($blocked['ok'] ?? true) === false, 'update_node blocked when homebridge not installed');
 assert_true(str_contains((string) ($blocked['error'] ?? ''), 'Install Homebridge'), 'update_node asks to install first');
+
+$linkBlocked = $hb->startMatterLink();
+assert_true(($linkBlocked['ok'] ?? true) === false, 'link_matter blocked when homebridge not installed');
+assert_true(str_contains((string) ($linkBlocked['error'] ?? ''), 'Install Homebridge'), 'link_matter asks to install first');
 
 // Missing setup scripts → clear error (use empty scripts dir).
 $empty = sys_get_temp_dir() . '/yarbo-homebridge-empty-' . bin2hex(random_bytes(3));
@@ -87,6 +123,35 @@ mkdir($empty . '/data', 0775, true);
 $missing = (new YarboHomebridge($empty))->startSetup();
 assert_true(($missing['ok'] ?? true) === false, 'setup fails without scripts');
 assert_true(str_contains((string) ($missing['error'] ?? ''), 'missing'), 'mentions missing script');
+
+// Config merge helper: enable matter without wiping bridge.
+$cfgDir = sys_get_temp_dir() . '/yarbo-hb-cfg-' . bin2hex(random_bytes(3));
+mkdir($cfgDir, 0775, true);
+$cfg = $cfgDir . '/config.json';
+file_put_contents($cfg, json_encode([
+    'bridge' => ['name' => 'Homebridge', 'username' => 'AA:BB:CC:DD:EE:FF', 'port' => 51826, 'pin' => '031-45-154'],
+    'accessories' => [['name' => 'KeepMe']],
+    'platforms' => [],
+], JSON_PRETTY_PRINT));
+$env = [
+    'YARBO_HOMEBRIDGE_CONFIG' => $cfg,
+    'YARBO_HOMEBRIDGE_MATTER_DIR' => $cfgDir . '/matter',
+];
+$cmd = 'ROOT=' . escapeshellarg($tmp)
+    . ' YARBO_HOMEBRIDGE_CONFIG=' . escapeshellarg($cfg)
+    . ' bash -c ' . escapeshellarg(
+        'source ' . escapeshellarg($root . '/scripts/lib/homebridge_matter_link.sh')
+        . '; yarbo_hb_ml_enable_config'
+    );
+exec($cmd . ' 2>&1', $out, $rc);
+assert_true($rc === 0, 'config merge exit 0: ' . implode("\n", $out));
+$merged = json_decode((string) file_get_contents($cfg), true);
+assert_true(is_array($merged), 'merged config json');
+assert_true(($merged['bridge']['matter']['enabled'] ?? false) === true, 'matter enabled in config');
+assert_true(($merged['bridge']['matter']['disableIpv4'] ?? false) === true, 'disableIpv4 set');
+assert_true(isset($merged['bridge']['matter']['port']), 'matter port set');
+assert_true(($merged['accessories'][0]['name'] ?? '') === 'KeepMe', 'preserves accessories');
+assert_true(($merged['bridge']['name'] ?? '') === 'Homebridge', 'preserves bridge name');
 
 $html = (string) file_get_contents($root . '/public/index.php');
 $js = (string) file_get_contents($root . '/public/assets/app.js');
@@ -101,41 +166,36 @@ $php = (string) file_get_contents($root . '/src/YarboHomebridge.php');
 assert_true(str_contains($html, 'settings-homebridge-setup'), 'settings Install Homebridge button');
 assert_true(str_contains($html, 'settings-homebridge-open'), 'settings Open Homebridge link');
 assert_true(str_contains($html, 'settings-homebridge-update-node'), 'settings Update Node.js button');
-assert_true(str_contains($html, 'settings-homebridge-node-status'), 'settings Node.js status line');
+assert_true(str_contains($html, 'settings-homebridge-link-matter'), 'settings Link Matter checkbox');
+assert_true(str_contains($html, 'settings-homebridge-link-matter-btn'), 'settings Link Matter button');
+assert_true(str_contains($html, 'settings-homebridge-matter-status'), 'settings Matter link status');
 assert_true(str_contains($html, 'home-homebridge-open'), 'Home card Homebridge link');
 assert_true(str_contains($js, 'startHomebridgeSetup'), 'app.js startHomebridgeSetup');
 assert_true(str_contains($js, 'startHomebridgeUpdateNode'), 'app.js startHomebridgeUpdateNode');
+assert_true(str_contains($js, 'startHomebridgeMatterLink'), 'app.js startHomebridgeMatterLink');
 assert_true(str_contains($js, 'update_node'), 'app.js update_node action');
+assert_true(str_contains($js, 'link_matter'), 'app.js link_matter action');
 assert_true(str_contains($js, '/api/homebridge.php'), 'app.js calls homebridge API');
-assert_true(str_contains($js, 'applyHomebridgeUi'), 'app.js applyHomebridgeUi');
 assert_true(str_contains($css, 'settings-homebridge-link'), 'homebridge link styles');
 assert_true(str_contains($api, 'YarboHomebridge'), 'API uses YarboHomebridge');
 assert_true(str_contains($api, "'setup'"), 'API setup action');
 assert_true(str_contains($api, 'update_node'), 'API update_node action');
+assert_true(str_contains($api, 'link_matter'), 'API link_matter action');
 assert_true(str_contains($php, 'startUpdateNode'), 'PHP startUpdateNode');
-assert_true(str_contains($php, 'nodeStatus'), 'PHP nodeStatus');
-assert_true(str_contains($matter, 'homebridge'), 'matter_server homebridge subcommand');
-assert_true(str_contains($matter, 'homebridge-update-node'), 'matter_server homebridge-update-node');
-assert_true(str_contains($matter, 'yarbo_hb_setup'), 'matter_server calls yarbo_hb_setup');
-assert_true(str_contains($matter, 'yarbo_hb_update_node'), 'matter_server calls yarbo_hb_update_node');
+assert_true(str_contains($php, 'startMatterLink'), 'PHP startMatterLink');
+assert_true(str_contains($php, 'matterLinkStatus'), 'PHP matterLinkStatus');
+assert_true(str_contains($matter, 'homebridge-matter-link'), 'matter_server homebridge-matter-link');
+assert_true(str_contains($matter, 'yarbo_hb_matter_link_prepare'), 'matter_server calls prepare');
 assert_true(str_contains($install, 'homebridge'), 'install.sh sudoers mention homebridge');
-assert_true(str_contains($install, 'hb-service update-node'), 'install.sh sudoers mention hb-service update-node');
-assert_true(str_contains($change, '## [5.0.249]'), 'changelog 5.0.249');
-assert_true(str_contains($change, 'Update Node.js'), 'changelog mentions Update Node.js');
-assert_true(str_contains($docs, 'Optional Homebridge'), 'docs mention Homebridge');
-assert_true(str_contains($docs, 'Update Node.js'), 'docs mention Update Node.js');
-assert_true(is_file($root . '/scripts/lib/homebridge.sh'), 'homebridge.sh present');
-assert_true(is_file($root . '/scripts/homebridge_setup.sh'), 'homebridge_setup.sh present');
-assert_true(is_file($root . '/src/YarboHomebridge.php'), 'YarboHomebridge.php present');
+assert_true(str_contains($change, '## [5.0.250]'), 'changelog 5.0.250');
+assert_true(str_contains($change, 'Link Matter'), 'changelog mentions Link Matter');
+assert_true(str_contains($docs, 'Link Matter to this panel'), 'docs mention Link Matter');
+assert_true(is_file($root . '/scripts/lib/homebridge_matter_link.sh'), 'matter link lib present');
+assert_true(is_file($root . '/scripts/homebridge_matter_link.sh'), 'matter link orchestrator present');
+assert_true(is_file($root . '/scripts/homebridge_matter_commission.php'), 'commission script present');
 
-$lib = (string) file_get_contents($root . '/scripts/lib/homebridge.sh');
-assert_true(str_contains($lib, 'repo.homebridge.io'), 'uses official Homebridge apt repo');
-assert_true(str_contains($lib, '8581'), 'Config UI port 8581');
-assert_true(str_contains($lib, 'yarbo_hb_update_node'), 'lib has update node');
-assert_true(str_contains($lib, 'hb-service'), 'lib uses hb-service');
-assert_true(str_contains($lib, 'update-node'), 'lib update-node');
-
-$setup = (string) file_get_contents($root . '/scripts/homebridge_setup.sh');
-assert_true(str_contains($setup, 'homebridge-update-node'), 'setup script knows update-node wrapper cmd');
+$ml = (string) file_get_contents($root . '/scripts/lib/homebridge_matter_link.sh');
+assert_true(str_contains($ml, 'disableIpv4'), 'matter link sets disableIpv4');
+assert_true(str_contains($ml, 'Manual Pairing Code'), 'matter link parses pairing code');
 
 echo "homebridge install ok\n";

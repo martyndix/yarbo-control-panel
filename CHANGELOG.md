@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.250] - 2026-12-14
+
+### Added
+- Settings → Home → Homebridge: optional **Link Matter to this panel on install** (and a **Link Matter** button after install) enables Homebridge’s Matter bridge and commissions it directly into this panel — no Apple Home hop. Soft-fails separately from install; only Matter-capable plugins show devices here.
+
 ## [5.0.249] - 2026-12-14
 
 ### Added

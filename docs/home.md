@@ -40,9 +40,11 @@ The panel talks to [python-matter-server](https://github.com/home-assistant-libs
 
 ### Optional Homebridge
 
-If you still want [Homebridge](https://homebridge.io) plugins or its Config UI next to this panel, open **Settings → Home → Install Homebridge**. On a Pi that installs the official apt package and starts the service (Config UI on port **8581**). When it is ready, **Open Homebridge** appears there, and a small **Homebridge** link shows on the Home card. Homebridge does not replace Matter pairing in this panel.
+If you still want [Homebridge](https://homebridge.io) plugins or its Config UI next to this panel, open **Settings → Home → Install Homebridge**. On a Pi that installs the official apt package and starts the service (Config UI on port **8581**). When it is ready, **Open Homebridge** appears there, and a small **Homebridge** link shows on the Home card.
 
 **Update Node.js** (same Settings → Home section) runs Homebridge’s supported `hb-service update-node` from the panel when the Config UI cannot update Node itself. On 32-bit Raspberry Pi OS it pins to Node **22** (Node 24+ has no 32-bit ARM builds). The update can take a few minutes and restarts Homebridge when finished.
+
+**Link Matter to this panel** (checkbox on install, or **Link Matter** after install) enables Homebridge’s Matter bridge and commissions it directly into this panel’s Matter fabric — no Apple Home hop. Only plugins that explicitly support Matter expose accessories that way; classic HAP-only plugins stay in Homebridge / Apple Home. A fresh install may pair an empty bridge until you add Matter-capable plugins. Install still succeeds if the Matter link soft-fails; tap **Link Matter** to retry.
 
 On a Mac, Matter pairing is optional and needs Docker Desktop; use the Pi for day-to-day Home.
 
