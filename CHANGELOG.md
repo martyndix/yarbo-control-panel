@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.249] - 2026-12-14
+
+### Added
+- Settings → Home → **Install Homebridge** installs the official Homebridge package on the Pi (Config UI on port 8581). When it is running, **Open Homebridge** appears in Settings and a small **Homebridge** link shows on the Home card.
+
 ## [5.0.248] - 2026-12-13
 
 ### Changed

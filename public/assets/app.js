@@ -5723,6 +5723,8 @@ let homeLoadBusy = false;
 let homeLoadAborts = 0;
 let homeStateTimer = 0;
 let homeSetupPollTimer = 0;
+let homebridgePollTimer = 0;
+let homebridgeStatus = null;
 let homeManageOpen = false;
 let homeDoorSectionsOpen = null;
 let homeDrag = null;
@@ -6409,6 +6411,120 @@ async function startHomeSetup(button) {
     }
 }
 
+function homebridgeUiUrl(port = 8581) {
+    const host = window.location.hostname || '127.0.0.1';
+    const p = Number(port) > 0 ? Number(port) : 8581;
+    return `http://${host}:${p}/`;
+}
+
+function applyHomebridgeUi(status) {
+    homebridgeStatus = status && typeof status === 'object' ? status : null;
+    const ready = Boolean(homebridgeStatus?.ready);
+    const installed = Boolean(homebridgeStatus?.installed || ready);
+    const running = homebridgeStatus?.state === 'running' && !ready;
+    const port = Number(homebridgeStatus?.port) > 0 ? Number(homebridgeStatus.port) : 8581;
+    const url = homebridgeUiUrl(port);
+    const err = homebridgeStatus?.error || '';
+    const message = ready
+        ? (homebridgeStatus?.message || 'Homebridge is running')
+        : (running
+            ? (homebridgeStatus?.message || 'Installing Homebridge…')
+            : (err || (installed ? 'Homebridge is installed' : 'Not installed')));
+    const settingsStatus = document.getElementById('settings-homebridge-status');
+    const settingsBtn = document.getElementById('settings-homebridge-setup');
+    const settingsLink = document.getElementById('settings-homebridge-open');
+    if (settingsStatus) settingsStatus.textContent = `Homebridge: ${message}`;
+    if (settingsBtn) {
+        settingsBtn.disabled = running;
+        settingsBtn.classList.toggle('hidden', ready);
+        settingsBtn.textContent = running
+            ? 'Installing…'
+            : (installed ? 'Start Homebridge' : 'Install Homebridge');
+    }
+    if (settingsLink) {
+        settingsLink.href = url;
+        settingsLink.classList.toggle('hidden', !(ready || installed));
+    }
+    const dashWrap = document.getElementById('home-homebridge-link-wrap');
+    const dashLink = document.getElementById('home-homebridge-open');
+    if (dashLink) dashLink.href = url;
+    if (dashWrap) dashWrap.classList.toggle('hidden', !ready);
+    if (running) {
+        if (!homebridgePollTimer) {
+            homebridgePollTimer = window.setTimeout(() => {
+                homebridgePollTimer = 0;
+                loadHomebridgeStatus({ silent: true });
+            }, 3000);
+        }
+    } else if (homebridgePollTimer) {
+        window.clearTimeout(homebridgePollTimer);
+        homebridgePollTimer = 0;
+    }
+}
+
+async function homebridgeApi(body = null, timeoutMs = 12000) {
+    const res = await fetchWithTimeout('/api/homebridge.php', {
+        method: body ? 'POST' : 'GET',
+        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+        cache: 'no-store',
+    }, timeoutMs);
+    return parseJsonResponse(res);
+}
+
+async function loadHomebridgeStatus({ silent = false } = {}) {
+    try {
+        const data = await homebridgeApi({ action: 'status' }, 10000);
+        applyHomebridgeUi(data.homebridge || data);
+        return data;
+    } catch (err) {
+        if (!silent) {
+            applyHomebridgeUi({
+                state: 'idle',
+                ready: false,
+                installed: false,
+                message: null,
+                error: err.message || 'Could not load Homebridge status',
+                port: 8581,
+            });
+        }
+        return null;
+    }
+}
+
+async function startHomebridgeSetup(button) {
+    if (button) button.disabled = true;
+    applyHomebridgeUi({
+        state: 'running',
+        ready: false,
+        installed: Boolean(homebridgeStatus?.installed),
+        message: 'Setting up Homebridge. First time can take a few minutes.',
+        error: null,
+        port: homebridgeStatus?.port || 8581,
+    });
+    try {
+        const data = await homebridgeApi({ action: 'setup' }, 15000);
+        if (!data.ok) throw new Error(data.error || 'Could not start Homebridge setup');
+        showToast(data.message || 'Setting up Homebridge', 'success');
+        applyHomebridgeUi(data.homebridge || {
+            state: 'running',
+            ready: false,
+            message: data.message || 'Setting up Homebridge…',
+            port: 8581,
+        });
+        loadHomebridgeStatus({ silent: true });
+    } catch (err) {
+        if (isAbortError(err)) {
+            showToast('Homebridge setup is running in the background.', 'success');
+            loadHomebridgeStatus({ silent: true });
+            return;
+        }
+        showToast(err.message || 'Homebridge setup failed', 'error');
+        if (button) button.disabled = false;
+        loadHomebridgeStatus({ silent: true });
+    }
+}
+
 async function loadHomeDashboard(opts = {}) {
     if (homeDrag) return;
     if (homeManageOpen && !opts.force) return;
@@ -6443,6 +6559,7 @@ async function loadHomeDashboard(opts = {}) {
             renderHomeDashboard(data, { replace: Boolean(opts.replace || opts.force) });
         }
         if (settingsHomeOpen) fillHomeLocationSettings();
+        if (!opts.patch) loadHomebridgeStatus({ silent: true });
         if (autoPageOpen) {
             if (autoDraft) renderHomeAutoTray();
             else renderHomeAutomations();
@@ -14919,6 +15036,7 @@ function showSettingsPane(pane, { updateHash = true } = {}) {
             fillHomeLocationSettings();
         });
         ensureHomeLocationCoords().then(() => fillHomeLocationSettings()).catch(() => fillHomeLocationSettings());
+        loadHomebridgeStatus({ silent: true });
     }
     if (id === 'unifi') {
         loadUnifiDashboard({ silent: true });
@@ -21991,6 +22109,9 @@ document.getElementById('home-setup')?.addEventListener('click', (event) => {
 });
 document.getElementById('settings-home-setup')?.addEventListener('click', (event) => {
     startHomeSetup(event.currentTarget);
+});
+document.getElementById('settings-homebridge-setup')?.addEventListener('click', (event) => {
+    startHomebridgeSetup(event.currentTarget);
 });
 document.getElementById('settings-home-geo')?.addEventListener('click', async () => {
     try {

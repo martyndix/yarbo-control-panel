@@ -2454,6 +2454,19 @@ body.map-is-fullscreen {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
+    align-items: center;
+}
+
+.settings-homebridge-link,
+.home-homebridge-link {
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+}
+
+.home-homebridge-link-wrap {
+    margin: 0.25rem 0 0.5rem;
 }
 
 .settings-panel-visibility {

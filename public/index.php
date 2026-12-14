@@ -677,6 +677,9 @@ $config = require dirname(__DIR__) . '/config.php';
             <p id="home-server-status" class="updated">Matter server: —</p>
             <p id="home-setup-status" class="hint hidden"></p>
             <button type="button" class="btn btn-secondary hidden" id="home-setup">Set up Matter server</button>
+            <p id="home-homebridge-link-wrap" class="hint home-homebridge-link-wrap hidden">
+                <a id="home-homebridge-open" class="home-homebridge-link" href="http://127.0.0.1:8581/" target="_blank" rel="noopener noreferrer">Homebridge</a>
+            </p>
             <div class="home-add-wrap">
                 <section class="home-add-section" aria-label="Matter pairing">
                     <h3 class="home-add-section-title">Matter</h3>
@@ -1276,6 +1279,13 @@ $config = require dirname(__DIR__) . '/config.php';
                             <button type="button" class="btn" id="settings-home-setup">Set up Matter server</button>
                             <p class="hint">On a Raspberry Pi, Settings → Panel updates installs Docker and starts the Matter server. Tap the button if pairing is not ready yet. Pairing works on the Pi (IPv6 on). See <code>docs/home.md</code>.</p>
                             <p class="hint">Tap ⚙️ on Home for <strong>Download backup</strong> / <strong>Restore from file</strong> — names, rooms, scenes, HOUSE buttons, and automations as a JSON file on this computer.</p>
+                            <h3 class="settings-subtitle">Homebridge <span class="settings-beta-badge">Optional</span></h3>
+                            <p class="hint">Install Homebridge on this Pi if you still want its plugins or Config UI next to this panel. It does not replace Matter pairing here.</p>
+                            <p id="settings-homebridge-status" class="updated">Homebridge: —</p>
+                            <div class="settings-update-actions">
+                                <button type="button" class="btn" id="settings-homebridge-setup">Install Homebridge</button>
+                                <a id="settings-homebridge-open" class="settings-homebridge-link hidden" href="http://127.0.0.1:8581/" target="_blank" rel="noopener noreferrer">Open Homebridge</a>
+                            </div>
                             <h3 class="settings-subtitle">Location</h3>
                             <p class="hint" id="settings-home-location-hint">Saved latitude and longitude drive Vestaboard Weather, sunrise/sunset automations, and adaptive lighting. HTTP pages cannot use this browser’s GPS.</p>
                             <div id="settings-home-location" class="auto-coords">

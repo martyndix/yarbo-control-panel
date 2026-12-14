@@ -534,7 +534,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   if [[ -n "${1:-}" && -d "${1}/scripts" ]]; then
     ROOT="$1"
     cmd="${2:-}"
-  elif [[ "${1:-}" == "ipv6-route" || "${1:-}" == "airplay-deps" || "${1:-}" == "airplay-quiesce" || "${1:-}" == "tailscale-shield" || "${1:-}" == "tailscale-unshield" || "${1:-}" == "thread-route-add" || "${1:-}" == "router-solicit" || "${1:-}" == "prefix-advertise" || "${1:-}" == "mdns-quiesce" || "${1:-}" == "mdns-restore" || "${1:-}" == "pi-reboot" ]]; then
+  elif [[ "${1:-}" == "ipv6-route" || "${1:-}" == "airplay-deps" || "${1:-}" == "airplay-quiesce" || "${1:-}" == "homebridge" || "${1:-}" == "tailscale-shield" || "${1:-}" == "tailscale-unshield" || "${1:-}" == "thread-route-add" || "${1:-}" == "router-solicit" || "${1:-}" == "prefix-advertise" || "${1:-}" == "mdns-quiesce" || "${1:-}" == "mdns-restore" || "${1:-}" == "pi-reboot" ]]; then
     cmd="$1"
     if [[ -n "${YARBO_ROOT:-}" && -d "${YARBO_ROOT}/scripts" ]]; then
       ROOT="$YARBO_ROOT"
@@ -617,6 +617,14 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     # shellcheck source=scripts/lib/panel_airplay.sh
     source "${ROOT}/scripts/lib/panel_airplay.sh"
     yarbo_install_airplay_deps
+    exit $?
+  fi
+  if [[ "$cmd" == "homebridge" ]]; then
+    # Settings → Home → Install Homebridge (Config UI on :8581).
+    yarbo_matter_install_wrapper
+    # shellcheck source=scripts/lib/homebridge.sh
+    source "${ROOT}/scripts/lib/homebridge.sh"
+    yarbo_hb_setup
     exit $?
   fi
   if [[ "$cmd" == "airplay-quiesce" ]]; then
