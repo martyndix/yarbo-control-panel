@@ -542,6 +542,15 @@ final class YarboMatterFabric
                 if (self::looksLikeLeftoverHueName($epName, $product, $source, $endpoint)) {
                     continue;
                 }
+                if (self::looksLikeMatterBridgeShell([
+                    'name' => $epName,
+                    'product' => $product,
+                    'source' => $source,
+                    'vendor' => $vendor,
+                ])) {
+                    // Homebridge / HA Matter bridge host is not a controllable light.
+                    continue;
+                }
                 $kind = self::classifyByName($kind, $epName, $vendor, $product, $source);
                 if (self::endpointLooksHeater($attributes, $endpoint)) {
                     $kind = 'heater';
@@ -631,6 +640,15 @@ final class YarboMatterFabric
                 $devices[] = $row;
             }
             if (count($devices) === $before && $nodeId > 0 && $attributes !== []) {
+                // Empty Homebridge Matter link used to invent a fake "Homebridge" light.
+                if (self::looksLikeMatterBridgeShell([
+                    'name' => $source,
+                    'product' => $product,
+                    'source' => $source,
+                    'vendor' => $vendor,
+                ])) {
+                    continue;
+                }
                 $stubKind = self::classifyByName('light', $source, $vendor, $product);
                 $devices[] = [
                     'id' => $nodeId . ':1',
@@ -944,6 +962,43 @@ final class YarboMatterFabric
         }
 
         return $kind === '' ? 'light' : $kind;
+    }
+
+    /**
+     * Homebridge / Home Assistant Matter bridge host — not an accessory light.
+     * Exact label match so a bulb named "Homebridge Lamp" still shows.
+     *
+     * @param array<string, mixed> $row
+     */
+    public static function looksLikeMatterBridgeShell(array $row): bool
+    {
+        $name = trim((string) ($row['name'] ?? ''));
+        $source = trim((string) ($row['source'] ?? ''));
+        $product = trim((string) ($row['product'] ?? ''));
+        // Name is the tile label. Only treat as the bridge host when that label
+        // itself is Homebridge/HA — accessories keep their own names while source
+        // may still say Homebridge.
+        if ($name !== '') {
+            return self::labelIsMatterBridgeShell($name);
+        }
+        if (self::labelIsMatterBridgeShell($source) || self::labelIsMatterBridgeShell($product)) {
+            return true;
+        }
+
+        return false;
+    }
+
+    public static function labelIsMatterBridgeShell(string $label): bool
+    {
+        $low = strtolower(trim(preg_replace('/\s+/', ' ', $label) ?? $label));
+        if ($low === '') {
+            return false;
+        }
+
+        return (bool) preg_match(
+            '/^(homebridge|home\s*bridge|home\s*assistan(?:t)?|homeassistant|ha\s*bridge|matter\s*bridge)(\s+server)?$/',
+            $low
+        );
     }
 
     public static function isUnsupportedCluster(string $error): bool

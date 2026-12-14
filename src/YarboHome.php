@@ -1009,7 +1009,8 @@ final class YarboHome
                 continue;
             }
             $id = (string) ($device['id'] ?? '');
-            if ($id === '' || isset($seenIds[$id]) || self::looksLikeLeftoverHueEndpoint($device)) {
+            if ($id === '' || isset($seenIds[$id]) || self::looksLikeLeftoverHueEndpoint($device)
+                || YarboMatterFabric::looksLikeMatterBridgeShell($device)) {
                 continue;
             }
             $seenIds[$id] = true;
@@ -5503,7 +5504,8 @@ final class YarboHome
         if ($cacheFresh) {
             $devices = [];
             foreach ($remembered as $row) {
-                if (!is_array($row) || self::looksLikeLeftoverHueEndpoint($row)) {
+                if (!is_array($row) || self::looksLikeLeftoverHueEndpoint($row)
+                    || YarboMatterFabric::looksLikeMatterBridgeShell($row)) {
                     continue;
                 }
                 $id = trim((string) ($row['id'] ?? ''));
@@ -6240,7 +6242,8 @@ final class YarboHome
         $out = [];
         $seen = [];
         foreach ($devices as $row) {
-            if (!is_array($row) || self::looksLikeLeftoverHueEndpoint($row)) {
+            if (!is_array($row) || self::looksLikeLeftoverHueEndpoint($row)
+                || YarboMatterFabric::looksLikeMatterBridgeShell($row)) {
                 continue;
             }
             $id = trim((string) ($row['id'] ?? ''));
@@ -7311,7 +7314,7 @@ final class YarboHome
                 'color_hex' => '',
                 'available' => false,
             ]);
-            if (self::looksLikeLeftoverHueEndpoint($row)) {
+            if (self::looksLikeLeftoverHueEndpoint($row) || YarboMatterFabric::looksLikeMatterBridgeShell($row)) {
                 continue;
             }
             $out[] = $row;
