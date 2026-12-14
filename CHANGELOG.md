@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.256] - 2026-12-14
+
+### Fixed
+- Home no longer crashes with `str_contains(): … int given` when `home.json` has bare numeric name/room keys (PHP stores those keys as ints). That error showed as a duplicated Matter server line and hid normal Home content.
+
 ## [5.0.255] - 2026-12-14
 
 ### Fixed

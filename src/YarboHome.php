@@ -7279,8 +7279,10 @@ final class YarboHome
             }
         }
         $out = [];
-        foreach (array_keys($ids) as $id) {
-            if (!str_contains($id, ':')) {
+        foreach (array_keys($ids) as $rawId) {
+            // PHP casts numeric string keys to int — cast back before str_contains.
+            $id = (string) $rawId;
+            if ($id === '' || !str_contains($id, ':')) {
                 continue;
             }
             [$nodeS, $epS] = explode(':', $id, 2);
