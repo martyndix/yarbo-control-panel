@@ -22585,11 +22585,27 @@ function homeTvFoundHtml(found) {
     }).join('<br>');
 }
 
+function homeTvMergeLocal(tv) {
+    if (!tv || !tv.id) return;
+    const base = homeDash && typeof homeDash === 'object' ? homeDash : { devices: [], rooms: [] };
+    const devices = Array.isArray(base.devices) ? [...base.devices] : [];
+    const idx = devices.findIndex((d) => d && d.id === tv.id);
+    if (idx >= 0) devices[idx] = { ...devices[idx], ...tv };
+    else devices.push(tv);
+    homeDash = { ...base, devices, ok: true };
+    homeManageOpen = true;
+    applyHomeManageUi();
+    renderHomeDashboard(homeDash, { replace: true });
+}
+
 async function homeTvAdd(host) {
     const data = await homeApi({ action: 'tv_add', host }, 90000);
     if (!data.ok) throw new Error(data.error || 'Could not add the TV');
     const tv = data.tv || {};
     const unreachable = data.reachable === false;
+    // Show the tile immediately — a following Home reload can 500 while Matter
+    // is down, which used to make a saved IP look like it never stuck.
+    homeTvMergeLocal(tv);
     if (tv.needs_pin) {
         homeTvShowPin(tv.id || '');
         homeTvStatus('The TV is showing a code. Enter it here.');
@@ -22603,9 +22619,14 @@ async function homeTvAdd(host) {
         homeTvStatus(tv.status || 'TV added');
         showToast('TV added', 'success');
     }
-    homeManageOpen = true;
-    applyHomeManageUi();
-    await reloadHomeList();
+    try {
+        await reloadHomeList();
+    } catch (err) {
+        homeTvStatus(tv.status || data.note || 'TV IP saved (Home refresh failed — tile kept)');
+        if (!document.querySelector(`#home-devices [data-home-id="${CSS.escape(tv.id || '')}"]`)) {
+            homeTvMergeLocal(tv);
+        }
+    }
 }
 
 function homeTahomaStatus(text) {

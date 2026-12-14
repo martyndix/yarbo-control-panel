@@ -153,6 +153,11 @@ file_put_contents($offlineRoot . '/data/hub-config.json', json_encode([
 ], JSON_UNESCAPED_SLASHES));
 $offline = new YarboHisense($offlineRoot);
 // No transport stub: portOpen would treat a stub as "open". Use an unroutable IP.
+$hisenseSrc = (string) file_get_contents(__DIR__ . '/../src/YarboHisense.php');
+assert_true(
+    preg_match('/\$this->save\(\$store\);[\s\S]{0,400}\$probe = \$this->probe\(/', $hisenseSrc) === 1,
+    'Add TV must save the IP before probing the set'
+);
 $savedOffline = $offline->add('203.0.113.50');
 assert_true(($savedOffline['ok'] ?? false) === true, 'save IP while unreachable ' . json_encode($savedOffline));
 assert_true(($savedOffline['reachable'] ?? true) === false, 'marks unreachable');
@@ -164,9 +169,20 @@ assert_true(
     && ($offlineRows[0]['host'] ?? '') === '203.0.113.50',
     'unreachable TV still appears on Home'
 );
+$disk = json_decode((string) file_get_contents($offlineRoot . '/data/hisense.json'), true);
+assert_true(
+    is_array($disk)
+    && isset($disk['tvs']['hisense:203.0.113.50']['host'])
+    && $disk['tvs']['hisense:203.0.113.50']['host'] === '203.0.113.50',
+    'unreachable TV is written to hisense.json'
+);
 $js = (string) file_get_contents(__DIR__ . '/../public/assets/app.js');
 assert_true(str_contains($js, 'reachable === false'), 'UI keeps an unreachable TV IP');
+assert_true(str_contains($js, 'homeTvMergeLocal'), 'UI merges saved TV before Home reload');
 assert_true(str_contains((string) file_get_contents(__DIR__ . '/../CHANGELOG.md'), '## [5.0.246]'), 'changelog 5.0.246');
+assert_true(str_contains((string) file_get_contents(__DIR__ . '/../CHANGELOG.md'), '## [5.0.255]'), 'changelog 5.0.255');
+$api = (string) file_get_contents(__DIR__ . '/../public/api/home.php');
+assert_true(str_contains($api, 'YarboHisense($projectRoot))->homeRows()'), 'Home GET fallback keeps Hisense rows');
 
 $publishes = [];
 $on = $tv->command('hisense:192.168.1.50', 'on', []);

@@ -96,10 +96,9 @@ final class YarboHisense
         if ($host === '') {
             return ['ok' => false, 'error' => 'Enter the TV IP address'];
         }
-        // Always keep the typed IP even when the set is off / asleep / on another VLAN.
-        // Pairing and On/Off can finish later when the TV answers on 36669.
-        $probe = $this->probe($host);
-        $reachable = !empty($probe['port_open']) || !empty($probe['connected']);
+        // Persist the typed IP BEFORE any network probe. A hung probe / gateway
+        // cut-off used to leave nothing on disk, so Add TV looked broken when the
+        // set was off, asleep, or not yet on this LAN.
         $id = self::ID_PREFIX . $host;
         $store = $this->load();
         $prev = is_array($store['tvs'][$id] ?? null) ? $store['tvs'][$id] : [];
@@ -107,12 +106,35 @@ final class YarboHisense
         $row['id'] = $id;
         $row['host'] = $host;
         $row['name'] = (string) ($prev['name'] ?? 'Hisense TV');
+        $row['connected'] = false;
+        $row['needs_pin'] = false;
+        if (!array_key_exists('error', $row) || trim((string) ($row['error'] ?? '')) === '') {
+            $row['error'] = 'TV not reachable yet — IP saved';
+        }
+        $row['seen_at'] = time();
+        $store['tvs'][$id] = $row;
+        $this->save($store);
+
+        $probe = [];
+        try {
+            $probe = $this->probe($host);
+        } catch (\Throwable $e) {
+            $probe = [
+                'host' => $host,
+                'port_open' => false,
+                'connected' => false,
+                'error' => trim($e->getMessage()) !== '' ? $e->getMessage() : 'TV probe failed',
+            ];
+        }
+        $reachable = !empty($probe['port_open']) || !empty($probe['connected']);
+        $store = $this->load();
+        $row = is_array($store['tvs'][$id] ?? null) ? $store['tvs'][$id] : $row;
         if (!empty($probe['sources'])) {
             $row['sources'] = $probe['sources'];
         }
         $row['needs_pin'] = $reachable && !empty($probe['needs_pin']);
         $row['connected'] = !empty($probe['connected']);
-        $row['mode'] = (string) ($probe['mode'] ?? ($prev['mode'] ?? ''));
+        $row['mode'] = (string) ($probe['mode'] ?? ($row['mode'] ?? ''));
         $probeErr = trim((string) ($probe['error'] ?? ''));
         $row['error'] = $reachable
             ? $probeErr

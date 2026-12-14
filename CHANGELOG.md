@@ -9,6 +9,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.255] - 2026-12-14
+
+### Fixed
+- Hisense **Add TV** writes the typed IP to disk before probing the set, so an offline / not-yet-discoverable TV is kept even if the probe hangs or the following Home reload fails.
+- Home shows that saved TV tile immediately after Add TV, and a Matter dashboard failure still returns Hisense/TaHoma rows from disk instead of an empty Home.
+
 ## [5.0.254] - 2026-12-14
 
 ### Fixed
