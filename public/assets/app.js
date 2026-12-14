@@ -6878,8 +6878,19 @@ async function loadHomeDashboard(opts = {}) {
             return;
         }
         const status = document.getElementById('home-server-status');
-        if (status) status.textContent = err.message || 'Could not load Home';
-        applyHomeSetupUi({ setup: { state: 'failed', error: err.message || 'Could not load Home' } });
+        const msg = err.message || 'Could not load Home';
+        if (status) status.textContent = msg;
+        // Do not treat a dashboard fetch failure as Matter setup failure — that
+        // duplicated the error under Set up Matter server and showed add forms.
+        const setupHint = document.getElementById('home-setup-status');
+        if (setupHint && !homeManageOpen) {
+            setupHint.textContent = '';
+            setupHint.classList.add('hidden');
+        }
+        const setupBtn = document.getElementById('home-setup');
+        if (setupBtn && !homeManageOpen) {
+            setupBtn.classList.add('hidden');
+        }
     } finally {
         if (!aborted) {
             homeLoadBusy = false;
@@ -8544,7 +8555,9 @@ function renderHomeDashboard(data, opts = {}) {
     if (grid && !naming) {
         const devices = data.devices || [];
         if (!devices.length && !(data.rooms || []).length) {
-            grid.innerHTML = '<p class="hint">No Matter devices yet. Add the Hue Bridge or another pairing code above. UniFi devices appear after you tick Show on Home in Settings → UniFi.</p>';
+            grid.innerHTML = homeManageOpen
+                ? '<p class="hint">No Matter devices yet. Add the Hue Bridge or another pairing code above. UniFi devices appear after you tick Show on Home in Settings → UniFi.</p>'
+                : '<p class="hint">No devices yet. Tap ⚙️ to pair, restore a backup, or set up the Matter server. UniFi devices appear after you tick Show on Home in Settings → UniFi.</p>';
         } else {
             const rooms = data.rooms || [];
             const byRoom = new Map(rooms.map((r) => [r.id, []]));

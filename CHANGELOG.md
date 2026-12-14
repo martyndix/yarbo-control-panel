@@ -9,6 +9,15 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.254] - 2026-12-14
+
+### Fixed
+- Home pairing / TV / TaHoma forms no longer open when the card is empty unless ⚙️ manage is pressed (that looked like Settings stuck on).
+- Home dashboard load failures no longer duplicate “Empty response” under Set up Matter server, and `/api/home.php` returns JSON instead of a blank 500 when the dashboard throws.
+- Homebridge **Link Matter** waits for an already-running Matter server instead of recreating Docker mid-link (that race left “disk 0 files”).
+- Matter agent host copies no longer overwrite a rich `data/matter-server` fabric with an empty container view; container recreate backs up fabric JSON first.
+- **Set up Matter server** restores `chip.json` from `home-pre-matter-link` / `matter-server-pre-recreate` / `chip.json.backup` when the fabric folder looks empty.
+
 ## [5.0.253] - 2026-12-14
 
 ### Fixed

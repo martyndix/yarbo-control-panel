@@ -3981,8 +3981,50 @@ def docker_data_mount() -> str:
 
 
 def copy_container_storage() -> None:
+    """Pull Matter files from Docker onto the host without wiping good host data.
+
+    A previous `docker cp …:/data/.` onto the bind mount could replace a rich
+    host fabric with an empty container view (wrong mount / fresh volume).
+    """
     STORAGE.mkdir(parents=True, exist_ok=True)
-    run_docker(["cp", f"{DOCKER_NAME}:/data/.", str(STORAGE)])
+    staging = STORAGE / ".docker-copy-staging"
+    try:
+        if staging.exists():
+            shutil.rmtree(staging, ignore_errors=True)
+        staging.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return
+    copied = run_docker(["cp", f"{DOCKER_NAME}:/data/.", str(staging)], timeout=60.0)
+    if copied.returncode != 0:
+        shutil.rmtree(staging, ignore_errors=True)
+        return
+    try:
+        for path in staging.rglob("*"):
+            if not path.is_file():
+                continue
+            name = path.name.lower()
+            if not (name.endswith(".json") or name.endswith(".json.backup") or name.endswith(".ini")):
+                continue
+            try:
+                if path.stat().st_size <= 0:
+                    continue
+            except OSError:
+                continue
+            rel = path.relative_to(staging)
+            dest = STORAGE / rel
+            try:
+                if dest.is_file() and dest.stat().st_size > 32:
+                    # Keep the host copy — never overwrite with a thinner Docker file.
+                    continue
+            except OSError:
+                pass
+            try:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, dest)
+            except OSError:
+                continue
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
     ensure_storage_readable()
 
 

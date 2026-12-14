@@ -1136,6 +1136,8 @@ $homeCss = (string) file_get_contents(dirname(__DIR__) . '/public/assets/style.c
 assert_true(str_contains($index, 'home-intro-hint') && str_contains($index, 'data-info-tip="home-intro-tip"'), 'Home intro help is an info tip tagged for settings-only display');
 assert_true(str_contains($homeCss, '#home-card:not(.home-card--manage) .home-intro-hint'), 'Home intro tip hides until settings');
 assert_true(str_contains($homeCss, '#home-card.home-card--empty .home-intro-hint'), 'Home intro tip shows on an empty Home');
+assert_true(str_contains($homeCss, '#home-card:not(.home-card--manage) .home-add-wrap'), 'Home add forms hide until settings');
+assert_true(!preg_match('/#home-card\.home-card--empty\s+\.home-add-wrap\s*\{\s*display:\s*block/s', $homeCss), 'empty Home must not force pairing forms open');
 assert_true(str_contains($js, 'home-scene-filter'), 'scene editor search');
 assert_true(str_contains($js, "homeSceneListMode === 'in'"), 'scene editor In scene tab');
 assert_true(str_contains($js, 'function homeSceneEligible'), 'scene editor skips vacuums and cameras');

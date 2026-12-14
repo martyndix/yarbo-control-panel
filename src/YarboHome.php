@@ -1445,6 +1445,108 @@ final class YarboHome
     }
 
     /**
+     * When Matter storage looks empty (disk 0 files), copy fabric JSON back from
+     * known snapshots so Set up Matter server / Link Matter does not start from nothing.
+     *
+     * @return array{ok: bool, restored: list<string>, source: string, error?: string}
+     */
+    public function restoreFabricFromSnapshots(): array
+    {
+        $dest = $this->projectRoot . '/data/matter-server';
+        if (!is_dir($dest) && !@mkdir($dest, 0775, true) && !is_dir($dest)) {
+            return ['ok' => false, 'restored' => [], 'source' => '', 'error' => 'Could not create Matter storage folder'];
+        }
+        $existing = YarboMatterFabric::storageFileNames($dest);
+        $chip = $dest . '/chip.json';
+        $chipBak = $dest . '/chip.json.backup';
+        if ($existing !== [] && is_file($chip) && @filesize($chip) > 32) {
+            return ['ok' => true, 'restored' => [], 'source' => 'present'];
+        }
+        // Prefer in-place chip.json.backup when chip.json itself was wiped.
+        if ((!is_file($chip) || (int) @filesize($chip) <= 32) && is_file($chipBak) && (int) @filesize($chipBak) > 32) {
+            if (@copy($chipBak, $chip)) {
+                return ['ok' => true, 'restored' => ['chip.json'], 'source' => 'chip.json.backup'];
+            }
+        }
+        $candidates = [
+            $this->projectRoot . '/data/home-pre-matter-link/latest-matter-server',
+            $this->projectRoot . '/data/matter-server-pre-recreate',
+        ];
+        foreach ($candidates as $src) {
+            if (!is_dir($src)) {
+                continue;
+            }
+            $names = YarboMatterFabric::storageFileNames($src);
+            if ($names === []) {
+                $probe = [];
+                foreach (['chip.json', 'chip.json.backup'] as $name) {
+                    if (is_file($src . '/' . $name) && (int) @filesize($src . '/' . $name) > 32) {
+                        $probe[] = $name;
+                    }
+                }
+                if ($probe === []) {
+                    continue;
+                }
+                $names = $probe;
+            }
+            $copied = [];
+            foreach ($names as $name) {
+                $from = $src . '/' . $name;
+                $to = $dest . '/' . $name;
+                if (!is_file($from) || (int) @filesize($from) <= 0) {
+                    continue;
+                }
+                if (is_file($to) && (int) @filesize($to) > 32) {
+                    continue;
+                }
+                if (@copy($from, $to)) {
+                    $copied[] = $name;
+                }
+            }
+            if ($copied !== []) {
+                return [
+                    'ok' => true,
+                    'restored' => $copied,
+                    'source' => basename($src) === 'latest-matter-server'
+                        ? 'home-pre-matter-link'
+                        : basename($src),
+                ];
+            }
+        }
+        // Flat stamped copies: data/home-pre-matter-link/<stamp>-matter-chip.json
+        $stamped = glob($this->projectRoot . '/data/home-pre-matter-link/[0-9]*-matter-*.json') ?: [];
+        rsort($stamped);
+        $copied = [];
+        foreach ($stamped as $from) {
+            $base = basename((string) $from);
+            if (!preg_match('/^[0-9]+-matter-(.+)$/', $base, $m)) {
+                continue;
+            }
+            $name = $m[1];
+            $to = $dest . '/' . $name;
+            if (is_file($to) && (int) @filesize($to) > 32) {
+                continue;
+            }
+            if ((int) @filesize($from) <= 0) {
+                continue;
+            }
+            if (@copy($from, $to)) {
+                $copied[] = $name;
+            }
+        }
+        if ($copied !== []) {
+            return ['ok' => true, 'restored' => array_values(array_unique($copied)), 'source' => 'home-pre-matter-link'];
+        }
+
+        return [
+            'ok' => false,
+            'restored' => [],
+            'source' => '',
+            'error' => 'No Matter fabric snapshot found (home-pre-matter-link or matter-server-pre-recreate)',
+        ];
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function startSetup(): array
@@ -1475,11 +1577,19 @@ final class YarboHome
         if (!is_dir($dataDir) && !mkdir($dataDir, 0775, true) && !is_dir($dataDir)) {
             return ['ok' => false, 'error' => 'Could not create data directory'];
         }
+        $fabricRestore = $this->restoreFabricFromSnapshots();
+        $setupMessage = 'Setting up the Matter server. First time can take a few minutes.';
+        if (($fabricRestore['restored'] ?? []) !== []) {
+            $setupMessage = 'Restored Matter fabric from '
+                . (string) ($fabricRestore['source'] ?? 'snapshot')
+                . ', then setting up the Matter server…';
+        }
         @file_put_contents($dataDir . '/matter-setup.json', json_encode([
             'state' => 'running',
-            'message' => 'Setting up the Matter server. First time can take a few minutes.',
+            'message' => $setupMessage,
             'error' => null,
             'updated_at' => gmdate('c'),
+            'fabric_restore' => $fabricRestore,
         ], JSON_UNESCAPED_SLASHES) . "\n");
         $log = $dataDir . '/matter-setup.log';
         $cmd = is_file($script)
@@ -1507,12 +1617,13 @@ final class YarboHome
         $status = $this->setupStatus();
         $status['state'] = 'running';
         $status['ready'] = false;
-        $status['message'] = 'Setting up the Matter server. First time can take a few minutes.';
+        $status['message'] = $setupMessage;
 
         return [
             'ok' => true,
             'started' => true,
             'message' => $status['message'],
+            'fabric_restore' => $fabricRestore,
             'setup' => $status,
         ];
     }
@@ -1690,6 +1801,21 @@ final class YarboHome
             @copy($src, $dir . '/' . $stamp . '-' . $name);
             // Keep a stable “latest” copy for quick recovery.
             @copy($src, $dir . '/latest-' . $name);
+        }
+        // Matter fabric (Hue pairings live here). Copy JSON only — credentials tree can be huge.
+        $fabricSrc = $this->projectRoot . '/data/matter-server';
+        $fabricDest = $dir . '/latest-matter-server';
+        if (is_dir($fabricSrc)) {
+            if (!is_dir($fabricDest)) {
+                @mkdir($fabricDest, 0755, true);
+            }
+            foreach (YarboMatterFabric::storageFileNames($fabricSrc) as $name) {
+                $from = $fabricSrc . '/' . $name;
+                if (is_file($from)) {
+                    @copy($from, $fabricDest . '/' . $name);
+                    @copy($from, $dir . '/' . $stamp . '-matter-' . $name);
+                }
+            }
         }
         $stamped = glob($dir . '/[0-9]*-home.json') ?: [];
         rsort($stamped);
@@ -5425,10 +5551,18 @@ final class YarboHome
         $ready = $this->matterPortUp();
         $ok = $devices !== [] || $ready;
         $hint = '';
+        $storageNames = YarboMatterFabric::storageFileNames($storageDir);
         if ($devices === [] && $unreadable !== []) {
             $hint = 'Matter lights are saved on this Pi but the panel cannot read them (Docker wrote root-only files). Run: docker exec yarbo-matter-server sh -c \'chmod a+r /data/*.json /data/*.json.backup\' then refresh.';
-        } elseif ($devices === [] && YarboMatterFabric::storageFileNames($storageDir) !== []) {
+        } elseif ($devices === [] && $storageNames !== []) {
             $hint = 'A Matter fabric file is on disk but no lights were found in it. Do not pair the Hue Bridge again — paste the fabric dump from docs/home.md.';
+        } elseif ($devices === [] && $storageNames === []) {
+            $snapFabric = $this->projectRoot . '/data/home-pre-matter-link/latest-matter-server';
+            $bakChip = is_file($storageDir . '/chip.json.backup')
+                || (is_dir($snapFabric) && is_file($snapFabric . '/chip.json'));
+            $hint = $bakChip
+                ? 'Matter fabric folder looks empty (disk 0 files). Try Settings → Home → Set up Matter server, then Restart panel. If lights stay gone, restore from data/home-pre-matter-link/latest-matter-server or chip.json.backup — see docs/home.md. Do not re-pair Hue until you check those files.'
+                : 'Matter fabric folder looks empty (disk 0 files). Tap Set up Matter server. Rooms/names may still be in home.json or Home ⚙️ Restore from file. Re-pair Hue only if chip.json is truly gone.';
         }
 
         return [
@@ -5437,7 +5571,7 @@ final class YarboHome
             'devices' => $devices,
             'fabric' => [
                 'source' => $source,
-                'storage_files' => YarboMatterFabric::storageFileNames($storageDir),
+                'storage_files' => $storageNames,
                 'storage_nodes' => count($nodes),
                 'unreadable_files' => $unreadable,
                 'hint' => $hint,
@@ -10556,14 +10690,19 @@ final class YarboHome
             return $files;
         }
 
-        return [
+        $paths = [
             $dir . '/home.json.bak',
             $dir . '/home.json.bak.1',
             $dir . '/home.json.bak.2',
             $dir . '/home.json~',
             $dir . '/home.json.corrupt',
             $dir . '/.update-preserve/home.json',
+            $dir . '/home-pre-matter-link/latest-home.json',
         ];
+        $preLink = glob($dir . '/home-pre-matter-link/[0-9]*-home.json') ?: [];
+        rsort($preLink);
+
+        return array_values(array_merge($paths, array_slice($preLink, 0, 6)));
     }
 
     /**
