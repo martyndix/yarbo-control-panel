@@ -42,6 +42,10 @@ try {
         $result = $hb->startMatterLink();
         json_response($result, ($result['ok'] ?? false) ? 200 : 400);
     }
+    if ($action === 'save_ui_url') {
+        $result = $hb->saveUiUrl((string) ($input['ui_url'] ?? ''));
+        json_response($result, ($result['ok'] ?? false) ? 200 : 400);
+    }
     json_response(['ok' => false, 'error' => 'Unknown action'], 400);
 } catch (Throwable $e) {
     json_response(['ok' => false, 'error' => friendly_error($e)], 500);

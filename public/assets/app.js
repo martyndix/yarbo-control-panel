@@ -6412,10 +6412,20 @@ async function startHomeSetup(button) {
     }
 }
 
-function homebridgeUiUrl(port = 8581) {
+function homebridgeDefaultUiUrl(port = 8581) {
     const host = window.location.hostname || '127.0.0.1';
     const p = Number(port) > 0 ? Number(port) : 8581;
     return `http://${host}:${p}/`;
+}
+
+function homebridgeUiUrl(statusOrPort = 8581) {
+    if (statusOrPort && typeof statusOrPort === 'object') {
+        const custom = String(statusOrPort.ui_url || '').trim();
+        if (custom) return custom;
+        const port = Number(statusOrPort.port) > 0 ? Number(statusOrPort.port) : 8581;
+        return homebridgeDefaultUiUrl(port);
+    }
+    return homebridgeDefaultUiUrl(statusOrPort);
 }
 
 function applyHomebridgeUi(status) {
@@ -6442,7 +6452,7 @@ function applyHomebridgeUi(status) {
     const matterPending = Boolean(homebridgeStatus?.link_matter || matterLink.pending) && !matterLinked && !matterLinking;
     const busy = running || nodeUpdating || packageUpdating || matterLinking;
     const port = Number(homebridgeStatus?.port) > 0 ? Number(homebridgeStatus.port) : 8581;
-    const url = homebridgeUiUrl(port);
+    const url = homebridgeUiUrl(homebridgeStatus || { port });
     const err = homebridgeStatus?.error || '';
     const message = ready
         ? (homebridgeStatus?.message || 'Homebridge is running')
@@ -6461,9 +6471,17 @@ function applyHomebridgeUi(status) {
     const settingsPackageBtn = document.getElementById('settings-homebridge-update-package');
     const settingsLinkBtn = document.getElementById('settings-homebridge-link-matter-btn');
     const settingsLink = document.getElementById('settings-homebridge-open');
+    const settingsUrlInput = document.getElementById('settings-homebridge-url');
     const linkWrap = document.getElementById('settings-homebridge-link-matter-wrap');
     const linkCheck = document.getElementById('settings-homebridge-link-matter');
     if (settingsStatus) settingsStatus.textContent = `Homebridge: ${message}`;
+    if (settingsUrlInput) {
+        const defaultUrl = homebridgeDefaultUiUrl(port);
+        settingsUrlInput.placeholder = defaultUrl;
+        if (document.activeElement !== settingsUrlInput) {
+            settingsUrlInput.value = String(homebridgeStatus?.ui_url || '');
+        }
+    }
     const showMonitor = installed || ready;
     if (settingsMonitorService) {
         const service = String(monitor.service || 'unknown');
@@ -6567,10 +6585,6 @@ function applyHomebridgeUi(status) {
         settingsLink.href = url;
         settingsLink.classList.toggle('hidden', !(ready || installed));
     }
-    const dashWrap = document.getElementById('home-homebridge-link-wrap');
-    const dashLink = document.getElementById('home-homebridge-open');
-    if (dashLink) dashLink.href = url;
-    if (dashWrap) dashWrap.classList.toggle('hidden', !ready);
     // After install finishes with link intent, kick Matter link once.
     if (ready && matterPending && !matterLinking && !homebridgeMatterLinkKick) {
         homebridgeMatterLinkKick = true;
@@ -6691,6 +6705,25 @@ async function startHomebridgeUpdateNode(button) {
         showToast(err.message || 'Node.js update failed', 'error');
         if (button) button.disabled = false;
         loadHomebridgeStatus({ silent: true });
+    }
+}
+
+async function saveHomebridgeUiUrl(button) {
+    if (button) button.disabled = true;
+    const input = document.getElementById('settings-homebridge-url');
+    const uiUrl = input ? String(input.value || '').trim() : '';
+    try {
+        const data = await homebridgeApi({ action: 'save_ui_url', ui_url: uiUrl }, 10000);
+        if (!data.ok) throw new Error(data.error || 'Could not save Homebridge address');
+        showToast(uiUrl ? 'Homebridge address saved' : 'Using default Homebridge address', 'success');
+        applyHomebridgeUi(data.homebridge || {
+            ...(homebridgeStatus || {}),
+            ui_url: data.ui_url || '',
+        });
+    } catch (err) {
+        showToast(err.message || 'Could not save Homebridge address', 'error');
+    } finally {
+        if (button) button.disabled = false;
     }
 }
 
@@ -22357,6 +22390,9 @@ document.getElementById('settings-homebridge-update-node')?.addEventListener('cl
 });
 document.getElementById('settings-homebridge-update-package')?.addEventListener('click', (event) => {
     startHomebridgeUpdatePackage(event.currentTarget);
+});
+document.getElementById('settings-homebridge-url-save')?.addEventListener('click', (event) => {
+    saveHomebridgeUiUrl(event.currentTarget);
 });
 document.getElementById('settings-homebridge-link-matter-btn')?.addEventListener('click', (event) => {
     homebridgeMatterLinkKick = false;

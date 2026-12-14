@@ -42,6 +42,8 @@ assert_true(($status['ready'] ?? true) === false, 'not ready by default');
 assert_true(($status['installed'] ?? true) === false, 'not installed by default');
 assert_true((int) ($status['port'] ?? 0) === 8581, 'default port 8581');
 assert_true(str_contains((string) ($status['url'] ?? ''), ':8581/'), 'url mentions port');
+assert_true(array_key_exists('ui_url', $status), 'status includes ui_url');
+assert_true(($status['ui_url'] ?? 'x') === '', 'ui_url empty by default');
 assert_true(isset($status['node']), 'status includes node');
 assert_true(isset($status['package']), 'status includes package');
 assert_true(isset($status['monitor']), 'status includes monitor');
@@ -124,6 +126,21 @@ $pkgBlocked = $hb->startUpgradePackage();
 assert_true(($pkgBlocked['ok'] ?? true) === false, 'update_package blocked when homebridge not installed');
 assert_true(str_contains((string) ($pkgBlocked['error'] ?? ''), 'Install Homebridge'), 'update_package asks to install first');
 
+assert_true($hb->normalizeUiUrl('') === '', 'blank ui url normalizes empty');
+assert_true($hb->normalizeUiUrl('https://homebridge.example.com') === 'https://homebridge.example.com/', 'https host gets trailing slash path');
+assert_true($hb->normalizeUiUrl('homebridge.lan:8581') === 'http://homebridge.lan:8581/', 'host:port shorthand becomes http');
+assert_true($hb->normalizeUiUrl('not a url') === '', 'garbage url rejected');
+$saved = $hb->saveUiUrl('https://hb.example.com/');
+assert_true(($saved['ok'] ?? false) === true, 'saveUiUrl ok');
+assert_true(($saved['ui_url'] ?? '') === 'https://hb.example.com/', 'saveUiUrl stores custom');
+assert_true($hb->uiUrl() === 'https://hb.example.com/', 'uiUrl reads custom');
+assert_true(($hb->status()['ui_url'] ?? '') === 'https://hb.example.com/', 'status exposes custom ui_url');
+$cleared = $hb->saveUiUrl('');
+assert_true(($cleared['ok'] ?? false) === true, 'clear ui url ok');
+assert_true($hb->uiUrl() === '', 'uiUrl cleared');
+$bad = $hb->saveUiUrl('ftp://nope');
+assert_true(($bad['ok'] ?? true) === false, 'ftp ui url rejected');
+
 $linkBlocked = $hb->startMatterLink();
 assert_true(($linkBlocked['ok'] ?? true) === false, 'link_matter blocked when homebridge not installed');
 assert_true(str_contains((string) ($linkBlocked['error'] ?? ''), 'Install Homebridge'), 'link_matter asks to install first');
@@ -198,6 +215,8 @@ $php = (string) file_get_contents($root . '/src/YarboHomebridge.php');
 
 assert_true(str_contains($html, 'settings-homebridge-setup'), 'settings Install Homebridge button');
 assert_true(str_contains($html, 'settings-homebridge-open'), 'settings Open Homebridge link');
+assert_true(str_contains($html, 'settings-homebridge-url'), 'settings Config UI address input');
+assert_true(str_contains($html, 'settings-homebridge-url-save'), 'settings Save address button');
 assert_true(str_contains($html, 'settings-homebridge-update-node'), 'settings Update Node.js button');
 assert_true(str_contains($html, 'settings-homebridge-update-package'), 'settings Update Homebridge button');
 assert_true(str_contains($html, 'settings-homebridge-monitor-service'), 'settings monitor service line');
@@ -207,13 +226,16 @@ assert_true(str_contains($html, 'settings-homebridge-package-status'), 'settings
 assert_true(str_contains($html, 'settings-homebridge-link-matter'), 'settings Link Matter checkbox');
 assert_true(str_contains($html, 'settings-homebridge-link-matter-btn'), 'settings Link Matter button');
 assert_true(str_contains($html, 'settings-homebridge-matter-status'), 'settings Matter link status');
-assert_true(str_contains($html, 'home-homebridge-open'), 'Home card Homebridge link');
+assert_true(!str_contains($html, 'home-homebridge-open'), 'Home card has no Homebridge link');
 assert_true(str_contains($js, 'startHomebridgeSetup'), 'app.js startHomebridgeSetup');
+assert_true(!str_contains($js, 'home-homebridge-link-wrap'), 'app.js does not drive Home card Homebridge link');
 assert_true(str_contains($js, 'startHomebridgeUpdateNode'), 'app.js startHomebridgeUpdateNode');
 assert_true(str_contains($js, 'startHomebridgeUpdatePackage'), 'app.js startHomebridgeUpdatePackage');
+assert_true(str_contains($js, 'saveHomebridgeUiUrl'), 'app.js saveHomebridgeUiUrl');
 assert_true(str_contains($js, 'startHomebridgeMatterLink'), 'app.js startHomebridgeMatterLink');
 assert_true(str_contains($js, 'update_node'), 'app.js update_node action');
 assert_true(str_contains($js, 'update_package'), 'app.js update_package action');
+assert_true(str_contains($js, 'save_ui_url'), 'app.js save_ui_url action');
 assert_true(str_contains($js, 'link_matter'), 'app.js link_matter action');
 assert_true(str_contains($js, '/api/homebridge.php'), 'app.js calls homebridge API');
 assert_true(str_contains($css, 'settings-homebridge-link'), 'homebridge link styles');
@@ -221,13 +243,31 @@ assert_true(str_contains($api, 'YarboHomebridge'), 'API uses YarboHomebridge');
 assert_true(str_contains($api, "'setup'"), 'API setup action');
 assert_true(str_contains($api, 'update_node'), 'API update_node action');
 assert_true(str_contains($api, 'update_package'), 'API update_package action');
+assert_true(str_contains($api, 'save_ui_url'), 'API save_ui_url action');
 assert_true(str_contains($api, 'link_matter'), 'API link_matter action');
 assert_true(str_contains($php, 'startUpdateNode'), 'PHP startUpdateNode');
 assert_true(str_contains($php, 'startUpgradePackage'), 'PHP startUpgradePackage');
 assert_true(str_contains($php, 'startMatterLink'), 'PHP startMatterLink');
 assert_true(str_contains($php, 'matterLinkStatus'), 'PHP matterLinkStatus');
+assert_true(str_contains($php, 'saveUiUrl'), 'PHP saveUiUrl');
 assert_true(str_contains($php, 'function monitor'), 'PHP monitor');
 assert_true(str_contains($php, 'packageStatus'), 'PHP packageStatus');
+assert_true(str_contains($php, 'usableVersion'), 'PHP skips stub package versions');
+assert_true(($hb->usableVersion('0.0.0') ?? true) === false, 'rejects stub 0.0.0');
+assert_true(($hb->usableVersion('1.8.5') ?? false) === true, 'accepts real version');
+$stubRoot = sys_get_temp_dir() . '/yarbo-hb-ver-' . bin2hex(random_bytes(3));
+mkdir($stubRoot . '/opt/homebridge/lib/node_modules/homebridge', 0775, true);
+file_put_contents($stubRoot . '/opt/homebridge/package.json', json_encode(['name' => 'homebridge-apt', 'version' => '0.0.0']));
+file_put_contents(
+    $stubRoot . '/opt/homebridge/lib/node_modules/homebridge/package.json',
+    json_encode(['name' => 'homebridge', 'version' => '1.9.0'])
+);
+// Probe via packageJsonVersion + usableVersion helpers (paths are absolute on the Pi).
+assert_true($hb->packageJsonVersion($stubRoot . '/opt/homebridge/package.json') === null, 'stub root package.json ignored');
+assert_true(
+    $hb->packageJsonVersion($stubRoot . '/opt/homebridge/lib/node_modules/homebridge/package.json') === '1.9.0',
+    'nested homebridge package version used'
+);
 $lib = (string) file_get_contents($root . '/scripts/lib/homebridge.sh');
 $setup = (string) file_get_contents($root . '/scripts/homebridge_setup.sh');
 assert_true(str_contains($lib, 'yarbo_hb_upgrade'), 'homebridge.sh has upgrade');
@@ -237,11 +277,15 @@ assert_true(str_contains($matter, 'homebridge-upgrade'), 'matter_server homebrid
 assert_true(str_contains($matter, 'yarbo_hb_upgrade'), 'matter_server calls yarbo_hb_upgrade');
 assert_true(str_contains($matter, 'yarbo_hb_matter_link_prepare'), 'matter_server calls prepare');
 assert_true(str_contains($install, 'homebridge'), 'install.sh sudoers mention homebridge');
+assert_true(str_contains($change, '## [5.0.252]'), 'changelog 5.0.252');
+assert_true(str_contains($change, '0.0.0'), 'changelog mentions stub version fix');
+assert_true(str_contains($change, 'Config UI address'), 'changelog mentions Config UI address');
 assert_true(str_contains($change, '## [5.0.251]'), 'changelog 5.0.251');
 assert_true(str_contains($change, 'Update Homebridge'), 'changelog mentions Update Homebridge');
 assert_true(str_contains($docs, 'Link Matter to this panel'), 'docs mention Link Matter');
 assert_true(str_contains($docs, 'Update Homebridge'), 'docs mention Update Homebridge');
 assert_true(str_contains($docs, 'local checks'), 'docs mention local status checks');
+assert_true(str_contains($docs, 'Config UI address'), 'docs mention Config UI address');
 assert_true(is_file($root . '/scripts/lib/homebridge_matter_link.sh'), 'matter link lib present');
 assert_true(is_file($root . '/scripts/homebridge_matter_link.sh'), 'matter link orchestrator present');
 assert_true(is_file($root . '/scripts/homebridge_matter_commission.php'), 'commission script present');

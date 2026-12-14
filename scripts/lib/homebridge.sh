@@ -95,11 +95,38 @@ with open(path, "w", encoding="utf-8") as fh:
 PY
 }
 
+yarbo_hb_usable_version() {
+  local ver="${1:-}"
+  [[ -n "$ver" && "$ver" != "(none)" ]] || return 1
+  # Apt wrapper package.json often reports 0.0.0 / 0.0.
+  [[ "$ver" =~ ^0+(\.0+)*$ ]] && return 1
+  return 0
+}
+
 yarbo_hb_package_version() {
-  local ver
+  local ver path
+  for path in \
+    /opt/homebridge/lib/node_modules/homebridge/package.json \
+    /opt/homebridge/node_modules/homebridge/package.json \
+    /var/lib/homebridge/node_modules/homebridge/package.json \
+    /usr/lib/node_modules/homebridge/package.json \
+    /usr/local/lib/node_modules/homebridge/package.json
+  do
+    if [[ -f "$path" ]]; then
+      ver="$(python3 - "$path" <<'PY' 2>/dev/null
+import json, sys
+print(json.load(open(sys.argv[1])).get("version") or "")
+PY
+)"
+      if yarbo_hb_usable_version "$ver"; then
+        printf '%s\n' "$ver"
+        return 0
+      fi
+    fi
+  done
   if command -v dpkg-query >/dev/null 2>&1; then
     ver="$(dpkg-query -W -f='${Version}' homebridge 2>/dev/null || true)"
-    if [[ -n "$ver" ]]; then
+    if yarbo_hb_usable_version "$ver"; then
       printf '%s\n' "$ver"
       return 0
     fi
@@ -110,7 +137,7 @@ import json
 print(json.load(open("/opt/homebridge/package.json")).get("version") or "")
 PY
 )"
-    if [[ -n "$ver" ]]; then
+    if yarbo_hb_usable_version "$ver"; then
       printf '%s\n' "$ver"
       return 0
     fi
