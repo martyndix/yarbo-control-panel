@@ -28,6 +28,13 @@ assert_true(!YarboMatterFabric::looksLikeMatterBridgeShell([
     'source' => 'Homebridge',
     'product' => 'Homebridge',
 ]), 'accessory on Homebridge is not shell');
+// Commission forced names["N:1"]=Homebridge while Matter default stayed different.
+assert_true(YarboMatterFabric::looksLikeMatterBridgeShell([
+    'name' => 'Homebridge',
+    'default_name' => 'Extended Color Light',
+    'source' => 'Matter node 9',
+    'product' => '',
+]), 'forced store name Homebridge still shell');
 
 $nodes = [[
     'node_id' => 42,
@@ -68,8 +75,49 @@ $dropped = YarboHome::dropLeftoverHueEndpoints([
 assert_true(count($dropped) === 1 && ($dropped[0]['id'] ?? '') === '42:2', 'dropLeftover removes Homebridge shell');
 
 $root = dirname(__DIR__);
+$tmp = sys_get_temp_dir() . '/yarbo-hb-shell-' . bin2hex(random_bytes(3));
+mkdir($tmp . '/data', 0775, true);
+file_put_contents($tmp . '/data/home.json', json_encode([
+    'names' => ['9:1' => 'Homebridge', '9:2' => 'Hall Light'],
+    'room_defs' => [],
+    'rooms' => [],
+    'group_defs' => [],
+    'groups' => [],
+    'scenes' => [],
+    'paper' => [],
+    'hidden' => [],
+    'last_devices' => [
+        [
+            'id' => '9:1',
+            'name' => 'Extended Color Light',
+            'kind' => 'light',
+            'source' => 'Homebridge',
+            'product' => 'Homebridge',
+            'bridge' => true,
+            'colorable' => true,
+            'on' => true,
+        ],
+        [
+            'id' => '9:2',
+            'name' => 'Hall Light',
+            'kind' => 'light',
+            'source' => 'Homebridge',
+            'bridge' => true,
+            'on' => false,
+        ],
+    ],
+], JSON_UNESCAPED_SLASHES));
+$home = new YarboHome($tmp);
+$purged = $home->purgeMatterBridgeShellNames($home->load());
+assert_true(!isset($purged['names']['9:1']), 'purge drops Homebridge name');
+assert_true(($purged['names']['9:2'] ?? '') === 'Hall Light', 'purge keeps accessory name');
+
+$commission = (string) file_get_contents($root . '/scripts/homebridge_matter_commission.php');
+assert_true(!str_contains($commission, "\$names[\$id] = 'Homebridge'"), 'commission no longer forces Homebridge light name');
+assert_true(str_contains($commission, 'labelIsMatterBridgeShell'), 'commission clears leftover shell names');
+
 $agent = (string) file_get_contents($root . '/scripts/matter_agent.py');
 assert_true(str_contains($agent, 'looks_like_matter_bridge_shell'), 'agent filters bridge shell');
-assert_true(str_contains((string) file_get_contents($root . '/CHANGELOG.md'), '## [5.0.257]'), 'changelog 5.0.257');
+assert_true(str_contains((string) file_get_contents($root . '/CHANGELOG.md'), '## [5.0.258]'), 'changelog 5.0.258');
 
 echo "test_homebridge_not_light.php OK\n";

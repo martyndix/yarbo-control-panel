@@ -7763,13 +7763,16 @@ def label_is_matter_bridge_shell(label: str) -> bool:
 
 def looks_like_matter_bridge_shell(row: dict[str, Any]) -> bool:
     name = str(row.get("name") or "").strip()
+    default_name = str(row.get("default_name") or "").strip()
     source = str(row.get("source") or "").strip()
     product = str(row.get("product") or "").strip()
-    # Name is the tile label. Accessories keep their own names while source may
-    # still say Homebridge — only hide when the tile itself is the bridge host.
-    if name:
-        return label_is_matter_bridge_shell(name)
-    return label_is_matter_bridge_shell(source) or label_is_matter_bridge_shell(product)
+    # Display / Matter default exactly Homebridge/HA → hide the host tile.
+    for label in (name, default_name):
+        if label and label_is_matter_bridge_shell(label):
+            return True
+    if not name and not default_name:
+        return label_is_matter_bridge_shell(source) or label_is_matter_bridge_shell(product)
+    return False
 
 
 def looks_like_uninterviewed_stub(devices: list[dict[str, Any]]) -> bool:

@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.258] - 2026-12-14
+
+### Fixed
+- **Homebridge** still showed as a colour light after 5.0.257 because Link Matter had saved `names["N:1"] = "Homebridge"` in `home.json`, renaming the bridge endpoint after filters ran. Home now drops that forced label (and clears leftover names), and commission no longer writes it.
+
 ## [5.0.257] - 2026-12-14
 
 ### Fixed
