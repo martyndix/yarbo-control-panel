@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.259] - 2026-12-15
+
+### Added
+- Settings → Updates shows **Host resources**: live CPU and RAM use, plus a spare-capacity verdict (fine / close to the limit / not enough headroom) for Matter, cameras, Homebridge, and updates.
+
 ## [5.0.258] - 2026-12-14
 
 ### Fixed

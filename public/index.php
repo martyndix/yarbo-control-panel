@@ -2462,6 +2462,23 @@ $config = require dirname(__DIR__) . '/config.php';
                                 <strong>Panel update available</strong>
                                 <span id="settings-update-callout-text"></span>
                             </div>
+                            <h3 class="settings-subtitle">Host resources</h3>
+                            <p class="hint">CPU and RAM on this Pi (or Mac). Shows whether there is enough spare capacity for Matter, cameras, Homebridge, and updates.</p>
+                            <div class="diagnostics-grid" id="settings-host-resources" aria-live="polite">
+                                <div class="stat">
+                                    <span class="label">CPU</span>
+                                    <span id="host-resources-cpu" class="value">—</span>
+                                </div>
+                                <div class="stat">
+                                    <span class="label">RAM</span>
+                                    <span id="host-resources-ram" class="value">—</span>
+                                </div>
+                                <div class="stat host-resources-spare">
+                                    <span class="label">Spare capacity</span>
+                                    <span id="host-resources-spare" class="value">—</span>
+                                </div>
+                            </div>
+                            <p id="host-resources-detail" class="hint" role="status">Checking host resources…</p>
                             <h3 class="settings-subtitle">Panel health</h3>
                             <p class="hint">Live timings from the last dashboard status poll. Use this when the page feels sluggish — offline Yarbo should fail fast; companions stay cache-only.</p>
                             <div class="diagnostics-grid" id="settings-panel-health" aria-live="polite">

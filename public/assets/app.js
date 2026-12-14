@@ -280,6 +280,11 @@ const els = {
     panelHealthCache: document.getElementById('panel-health-cache'),
     panelHealthWatcher: document.getElementById('panel-health-watcher'),
     panelHealthStage: document.getElementById('panel-health-stage'),
+    hostResourcesCpu: document.getElementById('host-resources-cpu'),
+    hostResourcesRam: document.getElementById('host-resources-ram'),
+    hostResourcesSpare: document.getElementById('host-resources-spare'),
+    hostResourcesDetail: document.getElementById('host-resources-detail'),
+    settingsHostResources: document.getElementById('settings-host-resources'),
     settingsHttpsEnsure: document.getElementById('settings-https-ensure'),
     settingsHttpsStatus: document.getElementById('settings-https-status'),
     settingsHttpsLog: document.getElementById('settings-https-log'),
@@ -3352,6 +3357,93 @@ function applyModuleSwitcher(hub) {
 function formatHealthMs(value) {
     if (value == null || Number.isNaN(Number(value))) return '—';
     return `${Math.max(0, Math.round(Number(value)))} ms`;
+}
+
+let hostResourcesTimer = null;
+let hostResourcesBusy = false;
+
+function formatHostCpu(host) {
+    if (!host) return '—';
+    if (host.cpu_pct != null && !Number.isNaN(Number(host.cpu_pct))) {
+        const pct = Math.max(0, Math.min(100, Number(host.cpu_pct)));
+        const cores = Math.max(1, Number(host.cores) || 1);
+        return `${pct.toFixed(pct >= 10 ? 0 : 1)}% · ${cores} core${cores === 1 ? '' : 's'}`;
+    }
+    if (host.load_1 != null && !Number.isNaN(Number(host.load_1))) {
+        const cores = Math.max(1, Number(host.cores) || 1);
+        return `load ${Number(host.load_1).toFixed(2)} / ${cores}`;
+    }
+    return '—';
+}
+
+function formatHostRam(host) {
+    if (!host || host.mem_used_mb == null || host.mem_total_mb == null) return '—';
+    const used = Math.max(0, Math.round(Number(host.mem_used_mb)));
+    const total = Math.max(0, Math.round(Number(host.mem_total_mb)));
+    const pct = host.mem_used_pct != null ? Math.round(Number(host.mem_used_pct)) : null;
+    return pct == null ? `${used} / ${total} MB` : `${used} / ${total} MB · ${pct}%`;
+}
+
+function applyHostResources(host) {
+    if (!els.hostResourcesCpu && !els.hostResourcesRam && !els.hostResourcesSpare) return;
+    if (els.hostResourcesCpu) els.hostResourcesCpu.textContent = formatHostCpu(host);
+    if (els.hostResourcesRam) els.hostResourcesRam.textContent = formatHostRam(host);
+    const level = String(host?.level || 'unknown');
+    if (els.hostResourcesSpare) {
+        els.hostResourcesSpare.textContent = host?.label || '—';
+        els.hostResourcesSpare.dataset.level = level;
+    }
+    if (els.settingsHostResources) {
+        els.settingsHostResources.dataset.level = level;
+    }
+    if (els.hostResourcesDetail) {
+        els.hostResourcesDetail.textContent = host?.detail || 'Could not read CPU/RAM on this host.';
+        els.hostResourcesDetail.dataset.level = level;
+    }
+}
+
+async function loadHostResources({ silent = false } = {}) {
+    if (hostResourcesBusy) return;
+    hostResourcesBusy = true;
+    try {
+        const res = await fetchWithTimeout('/api/update.php?action=host', { cache: 'no-store' }, 6000);
+        const data = await parseJsonResponse(res);
+        if (data?.ok !== false) {
+            applyHostResources(data);
+        } else if (!silent && els.hostResourcesDetail) {
+            els.hostResourcesDetail.textContent = data?.error || 'Could not read host resources.';
+        }
+    } catch (err) {
+        if (!silent && els.hostResourcesDetail) {
+            els.hostResourcesDetail.textContent = err.message || 'Could not read host resources.';
+        }
+    } finally {
+        hostResourcesBusy = false;
+    }
+}
+
+function stopHostResourcesPolling() {
+    if (hostResourcesTimer) {
+        clearInterval(hostResourcesTimer);
+        hostResourcesTimer = null;
+    }
+}
+
+function startHostResourcesPolling() {
+    stopHostResourcesPolling();
+    loadHostResources({ silent: true });
+    hostResourcesTimer = setInterval(() => {
+        if (!settingsModalOpen) {
+            stopHostResourcesPolling();
+            return;
+        }
+        const active = document.querySelector('[data-settings-pane="updates"].is-active');
+        if (!active) {
+            stopHostResourcesPolling();
+            return;
+        }
+        loadHostResources({ silent: true });
+    }, 10000);
 }
 
 function applyPanelHealth(data, clientRttMs = null) {
@@ -15326,6 +15418,11 @@ function showSettingsPane(pane, { updateHash = true } = {}) {
     if (id === 'unifi') {
         loadUnifiDashboard({ silent: true });
     }
+    if (id === 'updates') {
+        startHostResourcesPolling();
+    } else {
+        stopHostResourcesPolling();
+    }
 }
 
 function openSettingsModal(pane) {
@@ -15367,6 +15464,7 @@ function openSettingsModal(pane) {
 
 function closeSettingsModal() {
     if (!els.settingsModal) return;
+    stopHostResourcesPolling();
     els.settingsModal.classList.add('hidden');
     document.body.classList.remove('settings-page-open');
     settingsModalOpen = false;
@@ -18308,6 +18406,10 @@ async function loadUpdateStatus() {
         els.settingsUpdateStatus.textContent = formatUpdateStatus(data);
         renderServiceNotice(data?.service);
         applyUpdateAvailability(data);
+        if (data?.host) applyHostResources(data.host);
+        if (document.querySelector('[data-settings-pane="updates"].is-active')) {
+            startHostResourcesPolling();
+        }
         if (isUpdateAvailable(data)) {
             els.settingsUpdateSection?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         }
