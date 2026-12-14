@@ -135,15 +135,36 @@ final class YarboHomebridge
         }
         $ver = trim((string) ($decoded['version'] ?? ''));
 
-        return $ver !== '' ? $ver : null;
+        return $this->usableVersion($ver) ? $ver : null;
+    }
+
+    /**
+     * Apt's /opt/homebridge/package.json is often a stub with version 0.0.0.
+     */
+    public function usableVersion(?string $ver): bool
+    {
+        $ver = trim((string) $ver);
+        if ($ver === '' || $ver === '(none)') {
+            return false;
+        }
+        // Placeholder / unset package versions from the Homebridge apt wrapper.
+        if (preg_match('/^0+(\.0+)*$/', $ver) === 1) {
+            return false;
+        }
+
+        return true;
     }
 
     public function homebridgeVersion(): ?string
     {
+        // Prefer the real homebridge npm package, then dpkg, then the apt tree root
+        // (which is often a stub reporting 0.0.0).
         foreach ([
-            '/opt/homebridge/package.json',
             '/opt/homebridge/lib/node_modules/homebridge/package.json',
+            '/opt/homebridge/node_modules/homebridge/package.json',
+            '/var/lib/homebridge/node_modules/homebridge/package.json',
             '/usr/lib/node_modules/homebridge/package.json',
+            '/usr/local/lib/node_modules/homebridge/package.json',
         ] as $path) {
             $ver = $this->packageJsonVersion($path);
             if ($ver !== null) {
@@ -151,8 +172,15 @@ final class YarboHomebridge
             }
         }
         $dpkg = trim((string) shell_exec("dpkg-query -W -f='\${Version}' homebridge 2>/dev/null"));
+        if ($this->usableVersion($dpkg)) {
+            return $dpkg;
+        }
+        $root = $this->packageJsonVersion('/opt/homebridge/package.json');
+        if ($root !== null) {
+            return $root;
+        }
 
-        return $dpkg !== '' ? $dpkg : null;
+        return null;
     }
 
     public function configUiVersion(): ?string

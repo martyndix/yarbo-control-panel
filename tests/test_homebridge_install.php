@@ -228,6 +228,22 @@ assert_true(str_contains($php, 'startMatterLink'), 'PHP startMatterLink');
 assert_true(str_contains($php, 'matterLinkStatus'), 'PHP matterLinkStatus');
 assert_true(str_contains($php, 'function monitor'), 'PHP monitor');
 assert_true(str_contains($php, 'packageStatus'), 'PHP packageStatus');
+assert_true(str_contains($php, 'usableVersion'), 'PHP skips stub package versions');
+assert_true(($hb->usableVersion('0.0.0') ?? true) === false, 'rejects stub 0.0.0');
+assert_true(($hb->usableVersion('1.8.5') ?? false) === true, 'accepts real version');
+$stubRoot = sys_get_temp_dir() . '/yarbo-hb-ver-' . bin2hex(random_bytes(3));
+mkdir($stubRoot . '/opt/homebridge/lib/node_modules/homebridge', 0775, true);
+file_put_contents($stubRoot . '/opt/homebridge/package.json', json_encode(['name' => 'homebridge-apt', 'version' => '0.0.0']));
+file_put_contents(
+    $stubRoot . '/opt/homebridge/lib/node_modules/homebridge/package.json',
+    json_encode(['name' => 'homebridge', 'version' => '1.9.0'])
+);
+// Probe via packageJsonVersion + usableVersion helpers (paths are absolute on the Pi).
+assert_true($hb->packageJsonVersion($stubRoot . '/opt/homebridge/package.json') === null, 'stub root package.json ignored');
+assert_true(
+    $hb->packageJsonVersion($stubRoot . '/opt/homebridge/lib/node_modules/homebridge/package.json') === '1.9.0',
+    'nested homebridge package version used'
+);
 $lib = (string) file_get_contents($root . '/scripts/lib/homebridge.sh');
 $setup = (string) file_get_contents($root . '/scripts/homebridge_setup.sh');
 assert_true(str_contains($lib, 'yarbo_hb_upgrade'), 'homebridge.sh has upgrade');
@@ -237,6 +253,8 @@ assert_true(str_contains($matter, 'homebridge-upgrade'), 'matter_server homebrid
 assert_true(str_contains($matter, 'yarbo_hb_upgrade'), 'matter_server calls yarbo_hb_upgrade');
 assert_true(str_contains($matter, 'yarbo_hb_matter_link_prepare'), 'matter_server calls prepare');
 assert_true(str_contains($install, 'homebridge'), 'install.sh sudoers mention homebridge');
+assert_true(str_contains($change, '## [5.0.252]'), 'changelog 5.0.252');
+assert_true(str_contains($change, '0.0.0'), 'changelog mentions stub version fix');
 assert_true(str_contains($change, '## [5.0.251]'), 'changelog 5.0.251');
 assert_true(str_contains($change, 'Update Homebridge'), 'changelog mentions Update Homebridge');
 assert_true(str_contains($docs, 'Link Matter to this panel'), 'docs mention Link Matter');
