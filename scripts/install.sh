@@ -326,6 +326,8 @@ install_update_sudoers() {
       echo "${owner} ALL=(ALL) NOPASSWD: /usr/bin/apt-get install -y avahi-daemon shairport-sync"
       echo "${owner} ALL=(ALL) NOPASSWD: /usr/bin/apt-get install -y python3-pip python3-venv"
       echo "${owner} ALL=(ALL) NOPASSWD: /usr/bin/apt-get install -y python3-venv python3-pip"
+      echo "${owner} ALL=(ALL) NOPASSWD: /usr/bin/apt-get install -y homebridge"
+      echo "${owner} ALL=(ALL) NOPASSWD: /usr/bin/apt-get install -y curl ca-certificates gnupg"
     fi
     # AirPlay advertise: Avahi must run; packaged shairport ALSA unit must not steal mDNS.
     if [[ -n "$systemctl_bin" ]]; then
@@ -334,6 +336,21 @@ install_update_sudoers() {
       echo "${owner} ALL=(ALL) NOPASSWD: ${systemctl_bin} stop shairport-sync"
       echo "${owner} ALL=(ALL) NOPASSWD: ${systemctl_bin} disable shairport-sync"
       echo "${owner} ALL=(ALL) NOPASSWD: ${systemctl_bin} mask shairport-sync"
+      echo "${owner} ALL=(ALL) NOPASSWD: ${systemctl_bin} enable homebridge"
+      echo "${owner} ALL=(ALL) NOPASSWD: ${systemctl_bin} start homebridge"
+      echo "${owner} ALL=(ALL) NOPASSWD: ${systemctl_bin} restart homebridge"
+      echo "${owner} ALL=(ALL) NOPASSWD: ${systemctl_bin} enable --now homebridge"
+    fi
+    # Homebridge Node updates (hb-service lives under /opt/homebridge or PATH).
+    if [[ -x /opt/homebridge/bin/hb-service ]]; then
+      echo "${owner} ALL=(ALL) NOPASSWD: /opt/homebridge/bin/hb-service update-node"
+      echo "${owner} ALL=(ALL) NOPASSWD: /opt/homebridge/bin/hb-service update-node 22"
+      echo "${owner} ALL=(ALL) NOPASSWD: /opt/homebridge/bin/hb-service update-node 24"
+    fi
+    if [[ -x /usr/bin/hb-service ]]; then
+      echo "${owner} ALL=(ALL) NOPASSWD: /usr/bin/hb-service update-node"
+      echo "${owner} ALL=(ALL) NOPASSWD: /usr/bin/hb-service update-node 22"
+      echo "${owner} ALL=(ALL) NOPASSWD: /usr/bin/hb-service update-node 24"
     fi
   } > "${sudoers_path}"
   chmod 440 "${sudoers_path}"
