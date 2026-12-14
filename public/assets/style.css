@@ -920,6 +920,25 @@ body.modal-open {
     gap: 0.85rem 1rem;
 }
 
+#settings-host-resources .host-resources-spare {
+    grid-column: 1 / -1;
+}
+
+#host-resources-spare[data-level="ok"],
+#host-resources-detail[data-level="ok"] {
+    color: var(--ok, #2f9e44);
+}
+
+#host-resources-spare[data-level="tight"],
+#host-resources-detail[data-level="tight"] {
+    color: var(--warn, #d9480f);
+}
+
+#host-resources-spare[data-level="low"],
+#host-resources-detail[data-level="low"] {
+    color: var(--danger, #c92a2a);
+}
+
 .stat .label {
     display: block;
     font-size: 0.75rem;

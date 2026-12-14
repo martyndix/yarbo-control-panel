@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require __DIR__ . '/bootstrap.php';
 
+use Yarbo\YarboHostResources;
 use Yarbo\YarboPanelHttps;
 use Yarbo\YarboUnifi;
 use Yarbo\YarboUpdate;
@@ -13,6 +14,7 @@ set_time_limit(120);
 $projectRoot = dirname(__DIR__, 2);
 $update = new YarboUpdate($projectRoot);
 $https = new YarboPanelHttps($projectRoot);
+$hostResources = new YarboHostResources();
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
 if ($method === 'GET') {
@@ -29,9 +31,21 @@ if ($method === 'GET') {
         json_response($https->status());
     }
 
+    if ($action === 'host') {
+        // Short CPU sample (~120ms) for Settings → Updates host meters.
+        json_response($hostResources->snapshot(120));
+    }
+
     // Badge / page-load status must not stop camera (or risk radio) ffmpeg.
     // stopLivePictures runs only for check/update/rollback below.
-    json_response(array_merge($update->status(true), ['service' => $update->serviceCheck()]));
+    // Skip CPU sample here so the update badge stays fast.
+    json_response(array_merge(
+        $update->status(true),
+        [
+            'service' => $update->serviceCheck(),
+            'host' => $hostResources->snapshot(0),
+        ]
+    ));
 }
 
 if ($method !== 'POST') {
