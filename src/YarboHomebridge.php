@@ -36,6 +36,16 @@ final class YarboHomebridge
         return $this->projectRoot . '/data/homebridge-link-matter.flag';
     }
 
+    public function packageStatusPath(): string
+    {
+        return $this->projectRoot . '/data/homebridge-package.json';
+    }
+
+    public function monitorCachePath(): string
+    {
+        return $this->projectRoot . '/data/homebridge-monitor.json';
+    }
+
     public function port(): int
     {
         $env = trim((string) (getenv('YARBO_HOMEBRIDGE_PORT') ?: ''));
@@ -102,6 +112,184 @@ final class YarboHomebridge
         $out = trim((string) shell_exec(escapeshellarg($bin) . ' -v 2>/dev/null'));
 
         return $out !== '' ? $out : null;
+    }
+
+    public function serviceState(): string
+    {
+        $out = trim((string) shell_exec('systemctl is-active homebridge 2>/dev/null'));
+        if ($out === 'active' || $out === 'inactive' || $out === 'activating' || $out === 'failed') {
+            return $out === 'activating' ? 'active' : ($out === 'failed' ? 'inactive' : $out);
+        }
+
+        return 'unknown';
+    }
+
+    public function packageJsonVersion(string $path): ?string
+    {
+        if (!is_file($path)) {
+            return null;
+        }
+        $decoded = json_decode((string) file_get_contents($path), true);
+        if (!is_array($decoded)) {
+            return null;
+        }
+        $ver = trim((string) ($decoded['version'] ?? ''));
+
+        return $ver !== '' ? $ver : null;
+    }
+
+    public function homebridgeVersion(): ?string
+    {
+        foreach ([
+            '/opt/homebridge/package.json',
+            '/opt/homebridge/lib/node_modules/homebridge/package.json',
+            '/usr/lib/node_modules/homebridge/package.json',
+        ] as $path) {
+            $ver = $this->packageJsonVersion($path);
+            if ($ver !== null) {
+                return $ver;
+            }
+        }
+        $dpkg = trim((string) shell_exec("dpkg-query -W -f='\${Version}' homebridge 2>/dev/null"));
+
+        return $dpkg !== '' ? $dpkg : null;
+    }
+
+    public function configUiVersion(): ?string
+    {
+        foreach ([
+            '/opt/homebridge/node_modules/homebridge-config-ui-x/package.json',
+            '/opt/homebridge/lib/node_modules/homebridge-config-ui-x/package.json',
+            '/var/lib/homebridge/node_modules/homebridge-config-ui-x/package.json',
+            '/usr/lib/node_modules/homebridge-config-ui-x/package.json',
+        ] as $path) {
+            $ver = $this->packageJsonVersion($path);
+            if ($ver !== null) {
+                return $ver;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array{available: bool, installed: ?string, candidate: ?string, known: bool}
+     */
+    public function aptHomebridgeUpdate(): array
+    {
+        $policy = (string) shell_exec('apt-cache policy homebridge 2>/dev/null');
+        if (trim($policy) === '') {
+            return ['available' => false, 'installed' => null, 'candidate' => null, 'known' => false];
+        }
+        $installed = null;
+        $candidate = null;
+        if (preg_match('/Installed:\s*(\S+)/', $policy, $m)) {
+            $installed = $m[1] === '(none)' ? null : $m[1];
+        }
+        if (preg_match('/Candidate:\s*(\S+)/', $policy, $m)) {
+            $candidate = $m[1] === '(none)' ? null : $m[1];
+        }
+        $available = $installed !== null && $candidate !== null && $installed !== $candidate;
+
+        return [
+            'available' => $available,
+            'installed' => $installed,
+            'candidate' => $candidate,
+            'known' => $installed !== null || $candidate !== null,
+        ];
+    }
+
+    /**
+     * Local service/version/update snapshot (cached ~60s).
+     *
+     * @return array<string, mixed>
+     */
+    public function monitor(bool $force = false): array
+    {
+        $cachePath = $this->monitorCachePath();
+        if (!$force && is_file($cachePath)) {
+            $decoded = json_decode((string) file_get_contents($cachePath), true);
+            if (is_array($decoded)) {
+                $stamp = strtotime((string) ($decoded['updated_at'] ?? '')) ?: 0;
+                if ($stamp > 0 && (time() - $stamp) < 60) {
+                    return $decoded;
+                }
+            }
+        }
+
+        $uiUp = $this->portUp();
+        $service = $this->serviceState();
+        $hbVer = $this->homebridgeVersion();
+        $uiVer = $this->configUiVersion();
+        $nodeVer = $this->nodeVersion();
+        $apt = $this->aptHomebridgeUpdate();
+        $payload = [
+            'service' => $service,
+            'ui_up' => $uiUp,
+            'versions' => [
+                'homebridge' => $hbVer,
+                'ui' => $uiVer,
+                'node' => $nodeVer,
+            ],
+            'updates' => [
+                'homebridge' => (bool) ($apt['available'] ?? false),
+                'candidate' => $apt['candidate'] ?? null,
+                'installed' => $apt['installed'] ?? null,
+                'known' => (bool) ($apt['known'] ?? false),
+            ],
+            'updated_at' => gmdate('c'),
+        ];
+        $dataDir = $this->projectRoot . '/data';
+        if (!is_dir($dataDir)) {
+            @mkdir($dataDir, 0775, true);
+        }
+        @file_put_contents($cachePath, json_encode($payload, JSON_UNESCAPED_SLASHES) . "\n");
+
+        return $payload;
+    }
+
+    /**
+     * @return array{state: string, updating: bool, version: ?string, message: ?string, error: ?string, updated_at: ?string}
+     */
+    public function packageStatus(): array
+    {
+        $state = 'idle';
+        $message = null;
+        $error = null;
+        $updatedAt = null;
+        $version = $this->homebridgeVersion();
+        $path = $this->packageStatusPath();
+        if (is_file($path)) {
+            $decoded = json_decode((string) file_get_contents($path), true);
+            if (is_array($decoded)) {
+                $state = (string) ($decoded['state'] ?? 'idle');
+                $message = isset($decoded['message']) ? (string) $decoded['message'] : null;
+                $error = isset($decoded['error']) ? (string) $decoded['error'] : null;
+                $updatedAt = isset($decoded['updated_at']) ? (string) $decoded['updated_at'] : null;
+                $fileVer = isset($decoded['version']) ? (string) $decoded['version'] : null;
+                if ($version === null && $fileVer !== null && $fileVer !== '') {
+                    $version = $fileVer;
+                }
+                if ($state === 'running' && $updatedAt !== null && $updatedAt !== '') {
+                    $stamp = strtotime($updatedAt) ?: 0;
+                    if ($stamp > 0 && (time() - $stamp) > 900) {
+                        $state = 'failed';
+                        $error = $error !== null && $error !== ''
+                            ? $error
+                            : 'Homebridge package update took too long. Tap Update Homebridge to try again.';
+                    }
+                }
+            }
+        }
+
+        return [
+            'state' => $state !== '' ? $state : 'idle',
+            'updating' => $state === 'running',
+            'version' => $version,
+            'message' => $message !== '' ? $message : null,
+            'error' => $error !== '' ? $error : null,
+            'updated_at' => $updatedAt !== '' ? $updatedAt : null,
+        ];
     }
 
     /**
@@ -240,9 +428,17 @@ final class YarboHomebridge
         $installed = $ready || $this->installed();
         $port = $this->port();
         $node = $this->nodeStatus();
+        $package = $this->packageStatus();
         $matterLink = $this->matterLinkStatus();
         // Re-read pairing code only for internal callers; strip for API.
         $matterLink['pairing_code'] = null;
+        $monitor = $installed || $ready ? $this->monitor() : [
+            'service' => 'unknown',
+            'ui_up' => false,
+            'versions' => ['homebridge' => null, 'ui' => null, 'node' => null],
+            'updates' => ['homebridge' => false, 'candidate' => null, 'installed' => null, 'known' => false],
+            'updated_at' => null,
+        ];
         $state = $ready ? 'done' : ($installed ? 'installed' : 'idle');
         $message = $ready
             ? 'Homebridge is running'
@@ -292,6 +488,8 @@ final class YarboHomebridge
             'url' => 'http://HOST:' . $port . '/',
             'updated_at' => $updatedAt !== '' ? $updatedAt : null,
             'node' => $node,
+            'package' => $package,
+            'monitor' => $monitor,
             'matter_link' => $matterLink,
             'link_matter' => $linkMatterIntent,
         ];
@@ -305,6 +503,9 @@ final class YarboHomebridge
         $status = $this->status();
         if (($status['node']['updating'] ?? false) === true) {
             return ['ok' => false, 'error' => 'Node.js update is still running. Wait for it to finish.'];
+        }
+        if (($status['package']['updating'] ?? false) === true) {
+            return ['ok' => false, 'error' => 'Homebridge package update is still running. Wait for it to finish.'];
         }
         if (($status['matter_link']['linking'] ?? false) === true) {
             return ['ok' => false, 'error' => 'Matter link is still running. Wait for it to finish.'];
@@ -357,6 +558,9 @@ final class YarboHomebridge
         if (($status['state'] ?? '') === 'running') {
             return ['ok' => false, 'error' => 'Homebridge setup is still running. Wait for it to finish.'];
         }
+        if (($status['package']['updating'] ?? false) === true) {
+            return ['ok' => false, 'error' => 'Homebridge package update is still running. Wait for it to finish.'];
+        }
         if (($status['matter_link']['linking'] ?? false) === true) {
             return ['ok' => false, 'error' => 'Matter link is still running. Wait for it to finish.'];
         }
@@ -370,6 +574,38 @@ final class YarboHomebridge
         }
 
         return $this->spawnJob('update-node', 'Updating Node.js for Homebridge. This can take a few minutes.');
+    }
+
+    /**
+     * Upgrade the apt Homebridge package (Config UI + bundled runtime bits).
+     *
+     * @return array<string, mixed>
+     */
+    public function startUpgradePackage(): array
+    {
+        $status = $this->status();
+        if (!($status['installed'] ?? false)) {
+            return ['ok' => false, 'error' => 'Install Homebridge first, then tap Update Homebridge.'];
+        }
+        if (($status['state'] ?? '') === 'running') {
+            return ['ok' => false, 'error' => 'Homebridge setup is still running. Wait for it to finish.'];
+        }
+        if (($status['node']['updating'] ?? false) === true) {
+            return ['ok' => false, 'error' => 'Node.js update is still running. Wait for it to finish.'];
+        }
+        if (($status['matter_link']['linking'] ?? false) === true) {
+            return ['ok' => false, 'error' => 'Matter link is still running. Wait for it to finish.'];
+        }
+        if (($status['package']['updating'] ?? false) === true) {
+            return [
+                'ok' => true,
+                'started' => false,
+                'message' => (string) ($status['package']['message'] ?? 'Homebridge package update is already running'),
+                'homebridge' => $status,
+            ];
+        }
+
+        return $this->spawnJob('upgrade', 'Updating the Homebridge package. This can take a few minutes.');
     }
 
     /**
@@ -388,6 +624,9 @@ final class YarboHomebridge
         }
         if (($status['node']['updating'] ?? false) === true) {
             return ['ok' => false, 'error' => 'Node.js update is still running. Wait for it to finish.'];
+        }
+        if (($status['package']['updating'] ?? false) === true) {
+            return ['ok' => false, 'error' => 'Homebridge package update is still running. Wait for it to finish.'];
         }
         if (($status['matter_link']['linking'] ?? false) === true) {
             return [
@@ -486,8 +725,17 @@ final class YarboHomebridge
         }
 
         $isNode = $job === 'update-node';
-        $statusPath = $isNode ? $this->nodeStatusPath() : $this->statusPath();
-        $log = $dataDir . ($isNode ? '/homebridge-node.log' : '/homebridge-setup.log');
+        $isUpgrade = $job === 'upgrade';
+        if ($isNode) {
+            $statusPath = $this->nodeStatusPath();
+            $log = $dataDir . '/homebridge-node.log';
+        } elseif ($isUpgrade) {
+            $statusPath = $this->packageStatusPath();
+            $log = $dataDir . '/homebridge-package.log';
+        } else {
+            $statusPath = $this->statusPath();
+            $log = $dataDir . '/homebridge-setup.log';
+        }
         $payload = [
             'state' => 'running',
             'message' => $runningMessage,
@@ -496,17 +744,21 @@ final class YarboHomebridge
         ];
         if ($isNode) {
             $payload['version'] = $this->nodeVersion();
+        } elseif ($isUpgrade) {
+            $payload['version'] = $this->homebridgeVersion();
         } else {
             $payload['port'] = $this->port();
             $payload['link_matter'] = $linkMatter;
         }
         @file_put_contents($statusPath, json_encode($payload, JSON_UNESCAPED_SLASHES) . "\n");
 
+        $jobArg = $isNode ? 'update-node' : ($isUpgrade ? 'upgrade' : '');
         if (is_file($script)) {
-            $cmd = $isNode
+            $cmd = $jobArg !== ''
                 ? sprintf(
-                    'nohup bash %s update-node >> %s 2>&1 < /dev/null &',
+                    'nohup bash %s %s >> %s 2>&1 < /dev/null &',
                     escapeshellarg($script),
+                    escapeshellarg($jobArg),
                     escapeshellarg($log)
                 )
                 : sprintf(
@@ -515,11 +767,13 @@ final class YarboHomebridge
                     escapeshellarg($log)
                 );
         } else {
-            $cmd = $isNode
+            $cmd = $jobArg !== ''
                 ? sprintf(
-                    'YARBO_HB_JOB=update-node nohup bash %s %s update-node >> %s 2>&1 < /dev/null &',
+                    'YARBO_HB_JOB=%s nohup bash %s %s %s >> %s 2>&1 < /dev/null &',
+                    escapeshellarg($jobArg),
                     escapeshellarg($fallback),
                     escapeshellarg($this->projectRoot),
+                    escapeshellarg($jobArg),
                     escapeshellarg($log)
                 )
                 : sprintf(
@@ -530,15 +784,23 @@ final class YarboHomebridge
                 );
         }
 
+        $failMsg = $isNode
+            ? 'Could not start Node.js update'
+            : ($isUpgrade ? 'Could not start Homebridge package update' : 'Could not start Homebridge setup');
         if (!$this->spawnBackground($cmd, $log)) {
             @file_put_contents($statusPath, json_encode([
                 'state' => 'failed',
                 'message' => null,
-                'error' => $isNode ? 'Could not start Node.js update' : 'Could not start Homebridge setup',
+                'error' => $failMsg,
                 'updated_at' => gmdate('c'),
             ], JSON_UNESCAPED_SLASHES) . "\n");
 
-            return ['ok' => false, 'error' => $isNode ? 'Could not start Node.js update' : 'Could not start Homebridge setup'];
+            return ['ok' => false, 'error' => $failMsg];
+        }
+
+        // Bust monitor cache after kicking an upgrade.
+        if ($isUpgrade && is_file($this->monitorCachePath())) {
+            @unlink($this->monitorCachePath());
         }
 
         $status = $this->status();
@@ -547,6 +809,11 @@ final class YarboHomebridge
             $status['node']['updating'] = true;
             $status['node']['message'] = $runningMessage;
             $status['node']['error'] = null;
+        } elseif ($isUpgrade) {
+            $status['package']['state'] = 'running';
+            $status['package']['updating'] = true;
+            $status['package']['message'] = $runningMessage;
+            $status['package']['error'] = null;
         } else {
             $status['state'] = 'running';
             $status['ready'] = false;

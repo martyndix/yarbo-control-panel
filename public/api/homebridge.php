@@ -17,7 +17,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 }
 $action = (string) ($input['action'] ?? $_GET['action'] ?? 'status');
 
-$long = $action === 'setup' || $action === 'update_node' || $action === 'link_matter';
+$long = $action === 'setup' || $action === 'update_node' || $action === 'update_package' || $action === 'link_matter';
 set_time_limit($long ? 15 : 20);
 ignore_user_abort($long);
 
@@ -32,6 +32,10 @@ try {
     }
     if ($action === 'update_node') {
         $result = $hb->startUpdateNode();
+        json_response($result, ($result['ok'] ?? false) ? 200 : 400);
+    }
+    if ($action === 'update_package') {
+        $result = $hb->startUpgradePackage();
         json_response($result, ($result['ok'] ?? false) ? 200 : 400);
     }
     if ($action === 'link_matter') {

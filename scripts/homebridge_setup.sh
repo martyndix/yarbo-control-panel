@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start / install Homebridge, or update its Node.js runtime (Settings → Home).
+# Start / install Homebridge, update Node.js, or upgrade the apt package (Settings → Home).
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -7,6 +7,8 @@ cd "$ROOT"
 job="${1:-setup}"
 if [[ "$job" == "update-node" || "${YARBO_HB_JOB:-}" == "update-node" ]]; then
   job="update-node"
+elif [[ "$job" == "upgrade" || "${YARBO_HB_JOB:-}" == "upgrade" ]]; then
+  job="upgrade"
 else
   job="setup"
 fi
@@ -14,6 +16,7 @@ fi
 wrapper="/usr/local/sbin/yarbo-matter-setup"
 wrapper_cmd="homebridge"
 [[ "$job" == "update-node" ]] && wrapper_cmd="homebridge-update-node"
+[[ "$job" == "upgrade" ]] && wrapper_cmd="homebridge-upgrade"
 
 # Prefer the passwordless matter wrapper once it knows this subcommand
 # (refreshed by Panel updates). An older wrapper ignores unknown cmds and may run
@@ -23,6 +26,11 @@ if [[ -x "$wrapper" ]] && grep -q "$wrapper_cmd" "$wrapper" 2>/dev/null; then
     if [[ "$job" == "update-node" ]]; then
       if [[ -f "$ROOT/data/homebridge-node.json" ]] \
         && grep -Eq '"state":"(done|failed)"' "$ROOT/data/homebridge-node.json" 2>/dev/null; then
+        exit 0
+      fi
+    elif [[ "$job" == "upgrade" ]]; then
+      if [[ -f "$ROOT/data/homebridge-package.json" ]] \
+        && grep -Eq '"state":"(done|failed)"' "$ROOT/data/homebridge-package.json" 2>/dev/null; then
         exit 0
       fi
     else
@@ -41,5 +49,9 @@ fi
 if [[ "$job" == "update-node" ]]; then
   export YARBO_HB_JOB=update-node
   exec bash "$ROOT/scripts/lib/homebridge.sh" "$ROOT" update-node
+fi
+if [[ "$job" == "upgrade" ]]; then
+  export YARBO_HB_JOB=upgrade
+  exec bash "$ROOT/scripts/lib/homebridge.sh" "$ROOT" upgrade
 fi
 exec bash "$ROOT/scripts/lib/homebridge.sh" "$ROOT"

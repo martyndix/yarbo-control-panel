@@ -16,8 +16,11 @@ cd "$ROOT"
 HB_PORT="${YARBO_HOMEBRIDGE_PORT:-8581}"
 STATUS_FILE="${ROOT}/data/homebridge-setup.json"
 NODE_STATUS_FILE="${ROOT}/data/homebridge-node.json"
+PACKAGE_STATUS_FILE="${ROOT}/data/homebridge-package.json"
+MONITOR_CACHE_FILE="${ROOT}/data/homebridge-monitor.json"
 LOG_FILE="${ROOT}/data/homebridge-setup.log"
 NODE_LOG_FILE="${ROOT}/data/homebridge-node.log"
+PACKAGE_LOG_FILE="${ROOT}/data/homebridge-package.log"
 
 yarbo_hb_root() {
   if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
@@ -68,6 +71,51 @@ with open(path, "w", encoding="utf-8") as fh:
     json.dump(payload, fh, separators=(",", ":"))
     fh.write("\n")
 PY
+}
+
+yarbo_hb_write_package_status() {
+  local state="$1"
+  local message="${2:-}"
+  local error="${3:-}"
+  local version="${4:-}"
+  mkdir -p "${ROOT}/data"
+  python3 - "$PACKAGE_STATUS_FILE" "$state" "$message" "$error" "$version" <<'PY'
+import json, sys, datetime
+path, state, message, error, version = sys.argv[1:6]
+payload = {
+    "state": state,
+    "message": message or None,
+    "error": error or None,
+    "version": version or None,
+    "updated_at": datetime.datetime.utcnow().replace(microsecond=0).isoformat() + "Z",
+}
+with open(path, "w", encoding="utf-8") as fh:
+    json.dump(payload, fh, separators=(",", ":"))
+    fh.write("\n")
+PY
+}
+
+yarbo_hb_package_version() {
+  local ver
+  if command -v dpkg-query >/dev/null 2>&1; then
+    ver="$(dpkg-query -W -f='${Version}' homebridge 2>/dev/null || true)"
+    if [[ -n "$ver" ]]; then
+      printf '%s\n' "$ver"
+      return 0
+    fi
+  fi
+  if [[ -f /opt/homebridge/package.json ]]; then
+    ver="$(python3 - <<'PY' 2>/dev/null
+import json
+print(json.load(open("/opt/homebridge/package.json")).get("version") or "")
+PY
+)"
+    if [[ -n "$ver" ]]; then
+      printf '%s\n' "$ver"
+      return 0
+    fi
+  fi
+  return 1
 }
 
 yarbo_hb_node_bin() {
@@ -314,16 +362,82 @@ yarbo_hb_update_node() {
   return 0
 }
 
+# Upgrade the apt homebridge package (Config UI + bundled bits).
+yarbo_hb_upgrade() {
+  mkdir -p "${ROOT}/data"
+  : >>"$PACKAGE_LOG_FILE"
+  local before after
+  before="$(yarbo_hb_package_version 2>/dev/null || true)"
+  yarbo_hb_write_package_status "running" "Updating the Homebridge package" "" "${before}"
+  rm -f "$MONITOR_CACHE_FILE" 2>/dev/null || true
+
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    yarbo_hb_write_package_status "failed" "" "Homebridge package updates from Settings are for Raspberry Pi / Linux." "${before}"
+    return 1
+  fi
+
+  if ! yarbo_hb_installed; then
+    yarbo_hb_write_package_status "failed" "" "Install Homebridge first, then tap Update Homebridge." "${before}"
+    return 1
+  fi
+
+  if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
+    if sudo -n /usr/local/sbin/yarbo-matter-setup "$ROOT" homebridge-upgrade >/dev/null 2>&1; then
+      after="$(yarbo_hb_package_version 2>/dev/null || true)"
+      if [[ -f "$PACKAGE_STATUS_FILE" ]] && grep -Eq '"state":"(done|failed)"' "$PACKAGE_STATUS_FILE" 2>/dev/null; then
+        return 0
+      fi
+      if [[ -n "$after" ]]; then
+        yarbo_hb_write_package_status "done" "Homebridge package is ${after}" "" "${after}"
+        return 0
+      fi
+    fi
+    yarbo_hb_write_package_status "failed" "" "Need root to update Homebridge. Update the panel once, then tap Update Homebridge again." "${before}"
+    return 1
+  fi
+
+  yarbo_hb_write_package_status "running" "Refreshing the Homebridge package repository" "" "${before}"
+  if ! yarbo_hb_add_apt_repo; then
+    # Repo may already exist; continue with apt update.
+    true
+  fi
+  apt-get update -qq >>"$PACKAGE_LOG_FILE" 2>&1 || true
+  yarbo_hb_write_package_status "running" "Installing the latest Homebridge package" "" "${before}"
+  if ! DEBIAN_FRONTEND=noninteractive apt-get install -y homebridge >>"$PACKAGE_LOG_FILE" 2>&1; then
+    yarbo_hb_write_package_status "failed" "" "Could not upgrade the Homebridge package. Check data/homebridge-package.log" "${before}"
+    return 1
+  fi
+
+  yarbo_hb_enable_start
+  after="$(yarbo_hb_package_version 2>/dev/null || true)"
+  rm -f "$MONITOR_CACHE_FILE" 2>/dev/null || true
+  if [[ -n "$after" ]]; then
+    yarbo_hb_write_package_status "done" "Homebridge package is ${after}" "" "${after}"
+  else
+    yarbo_hb_write_package_status "done" "Homebridge package update finished" "" "${before}"
+  fi
+  if yarbo_hb_port_up; then
+    yarbo_hb_write_status "done" "Homebridge is running"
+  fi
+  return 0
+}
+
 # When sourced by matter_server.sh as a function library, do not auto-run.
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   job="${YARBO_HB_JOB:-}"
   if [[ -z "$job" ]]; then
     if [[ "${1:-}" == "update-node" || "${2:-}" == "update-node" ]]; then
       job="update-node"
+    elif [[ "${1:-}" == "upgrade" || "${2:-}" == "upgrade" ]]; then
+      job="upgrade"
     fi
   fi
   if [[ "$job" == "update-node" ]]; then
     yarbo_hb_update_node
+    exit $?
+  fi
+  if [[ "$job" == "upgrade" ]]; then
+    yarbo_hb_upgrade
     exit $?
   fi
   yarbo_hb_setup
