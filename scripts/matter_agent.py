@@ -7747,6 +7747,31 @@ def looks_like_leftover_hue_endpoint(
     return False
 
 
+def label_is_matter_bridge_shell(label: str) -> bool:
+    """Exact Homebridge / HA Matter host names — not accessories like 'Homebridge Lamp'."""
+    low = re.sub(r"\s+", " ", (label or "").strip().lower())
+    if not low:
+        return False
+    return bool(
+        re.fullmatch(
+            r"(homebridge|home\s*bridge|home\s*assistan(?:t)?|homeassistant|ha\s*bridge|matter\s*bridge)"
+            r"(\s+server)?",
+            low,
+        )
+    )
+
+
+def looks_like_matter_bridge_shell(row: dict[str, Any]) -> bool:
+    name = str(row.get("name") or "").strip()
+    source = str(row.get("source") or "").strip()
+    product = str(row.get("product") or "").strip()
+    # Name is the tile label. Accessories keep their own names while source may
+    # still say Homebridge — only hide when the tile itself is the bridge host.
+    if name:
+        return label_is_matter_bridge_shell(name)
+    return label_is_matter_bridge_shell(source) or label_is_matter_bridge_shell(product)
+
+
 def looks_like_uninterviewed_stub(devices: list[dict[str, Any]]) -> bool:
     if not devices:
         return False
@@ -15204,6 +15229,11 @@ def flatten_nodes(raw: Any) -> list[dict[str, Any]]:
                 label = inherited
             if looks_like_leftover_hue_endpoint(label, product, source, endpoint):
                 continue
+            if looks_like_matter_bridge_shell(
+                {"name": label, "product": product, "source": source, "vendor": vendor}
+            ):
+                # Homebridge / HA Matter bridge host is not a controllable light.
+                continue
             kind = classify_by_name(kind, label, vendor, product, source)
             if endpoint_looks_heater(attributes, endpoint):
                 kind = "heater"
@@ -15321,8 +15351,12 @@ def flatten_nodes(raw: Any) -> list[dict[str, Any]]:
                     row["meter_endpoint"] = meter_ep
             devices.append(row)
         if len(devices) == before and node_id > 0 and attributes:
+            # Empty Homebridge Matter link used to invent a fake "Homebridge" light.
+            if looks_like_matter_bridge_shell(
+                {"name": source, "product": product, "source": source, "vendor": vendor}
+            ):
+                continue
             stub_kind = classify_by_name("light", source, vendor, product)
-            stub_light = stub_kind == "light"
             devices.append(
                 {
                     "id": f"{node_id}:1",
