@@ -277,8 +277,10 @@ assert_true(str_contains($matter, 'homebridge-upgrade'), 'matter_server homebrid
 assert_true(str_contains($matter, 'yarbo_hb_upgrade'), 'matter_server calls yarbo_hb_upgrade');
 assert_true(str_contains($matter, 'yarbo_hb_matter_link_prepare'), 'matter_server calls prepare');
 assert_true(str_contains($install, 'homebridge'), 'install.sh sudoers mention homebridge');
+assert_true(str_contains($change, '## [5.0.254]'), 'changelog 5.0.254');
 assert_true(str_contains($change, '## [5.0.253]'), 'changelog 5.0.253');
 assert_true(str_contains($change, 'home-pre-matter-link'), 'changelog mentions pre-matter-link snapshot');
+assert_true(str_contains($change, 'disk 0 files'), 'changelog mentions disk 0 fabric race');
 assert_true(str_contains($change, '## [5.0.252]'), 'changelog 5.0.252');
 assert_true(str_contains($change, '0.0.0'), 'changelog mentions stub version fix');
 assert_true(str_contains($change, 'Config UI address'), 'changelog mentions Config UI address');

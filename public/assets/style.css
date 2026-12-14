@@ -3750,12 +3750,10 @@ html[data-theme="dark"] .papermono-presence.is-online.is-remote {
     margin: 0.25rem 0 0.5rem;
 }
 
+/* Pairing / TV / TaHoma forms only when ⚙️ manage is open — never force them
+   open just because Home has no devices (that looked like Settings stuck on). */
 #home-card:not(.home-card--manage) .home-add-wrap {
     display: none;
-}
-
-#home-card.home-card--empty .home-add-wrap {
-    display: block;
 }
 
 #home-card:not(.home-card--manage) .home-intro-hint {
@@ -3764,6 +3762,10 @@ html[data-theme="dark"] .papermono-presence.is-online.is-remote {
 
 #home-card.home-card--empty .home-intro-hint {
     display: block;
+}
+
+#home-card.home-card--empty:not(.home-card--manage) #home-setup {
+    display: none;
 }
 
 #home-card:not(.home-card--manage) .home-manage-extras {

@@ -482,6 +482,18 @@ yarbo_matter_setup() {
   image="$(yarbo_matter_image)"
   local iface
   iface="$(yarbo_matter_primary_interface)"
+  yarbo_matter_backup_storage_before_recreate() {
+    local src="${ROOT}/data/matter-server"
+    local dest="${ROOT}/data/matter-server-pre-recreate"
+    local f
+    [[ -d "$src" ]] || return 0
+    mkdir -p "$dest"
+    for f in "$src"/*.json "$src"/*.json.backup "$src"/*.ini; do
+      [[ -f "$f" ]] || continue
+      cp -a "$f" "$dest/" 2>/dev/null || true
+    done
+  }
+
   if yarbo_docker inspect "$name" >/dev/null 2>&1; then
     local args have
     # CHIP flags are usually in Args (after the image entrypoint), not only Config.Cmd.
@@ -492,6 +504,7 @@ yarbo_matter_setup() {
       yarbo_docker start "$name" >/dev/null 2>&1 || true
     elif printf '%s' " $have " | grep -q " --primary-interface "; then
       # Explicit wrong NIC — recreate for Thread/mDNS discovery.
+      yarbo_matter_backup_storage_before_recreate
       yarbo_docker stop "$name" >/dev/null 2>&1 || true
       yarbo_docker rm "$name" >/dev/null 2>&1 || true
     elif [[ -z "$have" ]] && yarbo_matter_port_up; then
@@ -499,6 +512,7 @@ yarbo_matter_setup() {
       yarbo_docker start "$name" >/dev/null 2>&1 || true
     else
       # Flag missing while Args are readable — recreate so CHIP binds the LAN NIC.
+      yarbo_matter_backup_storage_before_recreate
       yarbo_docker stop "$name" >/dev/null 2>&1 || true
       yarbo_docker rm "$name" >/dev/null 2>&1 || true
     fi

@@ -31,7 +31,7 @@ if ($method === 'GET') {
         $bucket = trim((string) ($_GET['bucket'] ?? '30m'));
         json_response((new YarboSensorHistory($projectRoot))->series($id, $from, $to, $bucket));
     }
-    set_time_limit(8);
+    set_time_limit(15);
     try {
         (new YarboHomeAutomations($projectRoot))->kickRunner();
     } catch (Throwable) {
@@ -49,7 +49,23 @@ if ($method === 'GET') {
         }
     } catch (Throwable) {
     }
-    json_response($home->dashboard());
+    try {
+        json_response($home->dashboard());
+    } catch (Throwable $e) {
+        json_response([
+            'ok' => false,
+            'error' => friendly_error($e),
+            'enabled' => true,
+            'server' => ['ok' => false, 'error' => friendly_error($e)],
+            'devices' => [],
+            'hidden_devices' => [],
+            'rooms' => [],
+            'scenes' => [],
+            'paper_devices' => [],
+            'setup' => ['ok' => false, 'state' => 'failed', 'ready' => false, 'error' => friendly_error($e)],
+            'fabric' => [],
+        ], 500);
+    }
 }
 
 $raw = file_get_contents('php://input');
@@ -73,6 +89,7 @@ ignore_user_abort($action === 'setup' || $action === 'commission_start' || $acti
 try {
     $result = match ($action) {
         'setup' => $home->startSetup(),
+        'restore_fabric' => $home->restoreFabricFromSnapshots(),
         'commission' => $home->commission((string) ($input['code'] ?? '')),
         'commission_start' => $home->commissionStart((string) ($input['code'] ?? '')),
         'commission_status' => $home->commissionStatus((string) ($input['job_id'] ?? '')),

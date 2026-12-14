@@ -77,25 +77,27 @@ if ($code === '') {
 
 $write('running', 'Making sure the panel Matter server is ready', null, $code, $link['code_hint'] ?? null);
 
+// Do NOT call startSetup() here. Recreating the Matter Docker container while
+// Homebridge link is running has raced storage and left "disk 0 files". Wait for
+// an already-running server instead; the user can tap Set up Matter server first.
 $setup = $home->setupStatus();
 if (!($setup['ready'] ?? false)) {
-    $home->startSetup();
-    $deadline = time() + 240;
+    $deadline = time() + 90;
     while (time() < $deadline) {
         sleep(2);
         $setup = $home->setupStatus();
         if ($setup['ready'] ?? false) {
             break;
         }
-        if (($setup['state'] ?? '') === 'failed') {
-            $write('failed', null, (string) ($setup['error'] ?? 'Matter server setup failed. Tap Set up Matter server, then Link Matter.'));
-            exit(1);
-        }
-        $write('running', (string) ($setup['message'] ?? 'Setting up the Matter server…'), null, $code);
+        $write('running', 'Waiting for the Matter server (do not recreate it during Link Matter)…', null, $code);
     }
 }
 if (!($home->setupStatus()['ready'] ?? false)) {
-    $write('failed', null, 'Matter server is not ready. Tap Set up Matter server, then Link Matter.');
+    $write(
+        'failed',
+        null,
+        'Matter server is not ready. Open Home, wait until Matter shows connected, tap Set up Matter server if needed, then Link Matter again.'
+    );
     exit(1);
 }
 
