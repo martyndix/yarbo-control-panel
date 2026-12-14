@@ -87,26 +87,14 @@ yarbo_hb_ml_enable_config() {
   local port
   port="$(yarbo_hb_ml_pick_port)"
   mkdir -p "$(dirname "$HB_CONFIG")"
+  # Never invent a blank Homebridge config — that would wipe plugins/accessories
+  # if Config UI had not written config.json yet (or the path was wrong).
   if [[ ! -f "$HB_CONFIG" ]]; then
-    cat >"$HB_CONFIG" <<EOF
-{
-  "bridge": {
-    "name": "Homebridge",
-    "username": "CC:22:3D:E3:CE:30",
-    "port": 51826,
-    "pin": "031-45-154",
-    "matter": {
-      "enabled": true,
-      "port": ${port},
-      "disableIpv4": true
-    }
-  },
-  "accessories": [],
-  "platforms": []
-}
-EOF
-    return 0
+    echo "Homebridge config.json missing at ${HB_CONFIG}; open Config UI once first" >&2
+    return 1
   fi
+  # Backup before Matter enable so a bad merge can be undone.
+  cp -a "$HB_CONFIG" "${HB_CONFIG}.pre-matter-link" 2>/dev/null || true
   python3 - "$HB_CONFIG" "$port" <<'PY'
 import json, sys
 path, port = sys.argv[1], int(sys.argv[2])

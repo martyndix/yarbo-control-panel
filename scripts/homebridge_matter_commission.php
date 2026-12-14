@@ -24,6 +24,12 @@ $hb = new YarboHomebridge($root);
 $home = new YarboHome($root);
 $path = $hb->matterStatusPath();
 
+// Keep recoverable copies of rooms / GPS / devices before commission stress.
+try {
+    $home->snapshotBeforeMatterLink();
+} catch (Throwable) {
+}
+
 $write = static function (string $state, ?string $message, ?string $error, ?string $code = null, ?string $hint = null, ?string $nodeId = null) use ($path, $hb): void {
     $prev = [];
     if (is_file($path)) {
@@ -140,7 +146,12 @@ if ($nodeId !== null && $nodeId !== '') {
     }
 }
 
-$write('done', 'Homebridge Matter is linked to this panel', null, null, $link['code_hint'] ?? null, $nodeId);
+$msg = 'Homebridge Matter is linked to this panel';
+if ($nodeId !== null && $nodeId !== '') {
+    // Empty bridge is OK — keep existing Home devices; only the bridge node was added.
+    $msg = 'Homebridge Matter is linked. Add Matter-capable plugins in Homebridge to see devices here.';
+}
+$write('done', $msg, null, null, $link['code_hint'] ?? null, $nodeId);
 // Clear pending install intent.
 $intent = $root . '/data/homebridge-link-matter.flag';
 if (is_file($intent)) {

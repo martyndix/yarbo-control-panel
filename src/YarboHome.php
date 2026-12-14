@@ -1666,22 +1666,60 @@ final class YarboHome
     }
 
     /**
+     * Snapshot Home panel data before Matter pairing that can stress the agent.
+     * Never used as an automatic restore — keeps a recoverable copy on disk.
+     */
+    public function snapshotBeforeMatterLink(): void
+    {
+        $dir = $this->projectRoot . '/data/home-pre-matter-link';
+        if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) {
+            return;
+        }
+        $stamp = gmdate('Ymd-His');
+        foreach ([
+            'home.json',
+            'home-automations.json',
+            'home-nodes-cache.json',
+            'hisense.json',
+            'tahoma.json',
+        ] as $name) {
+            $src = $this->projectRoot . '/data/' . $name;
+            if (!is_file($src)) {
+                continue;
+            }
+            @copy($src, $dir . '/' . $stamp . '-' . $name);
+            // Keep a stable “latest” copy for quick recovery.
+            @copy($src, $dir . '/latest-' . $name);
+        }
+        $stamped = glob($dir . '/[0-9]*-home.json') ?: [];
+        rsort($stamped);
+        foreach (array_slice($stamped, 8) as $oldHome) {
+            $prefix = substr(basename((string) $oldHome), 0, 15); // Ymd-His-
+            foreach (glob($dir . '/' . $prefix . '*') ?: [] as $old) {
+                @unlink($old);
+            }
+        }
+    }
+
+    /**
      * @param list<array<string, mixed>> $incoming
      */
     private function mergeCommissionedDevices(array $incoming): void
     {
         $cachePath = $this->projectRoot . '/data/home-nodes-cache.json';
-        if ($incoming !== []) {
-            $merged = self::unionDeviceLists($this->load()['last_devices'] ?? [], $incoming);
-            $this->writeDeviceCache(
-                $cachePath,
-                $merged,
-                YarboMatterFabric::storageMtime($this->projectRoot . '/data/matter-server')
-            );
-            $this->rememberDevices($merged);
-        } else {
-            @unlink($cachePath);
+        // Empty commission (e.g. Homebridge Matter with no accessories yet, or
+        // states() still empty while the agent is busy) must never wipe the
+        // remembered device cache — that made rooms/lights look deleted.
+        if ($incoming === []) {
+            return;
         }
+        $merged = self::unionDeviceLists($this->load()['last_devices'] ?? [], $incoming);
+        $this->writeDeviceCache(
+            $cachePath,
+            $merged,
+            YarboMatterFabric::storageMtime($this->projectRoot . '/data/matter-server')
+        );
+        $this->rememberDevices($merged);
     }
 
     /**

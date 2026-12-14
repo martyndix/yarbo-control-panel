@@ -772,6 +772,11 @@ final class YarboHomebridge
         }
 
         $this->setLinkMatterPending(true);
+        // Snapshot rooms / GPS / device cache / TVs before Matter commission.
+        try {
+            (new YarboHome($this->projectRoot))->snapshotBeforeMatterLink();
+        } catch (Throwable) {
+        }
         @file_put_contents($this->matterStatusPath(), json_encode([
             'state' => 'running',
             'message' => 'Linking Homebridge Matter to this panel…',
