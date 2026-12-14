@@ -988,6 +988,7 @@ final class YarboHome
         $store = $this->adoptLoneHeaterIds($this->load(), $live['devices']);
         $store = $this->adoptSplitClimateIds($store, $live['devices']);
         $store = $this->repairOrphanedHidden($store, $live['devices']);
+        $store = $this->purgeMatterBridgeShellNames($store);
         $hidden = array_fill_keys($store['hidden'], true);
         $hiddenKeys = array_fill_keys(
             is_array($store['hidden_keys'] ?? null) ? $store['hidden_keys'] : [],
@@ -1020,6 +1021,17 @@ final class YarboHome
             }
             $defaultName = (string) ($device['name'] ?? $id);
             $name = $store['names'][$id] ?? $defaultName;
+            // Link Matter saved names["N:1"] = "Homebridge" after commission; filter
+            // again on the display name so that forced label cannot resurface as a light.
+            if (YarboMatterFabric::looksLikeMatterBridgeShell([
+                'name' => $name,
+                'default_name' => $defaultName,
+                'source' => (string) ($device['source'] ?? ''),
+                'product' => (string) ($device['product'] ?? ''),
+                'vendor' => (string) ($device['vendor'] ?? ''),
+            ])) {
+                continue;
+            }
             $climateEps = $device['climate_endpoints'] ?? null;
             if (is_array($climateEps) && count($climateEps) > 1) {
                 $stem = YarboMatterFabric::climateNameStem((string) $name);
@@ -6258,6 +6270,37 @@ final class YarboHome
     }
 
     /**
+     * Drop leftover home.json names that force the Homebridge host to look like a light.
+     *
+     * @param array<string, mixed> $store
+     * @return array<string, mixed>
+     */
+    public function purgeMatterBridgeShellNames(array $store): array
+    {
+        $names = is_array($store['names'] ?? null) ? $store['names'] : [];
+        if ($names === []) {
+            return $store;
+        }
+        $clear = [];
+        foreach ($names as $id => $label) {
+            $id = (string) $id;
+            if ($id !== '' && YarboMatterFabric::labelIsMatterBridgeShell((string) $label)) {
+                $clear[$id] = '';
+                unset($store['names'][$id]);
+            }
+        }
+        if ($clear === []) {
+            return $store;
+        }
+        try {
+            $this->saveMeta(['names' => $clear]);
+        } catch (Throwable) {
+        }
+
+        return $store;
+    }
+
+    /**
      * @param list<array<string, mixed>> $devices
      * @return list<string>
      */
@@ -7060,7 +7103,8 @@ final class YarboHome
                 continue;
             }
             $id = trim((string) ($row['id'] ?? ''));
-            if ($id === '' || YarboUnifi::isHomeId($id) || self::looksLikeLeftoverHueEndpoint($row)) {
+            if ($id === '' || YarboUnifi::isHomeId($id) || self::looksLikeLeftoverHueEndpoint($row)
+                || YarboMatterFabric::looksLikeMatterBridgeShell($row)) {
                 continue;
             }
             $slim = [

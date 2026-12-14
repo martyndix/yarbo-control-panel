@@ -13,6 +13,7 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 
 use Yarbo\YarboHome;
 use Yarbo\YarboHomebridge;
+use Yarbo\YarboMatterFabric;
 
 $root = $argv[1] ?? dirname(__DIR__);
 if (!is_dir($root . '/scripts')) {
@@ -132,18 +133,27 @@ if ($nodeId === null && (($st['status'] ?? '') !== 'ok')) {
 }
 
 if ($nodeId !== null && $nodeId !== '') {
-    // Prefer naming the bridge node; Matter ids are often "N:0" or "N".
+    // Do not write names["N:1"] = "Homebridge" — that forced the bridge host to
+    // show as a fake light tile. Clear any leftover shell names from older links.
     $ids = [$nodeId];
     if (!str_contains($nodeId, ':')) {
         $ids[] = $nodeId . ':0';
         $ids[] = $nodeId . ':1';
     }
-    $names = [];
-    foreach ($ids as $id) {
-        $names[$id] = 'Homebridge';
-    }
     try {
-        $home->saveMeta(['names' => $names]);
+        $store = $home->load();
+        $names = is_array($store['names'] ?? null) ? $store['names'] : [];
+        $changed = false;
+        foreach ($ids as $id) {
+            $label = trim((string) ($names[$id] ?? ''));
+            if ($label !== '' && YarboMatterFabric::labelIsMatterBridgeShell($label)) {
+                unset($names[$id]);
+                $changed = true;
+            }
+        }
+        if ($changed) {
+            $home->saveMeta(['names' => $names]);
+        }
     } catch (Throwable) {
     }
 }

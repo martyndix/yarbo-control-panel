@@ -973,16 +973,18 @@ final class YarboMatterFabric
     public static function looksLikeMatterBridgeShell(array $row): bool
     {
         $name = trim((string) ($row['name'] ?? ''));
+        $defaultName = trim((string) ($row['default_name'] ?? ''));
         $source = trim((string) ($row['source'] ?? ''));
         $product = trim((string) ($row['product'] ?? ''));
-        // Name is the tile label. Only treat as the bridge host when that label
-        // itself is Homebridge/HA — accessories keep their own names while source
-        // may still say Homebridge.
-        if ($name !== '') {
-            return self::labelIsMatterBridgeShell($name);
+        // Display name or Matter default exactly Homebridge/HA → hide the host tile.
+        // Link Matter used to force home.json names["N:1"] = "Homebridge".
+        foreach ([$name, $defaultName] as $label) {
+            if ($label !== '' && self::labelIsMatterBridgeShell($label)) {
+                return true;
+            }
         }
-        if (self::labelIsMatterBridgeShell($source) || self::labelIsMatterBridgeShell($product)) {
-            return true;
+        if ($name === '' && $defaultName === '') {
+            return self::labelIsMatterBridgeShell($source) || self::labelIsMatterBridgeShell($product);
         }
 
         return false;
