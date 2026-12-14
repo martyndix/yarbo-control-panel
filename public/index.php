@@ -1280,11 +1280,17 @@ $config = require dirname(__DIR__) . '/config.php';
                             <p class="hint">On a Raspberry Pi, Settings → Panel updates installs Docker and starts the Matter server. Tap the button if pairing is not ready yet. Pairing works on the Pi (IPv6 on). See <code>docs/home.md</code>.</p>
                             <p class="hint">Tap ⚙️ on Home for <strong>Download backup</strong> / <strong>Restore from file</strong> — names, rooms, scenes, HOUSE buttons, and automations as a JSON file on this computer.</p>
                             <h3 class="settings-subtitle">Homebridge <span class="settings-beta-badge">Optional</span></h3>
-                            <p class="hint">Install Homebridge on this Pi if you still want its plugins or Config UI next to this panel. It does not replace Matter pairing here. <strong>Update Node.js</strong> runs Homebridge’s <code>hb-service update-node</code> from this panel when the Config UI cannot do it itself.</p>
+                            <p class="hint">Install Homebridge on this Pi if you still want its plugins or Config UI next to this panel. <strong>Update Node.js</strong> runs Homebridge’s <code>hb-service update-node</code> when the Config UI cannot. Tick <strong>Link Matter</strong> to pair Homebridge’s Matter bridge directly into this panel (cleaner than going via Apple Home). Only plugins that support Matter show devices here; classic HAP-only plugins stay in Homebridge / Apple Home.</p>
                             <p id="settings-homebridge-status" class="updated">Homebridge: —</p>
                             <p id="settings-homebridge-node-status" class="updated hidden">Node.js: —</p>
+                            <p id="settings-homebridge-matter-status" class="updated hidden">Matter link: —</p>
+                            <label class="settings-field settings-checkbox" id="settings-homebridge-link-matter-wrap">
+                                <input type="checkbox" id="settings-homebridge-link-matter">
+                                <span>Link Matter to this panel on install</span>
+                            </label>
                             <div class="settings-update-actions">
                                 <button type="button" class="btn" id="settings-homebridge-setup">Install Homebridge</button>
+                                <button type="button" class="btn btn-secondary hidden" id="settings-homebridge-link-matter-btn">Link Matter</button>
                                 <button type="button" class="btn btn-secondary hidden" id="settings-homebridge-update-node">Update Node.js</button>
                                 <a id="settings-homebridge-open" class="settings-homebridge-link hidden" href="http://127.0.0.1:8581/" target="_blank" rel="noopener noreferrer">Open Homebridge</a>
                             </div>

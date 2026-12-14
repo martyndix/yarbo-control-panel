@@ -26,6 +26,16 @@ final class YarboHomebridge
         return $this->projectRoot . '/data/homebridge-node.json';
     }
 
+    public function matterStatusPath(): string
+    {
+        return $this->projectRoot . '/data/homebridge-matter.json';
+    }
+
+    public function linkMatterFlagPath(): string
+    {
+        return $this->projectRoot . '/data/homebridge-link-matter.flag';
+    }
+
     public function port(): int
     {
         $env = trim((string) (getenv('YARBO_HOMEBRIDGE_PORT') ?: ''));
@@ -118,7 +128,6 @@ final class YarboHomebridge
                 }
                 if ($state === 'running' && $updatedAt !== null && $updatedAt !== '') {
                     $stamp = strtotime($updatedAt) ?: 0;
-                    // Node downloads can take several minutes.
                     if ($stamp > 0 && (time() - $stamp) > 900) {
                         $state = 'failed';
                         $error = $error !== null && $error !== ''
@@ -140,7 +149,90 @@ final class YarboHomebridge
     }
 
     /**
-     * @return array{ok: bool, state: string, message: ?string, error: ?string, ready: bool, installed: bool, port: int, url: string, updated_at: ?string, node: array<string, mixed>}
+     * @return array{
+     *   state: string,
+     *   linking: bool,
+     *   linked: bool,
+     *   pending: bool,
+     *   message: ?string,
+     *   error: ?string,
+     *   code_hint: ?string,
+     *   pairing_code: ?string,
+     *   node_id: ?string,
+     *   updated_at: ?string
+     * }
+     */
+    public function matterLinkStatus(): array
+    {
+        $state = 'idle';
+        $message = null;
+        $error = null;
+        $codeHint = null;
+        $pairingCode = null;
+        $nodeId = null;
+        $updatedAt = null;
+        $path = $this->matterStatusPath();
+        if (is_file($path)) {
+            $decoded = json_decode((string) file_get_contents($path), true);
+            if (is_array($decoded)) {
+                $state = (string) ($decoded['state'] ?? 'idle');
+                $message = isset($decoded['message']) ? (string) $decoded['message'] : null;
+                $error = isset($decoded['error']) ? (string) $decoded['error'] : null;
+                $codeHint = isset($decoded['code_hint']) ? (string) $decoded['code_hint'] : null;
+                $pairingCode = isset($decoded['pairing_code']) ? (string) $decoded['pairing_code'] : null;
+                $nodeId = isset($decoded['node_id']) ? (string) $decoded['node_id'] : null;
+                $updatedAt = isset($decoded['updated_at']) ? (string) $decoded['updated_at'] : null;
+                if (($state === 'running' || $state === 'code_ready') && $updatedAt !== null && $updatedAt !== '') {
+                    $stamp = strtotime($updatedAt) ?: 0;
+                    // Enable + commission can take several minutes.
+                    if ($stamp > 0 && (time() - $stamp) > 900) {
+                        $state = 'failed';
+                        $error = $error !== null && $error !== ''
+                            ? $error
+                            : 'Matter link took too long. Tap Link Matter to try again.';
+                    }
+                }
+            }
+        }
+        $pending = is_file($this->linkMatterFlagPath());
+        $linking = $state === 'running' || $state === 'code_ready';
+        $linked = $state === 'done';
+
+        return [
+            'state' => $state !== '' ? $state : 'idle',
+            'linking' => $linking,
+            'linked' => $linked,
+            'pending' => $pending && !$linked && !$linking,
+            'message' => $message !== '' ? $message : null,
+            'error' => $error !== '' ? $error : null,
+            'code_hint' => $codeHint !== '' ? $codeHint : null,
+            // Never expose the raw code to the browser status payload.
+            'pairing_code' => null,
+            'node_id' => $nodeId !== '' ? $nodeId : null,
+            'updated_at' => $updatedAt !== '' ? $updatedAt : null,
+        ];
+    }
+
+    /**
+     * Internal: pairing code for the commission CLI (not returned by status()).
+     */
+    public function matterPairingCodeFromDisk(): ?string
+    {
+        $path = $this->matterStatusPath();
+        if (!is_file($path)) {
+            return null;
+        }
+        $decoded = json_decode((string) file_get_contents($path), true);
+        if (!is_array($decoded)) {
+            return null;
+        }
+        $code = trim((string) ($decoded['pairing_code'] ?? ''));
+
+        return $code !== '' ? $code : null;
+    }
+
+    /**
+     * @return array<string, mixed>
      */
     public function status(): array
     {
@@ -148,18 +240,23 @@ final class YarboHomebridge
         $installed = $ready || $this->installed();
         $port = $this->port();
         $node = $this->nodeStatus();
+        $matterLink = $this->matterLinkStatus();
+        // Re-read pairing code only for internal callers; strip for API.
+        $matterLink['pairing_code'] = null;
         $state = $ready ? 'done' : ($installed ? 'installed' : 'idle');
         $message = $ready
             ? 'Homebridge is running'
             : ($installed ? 'Homebridge is installed but not listening yet' : null);
         $error = null;
         $updatedAt = null;
+        $linkMatterIntent = false;
         $path = $this->statusPath();
         if (is_file($path)) {
             $decoded = json_decode((string) file_get_contents($path), true);
             if (is_array($decoded)) {
                 $fileState = (string) ($decoded['state'] ?? '');
                 $updatedAt = isset($decoded['updated_at']) ? (string) $decoded['updated_at'] : null;
+                $linkMatterIntent = (bool) ($decoded['link_matter'] ?? false);
                 if ($ready) {
                     $state = 'done';
                     $message = (string) ($decoded['message'] ?? $message);
@@ -180,6 +277,9 @@ final class YarboHomebridge
                 }
             }
         }
+        if (is_file($this->linkMatterFlagPath())) {
+            $linkMatterIntent = true;
+        }
 
         return [
             'ok' => $ready || $state !== 'failed',
@@ -192,25 +292,39 @@ final class YarboHomebridge
             'url' => 'http://HOST:' . $port . '/',
             'updated_at' => $updatedAt !== '' ? $updatedAt : null,
             'node' => $node,
+            'matter_link' => $matterLink,
+            'link_matter' => $linkMatterIntent,
         ];
     }
 
     /**
      * @return array<string, mixed>
      */
-    public function startSetup(): array
+    public function startSetup(bool $linkMatter = false): array
     {
         $status = $this->status();
         if (($status['node']['updating'] ?? false) === true) {
             return ['ok' => false, 'error' => 'Node.js update is still running. Wait for it to finish.'];
         }
+        if (($status['matter_link']['linking'] ?? false) === true) {
+            return ['ok' => false, 'error' => 'Matter link is still running. Wait for it to finish.'];
+        }
+        if ($linkMatter) {
+            $this->setLinkMatterPending(true);
+        }
         if (($status['ready'] ?? false) === true) {
-            return [
+            $out = [
                 'ok' => true,
                 'started' => false,
                 'message' => 'Homebridge is already running',
                 'homebridge' => $status,
+                'link_matter' => $linkMatter,
             ];
+            if ($linkMatter) {
+                $out['start_link'] = true;
+            }
+
+            return $out;
         }
         if (($status['state'] ?? '') === 'running') {
             return [
@@ -218,10 +332,17 @@ final class YarboHomebridge
                 'started' => false,
                 'message' => (string) ($status['message'] ?? 'Setup is already running'),
                 'homebridge' => $status,
+                'link_matter' => $linkMatter,
             ];
         }
 
-        return $this->spawnJob('setup', 'Setting up Homebridge. First time can take a few minutes.');
+        $result = $this->spawnJob('setup', 'Setting up Homebridge. First time can take a few minutes.', $linkMatter);
+        $result['link_matter'] = $linkMatter;
+        if ($linkMatter) {
+            $result['start_link'] = false; // UI starts link after ready
+        }
+
+        return $result;
     }
 
     /**
@@ -236,6 +357,9 @@ final class YarboHomebridge
         if (($status['state'] ?? '') === 'running') {
             return ['ok' => false, 'error' => 'Homebridge setup is still running. Wait for it to finish.'];
         }
+        if (($status['matter_link']['linking'] ?? false) === true) {
+            return ['ok' => false, 'error' => 'Matter link is still running. Wait for it to finish.'];
+        }
         if (($status['node']['updating'] ?? false) === true) {
             return [
                 'ok' => true,
@@ -249,9 +373,107 @@ final class YarboHomebridge
     }
 
     /**
+     * Enable Homebridge Matter and commission it into this panel's fabric.
+     *
      * @return array<string, mixed>
      */
-    private function spawnJob(string $job, string $runningMessage): array
+    public function startMatterLink(): array
+    {
+        $status = $this->status();
+        if (!($status['installed'] ?? false) && !($status['ready'] ?? false)) {
+            return ['ok' => false, 'error' => 'Install Homebridge first, then tap Link Matter.'];
+        }
+        if (($status['state'] ?? '') === 'running') {
+            return ['ok' => false, 'error' => 'Homebridge setup is still running. Wait for it to finish.'];
+        }
+        if (($status['node']['updating'] ?? false) === true) {
+            return ['ok' => false, 'error' => 'Node.js update is still running. Wait for it to finish.'];
+        }
+        if (($status['matter_link']['linking'] ?? false) === true) {
+            return [
+                'ok' => true,
+                'started' => false,
+                'message' => (string) ($status['matter_link']['message'] ?? 'Matter link is already running'),
+                'homebridge' => $status,
+            ];
+        }
+        if (($status['matter_link']['linked'] ?? false) === true) {
+            return [
+                'ok' => true,
+                'started' => false,
+                'message' => 'Homebridge Matter is already linked',
+                'homebridge' => $status,
+            ];
+        }
+
+        $script = $this->projectRoot . '/scripts/homebridge_matter_link.sh';
+        if (!is_file($script)) {
+            return ['ok' => false, 'error' => 'Matter link script is missing. Update the panel first.'];
+        }
+        $dataDir = $this->projectRoot . '/data';
+        if (!is_dir($dataDir) && !mkdir($dataDir, 0775, true) && !is_dir($dataDir)) {
+            return ['ok' => false, 'error' => 'Could not create data directory'];
+        }
+
+        $this->setLinkMatterPending(true);
+        @file_put_contents($this->matterStatusPath(), json_encode([
+            'state' => 'running',
+            'message' => 'Linking Homebridge Matter to this panel…',
+            'error' => null,
+            'pairing_code' => null,
+            'code_hint' => null,
+            'updated_at' => gmdate('c'),
+        ], JSON_UNESCAPED_SLASHES) . "\n");
+
+        $log = $dataDir . '/homebridge-matter.log';
+        $cmd = sprintf(
+            'nohup bash %s >> %s 2>&1 < /dev/null &',
+            escapeshellarg($script),
+            escapeshellarg($log)
+        );
+        if (!$this->spawnBackground($cmd, $log)) {
+            @file_put_contents($this->matterStatusPath(), json_encode([
+                'state' => 'failed',
+                'message' => null,
+                'error' => 'Could not start Matter link',
+                'updated_at' => gmdate('c'),
+            ], JSON_UNESCAPED_SLASHES) . "\n");
+
+            return ['ok' => false, 'error' => 'Could not start Matter link'];
+        }
+
+        $status = $this->status();
+        $status['matter_link']['state'] = 'running';
+        $status['matter_link']['linking'] = true;
+        $status['matter_link']['message'] = 'Linking Homebridge Matter to this panel…';
+        $status['matter_link']['error'] = null;
+
+        return [
+            'ok' => true,
+            'started' => true,
+            'message' => 'Linking Homebridge Matter to this panel…',
+            'homebridge' => $status,
+        ];
+    }
+
+    public function setLinkMatterPending(bool $pending): void
+    {
+        $path = $this->linkMatterFlagPath();
+        $dataDir = $this->projectRoot . '/data';
+        if (!is_dir($dataDir)) {
+            @mkdir($dataDir, 0775, true);
+        }
+        if ($pending) {
+            @file_put_contents($path, "1\n");
+        } elseif (is_file($path)) {
+            @unlink($path);
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function spawnJob(string $job, string $runningMessage, bool $linkMatter = false): array
     {
         $script = $this->projectRoot . '/scripts/homebridge_setup.sh';
         $fallback = $this->projectRoot . '/scripts/lib/homebridge.sh';
@@ -276,6 +498,7 @@ final class YarboHomebridge
             $payload['version'] = $this->nodeVersion();
         } else {
             $payload['port'] = $this->port();
+            $payload['link_matter'] = $linkMatter;
         }
         @file_put_contents($statusPath, json_encode($payload, JSON_UNESCAPED_SLASHES) . "\n");
 
@@ -328,6 +551,7 @@ final class YarboHomebridge
             $status['state'] = 'running';
             $status['ready'] = false;
             $status['message'] = $runningMessage;
+            $status['link_matter'] = $linkMatter;
         }
 
         return [

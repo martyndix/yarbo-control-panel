@@ -579,7 +579,7 @@ fi
 
 step "Setting up Matter server for the Home module"
 write_status "composer" "Setting up Matter server"
-chmod +x "${ROOT}/scripts/lib/matter_server.sh" "${ROOT}/scripts/matter_setup.sh" "${ROOT}/scripts/lib/homebridge.sh" "${ROOT}/scripts/homebridge_setup.sh" 2>/dev/null || true
+chmod +x "${ROOT}/scripts/lib/matter_server.sh" "${ROOT}/scripts/matter_setup.sh" "${ROOT}/scripts/lib/homebridge.sh" "${ROOT}/scripts/homebridge_setup.sh" "${ROOT}/scripts/lib/homebridge_matter_link.sh" "${ROOT}/scripts/homebridge_matter_link.sh" "${ROOT}/scripts/homebridge_matter_commission.php" 2>/dev/null || true
 if [[ -f "${ROOT}/scripts/lib/matter_server.sh" ]]; then
   # shellcheck source=scripts/lib/matter_server.sh
   source "${ROOT}/scripts/lib/matter_server.sh"
