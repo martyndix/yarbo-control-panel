@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.261] - 2026-12-15
+
+### Fixed
+- **Homebridge** colour tiles that still showed as `Homebridge 28…` are hidden: any name starting with Homebridge is treated as the bridge host unless it clearly names an accessory (Lamp, Light, Plug, …). The Home card also drops those tiles in the browser as a backup.
+
 ## [5.0.260] - 2026-12-15
 
 ### Fixed

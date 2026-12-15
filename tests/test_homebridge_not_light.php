@@ -19,7 +19,12 @@ assert_true(YarboMatterFabric::labelIsMatterBridgeShell('Homebridge'), 'Homebrid
 assert_true(YarboMatterFabric::labelIsMatterBridgeShell('Homebridge Server'), 'Homebridge Server is shell');
 assert_true(YarboMatterFabric::labelIsMatterBridgeShell('Homebridge 28'), 'Homebridge 28 id suffix is shell');
 assert_true(YarboMatterFabric::labelIsMatterBridgeShell('Homebridge 9:1'), 'Homebridge 9:1 is shell');
+assert_true(YarboMatterFabric::labelIsMatterBridgeShell('Homebridge 28ab-cd-ef01'), 'Homebridge uuid-ish is shell');
+assert_true(YarboMatterFabric::labelIsMatterBridgeShell('Homebridge Matter'), 'Homebridge Matter is shell');
+assert_true(YarboMatterFabric::labelIsMatterBridgeShell('Homebridge 1.9.0'), 'Homebridge version is shell');
+assert_true(YarboMatterFabric::labelIsMatterBridgeShell('Homebridge 28…'), 'truncated Homebridge label is shell');
 assert_true(!YarboMatterFabric::labelIsMatterBridgeShell('Homebridge Lamp'), 'Homebridge Lamp is not shell');
+assert_true(!YarboMatterFabric::labelIsMatterBridgeShell('Homebridge Hall Light'), 'Homebridge Hall Light is not shell');
 assert_true(YarboMatterFabric::looksLikeMatterBridgeShell([
     'name' => 'Homebridge',
     'source' => 'Homebridge',
@@ -76,6 +81,25 @@ $lights = YarboMatterFabric::flatten($withAccessory);
 assert_true(count($lights) === 1, 'real accessory still flattens');
 assert_true(($lights[0]['name'] ?? '') === 'Hall Light', 'accessory keeps its name');
 
+// Colour light endpoint whose Matter label is "Homebridge 28…" must not flatten.
+$shellLight = [[
+    'node_id' => 28,
+    'available' => true,
+    'is_bridge' => true,
+    'attributes' => [
+        '0/40/1' => 'Homebridge',
+        '0/40/3' => 'Homebridge',
+        '0/40/5' => 'Homebridge',
+        '1/29/0' => [['deviceType' => 0x010D]],
+        '1/6/0' => true,
+        '1/8/0' => 128,
+        '1/40/5' => 'Homebridge 28ab-cd-ef',
+        '1/57/5' => 'Homebridge 28ab-cd-ef',
+    ],
+]];
+$shellFlat = YarboMatterFabric::flatten($shellLight);
+assert_true($shellFlat === [], 'Homebridge id-labelled colour endpoint must not flatten: ' . json_encode($shellFlat));
+
 $dropped = YarboHome::dropLeftoverHueEndpoints([
     ['id' => '42:1', 'name' => 'Homebridge', 'source' => 'Homebridge', 'kind' => 'light', 'endpoint' => 1],
     ['id' => '42:2', 'name' => 'Hall Light', 'source' => 'Homebridge', 'kind' => 'light', 'endpoint' => 2],
@@ -86,7 +110,7 @@ $root = dirname(__DIR__);
 $tmp = sys_get_temp_dir() . '/yarbo-hb-shell-' . bin2hex(random_bytes(3));
 mkdir($tmp . '/data', 0775, true);
 file_put_contents($tmp . '/data/home.json', json_encode([
-    'names' => ['9:1' => 'Homebridge', '9:2' => 'Hall Light'],
+    'names' => ['9:1' => 'Homebridge 28', '9:2' => 'Hall Light'],
     'room_defs' => [],
     'rooms' => [],
     'group_defs' => [],
@@ -94,30 +118,11 @@ file_put_contents($tmp . '/data/home.json', json_encode([
     'scenes' => [],
     'paper' => [],
     'hidden' => [],
-    'last_devices' => [
-        [
-            'id' => '9:1',
-            'name' => 'Extended Color Light',
-            'kind' => 'light',
-            'source' => 'Homebridge',
-            'product' => 'Homebridge',
-            'bridge' => true,
-            'colorable' => true,
-            'on' => true,
-        ],
-        [
-            'id' => '9:2',
-            'name' => 'Hall Light',
-            'kind' => 'light',
-            'source' => 'Homebridge',
-            'bridge' => true,
-            'on' => false,
-        ],
-    ],
+    'last_devices' => [],
 ], JSON_UNESCAPED_SLASHES));
 $home = new YarboHome($tmp);
 $purged = $home->purgeMatterBridgeShellNames($home->load());
-assert_true(!isset($purged['names']['9:1']), 'purge drops Homebridge name');
+assert_true(!isset($purged['names']['9:1']), 'purge drops Homebridge 28 name');
 assert_true(($purged['names']['9:2'] ?? '') === 'Hall Light', 'purge keeps accessory name');
 
 $commission = (string) file_get_contents($root . '/scripts/homebridge_matter_commission.php');
@@ -125,7 +130,9 @@ assert_true(!str_contains($commission, "\$names[\$id] = 'Homebridge'"), 'commiss
 assert_true(str_contains($commission, 'labelIsMatterBridgeShell'), 'commission clears leftover shell names');
 
 $agent = (string) file_get_contents($root . '/scripts/matter_agent.py');
-assert_true(str_contains($agent, 'looks_like_matter_bridge_shell'), 'agent filters bridge shell');
-assert_true(str_contains((string) file_get_contents($root . '/CHANGELOG.md'), '## [5.0.260]'), 'changelog 5.0.260');
+assert_true(str_contains($agent, 'label_is_matter_bridge_shell'), 'agent filters bridge shell');
+$js = (string) file_get_contents($root . '/public/assets/app.js');
+assert_true(str_contains($js, 'homeFilterBridgeShellDevices'), 'client also drops bridge shell tiles');
+assert_true(str_contains((string) file_get_contents($root . '/CHANGELOG.md'), '## [5.0.261]'), 'changelog 5.0.261');
 
 echo "test_homebridge_not_light.php OK\n";

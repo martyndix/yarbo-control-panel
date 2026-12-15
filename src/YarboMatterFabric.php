@@ -992,18 +992,38 @@ final class YarboMatterFabric
 
     public static function labelIsMatterBridgeShell(string $label): bool
     {
-        $low = strtolower(trim(preg_replace('/\s+/', ' ', $label) ?? $label));
+        $low = strtolower(trim(preg_replace('/\s+/u', ' ', $label) ?? $label));
+        // Strip common truncation / fancy punctuation so "Homebridge 28…" still matches.
+        $low = str_replace(["…", '...', '·', '•'], ' ', $low);
+        $low = strtolower(trim(preg_replace('/\s+/u', ' ', $low) ?? $low));
         if ($low === '') {
             return false;
         }
-        // Exact host names, plus "Homebridge 28" / "Homebridge 9:1" style id suffixes
-        // from commission / node labels. "Homebridge Lamp" still keeps its word suffix.
-        return (bool) preg_match(
-            '/^(homebridge|home\s*bridge|home\s*assistan(?:t)?|homeassistant|ha\s*bridge|matter\s*bridge)'
-            . '(\s+server)?'
-            . '(\s*[#:]?\s*[0-9a-f]{1,32}(:[0-9]{1,5})?)?$/',
-            $low
-        );
+        // Host token at the start. Anything after that is the bridge shell unless it
+        // clearly names an accessory (Homebridge Lamp / Living Room Light).
+        if (preg_match(
+            '/^(homebridge|home\s*bridge|home\s*assistan(?:t)?|homeassistant|ha\s*bridge|matter\s*bridge)\b(.*)$/',
+            $low,
+            $m
+        ) !== 1) {
+            return false;
+        }
+        $rest = trim((string) ($m[2] ?? ''));
+        if (str_starts_with($rest, 'server')) {
+            $rest = trim(substr($rest, strlen('server')));
+        }
+        if ($rest === '') {
+            return true;
+        }
+        if (preg_match(
+            '/\b(lamp|lamps|light|lights|bulb|bulbs|plug|plugs|outlet|outlets|switch|switches|dimmer|dimmers|sensor|sensors|motion|contact|heater|heaters|fan|fans|lock|locks|valve|cover|blind|blinds|curtain|speaker|camera|doorbell)\b/',
+            $rest
+        ) === 1) {
+            return false;
+        }
+
+        // Ids, versions, "matter", hyphens, punctuation — still the bridge host.
+        return true;
     }
 
     public static function isUnsupportedCluster(string $error): bool
