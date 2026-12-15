@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.262] - 2026-12-15
+
+### Changed
+- Settings tidy: **Appearance** is colour scheme + panel name only; **Connection** tab removed; Yarbo / Vestaboard / Powerwall / Lymow each hold their dashboard section visibility; **Recovery** opens the SD rescue pane (it no longer bounced to Connection).
+
 ## [5.0.261] - 2026-12-15
 
 ### Fixed

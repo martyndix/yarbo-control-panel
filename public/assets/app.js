@@ -526,7 +526,7 @@ let themeMediaQuery = null;
 let lastUpdateStatus = null;
 let updateConfirmResolver = null;
 
-const SETTINGS_PANES = ['connection', 'modules', 'yarbo', 'lymow', 'powerwall', 'home', 'unifi', 'vestaboard', 'papermono', 'appearance', 'updates'];
+const SETTINGS_PANES = ['modules', 'yarbo', 'lymow', 'powerwall', 'home', 'unifi', 'vestaboard', 'papermono', 'appearance', 'recovery', 'updates'];
 
 function syncBodyModalClass() {
     const open = [
@@ -679,9 +679,13 @@ function applyPanelVisibility(hidden) {
     });
 }
 
+function panelVisibilityInputs() {
+    return document.querySelectorAll('input[data-panel-visible]');
+}
+
 function syncPanelVisibilityCheckboxes(hidden) {
     const hiddenSet = new Set(hidden);
-    els.settingsPanelVisibility?.querySelectorAll('input[data-panel-visible]').forEach((input) => {
+    panelVisibilityInputs().forEach((input) => {
         const id = input.dataset.panelVisible;
         if (!id) return;
         input.checked = !hiddenSet.has(id);
@@ -693,7 +697,7 @@ function initPanelVisibility() {
     applyPanelVisibility(hidden);
     syncPanelVisibilityCheckboxes(hidden);
 
-    els.settingsPanelVisibility?.querySelectorAll('input[data-panel-visible]').forEach((input) => {
+    panelVisibilityInputs().forEach((input) => {
         input.addEventListener('change', () => {
             const id = input.dataset.panelVisible;
             if (!id) return;
@@ -15420,18 +15424,20 @@ function setSettingsError(message) {
 
 function settingsHashPane() {
     const hash = (location.hash || '').replace(/^#/, '');
-    if (hash === 'settings') return 'connection';
+    if (hash === 'settings') return 'appearance';
     if (hash.startsWith('settings/')) {
         const pane = hash.slice('settings/'.length);
         if (pane === 'cloud' || pane === 'rain') return 'yarbo';
-        return SETTINGS_PANES.includes(pane) ? pane : 'connection';
+        if (pane === 'connection') return 'appearance';
+        return SETTINGS_PANES.includes(pane) ? pane : 'appearance';
     }
     return null;
 }
 
 function showSettingsPane(pane, { updateHash = true } = {}) {
     if (pane === 'cloud' || pane === 'rain') pane = 'yarbo';
-    let id = SETTINGS_PANES.includes(pane) ? pane : 'connection';
+    if (pane === 'connection') pane = 'appearance';
+    let id = SETTINGS_PANES.includes(pane) ? pane : 'appearance';
     const section = document.querySelector(`[data-settings-pane="${id}"]`);
     if (section?.classList.contains('hidden')) {
         id = 'modules';
@@ -15443,7 +15449,7 @@ function showSettingsPane(pane, { updateHash = true } = {}) {
         el.classList.toggle('is-active', el.getAttribute('data-settings-nav') === id);
     });
     if (updateHash && settingsModalOpen) {
-        const next = id === 'connection' ? '#settings' : `#settings/${id}`;
+        const next = id === 'appearance' ? '#settings' : `#settings/${id}`;
         if (location.hash !== next) {
             history.replaceState(null, '', `${location.pathname}${location.search}${next}`);
         }
@@ -15457,6 +15463,9 @@ function showSettingsPane(pane, { updateHash = true } = {}) {
     }
     if (id === 'unifi') {
         loadUnifiDashboard({ silent: true });
+    }
+    if (id === 'recovery') {
+        void refreshSdRescueStatus();
     }
     if (id === 'updates') {
         startHostResourcesPolling();
@@ -15495,7 +15504,7 @@ function openSettingsModal(pane) {
     }
     const hashPane = typeof pane === 'string' ? pane : settingsHashPane();
     const start = hashPane
-        || (isUpdateAvailable(lastUpdateStatus) ? 'updates' : 'connection');
+        || (isUpdateAvailable(lastUpdateStatus) ? 'updates' : 'appearance');
     showSettingsPane(start);
     if (!alreadyOpen) {
         els.settingsHost?.focus();
@@ -20572,10 +20581,7 @@ els.mailOpen?.addEventListener('click', () => {
 document.querySelector('.settings-nav')?.addEventListener('click', (event) => {
     const btn = event.target.closest('[data-settings-nav]');
     if (!btn) return;
-    showSettingsPane(btn.getAttribute('data-settings-nav') || 'connection');
-    if (btn.getAttribute('data-settings-nav') === 'recovery') {
-        void refreshSdRescueStatus();
-    }
+    showSettingsPane(btn.getAttribute('data-settings-nav') || 'appearance');
 });
 
 function sdRescueSetUploadStatus(text, kind) {

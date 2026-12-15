@@ -99,6 +99,8 @@ $change = file_get_contents(dirname(__DIR__) . '/CHANGELOG.md') ?: '';
 $docs = file_get_contents(dirname(__DIR__) . '/deploy/pi-sd/README.md') ?: '';
 assert_true(str_contains($index, 'settings-sd-rescue-upload'), 'settings UI upload');
 assert_true(str_contains($index, 'data-settings-nav="recovery"'), 'settings nav Recovery');
+assert_true(!preg_match('/id="settings-recovery-section"[^>]*\bhidden\b/', $index), 'Recovery pane not class-hidden');
+assert_true(str_contains($js, "'recovery'"), 'SETTINGS_PANES includes recovery');
 assert_true(str_contains($js, 'uploadSdRescue'), 'JS upload handler');
 assert_true(str_contains($js, '/api/sd_rescue.php'), 'JS hits API');
 assert_true(str_contains($api, 'YarboSdRescue'), 'API wired');
