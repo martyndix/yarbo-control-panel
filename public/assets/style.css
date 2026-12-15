@@ -796,6 +796,25 @@ body.home-automations-open #panel-sections {
     box-sizing: border-box;
 }
 
+.settings-password-wrap {
+    display: flex;
+    gap: 0.5rem;
+    align-items: stretch;
+    width: 100%;
+}
+
+.settings-password-wrap input {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+}
+
+.settings-password-wrap .settings-password-toggle {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    align-self: stretch;
+}
+
 .settings-field select {
     appearance: none;
     -webkit-appearance: none;

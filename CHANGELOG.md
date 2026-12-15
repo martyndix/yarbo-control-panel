@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.263] - 2026-12-15
+
+### Added
+- Settings password fields have a **Show** button: tap to reveal the saved secret (Yarbo, Lymow, Powerwall, UniFi, Vestaboard, TaHoma, and typed Wi-Fi). **Hide** clears a revealed saved value again so Save still means “leave blank to keep”.
+
 ## [5.0.262] - 2026-12-15
 
 ### Changed

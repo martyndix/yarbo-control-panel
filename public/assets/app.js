@@ -15613,6 +15613,77 @@ async function loadCloudStatusHint() {
     }
 }
 
+function hideSettingsPasswordReveal(input) {
+    if (!(input instanceof HTMLInputElement)) return;
+    const btn = input.closest('.settings-password-wrap')?.querySelector('[data-password-toggle]');
+    if (input.dataset.revealed === '1') {
+        input.value = '';
+        delete input.dataset.revealed;
+    }
+    input.type = 'password';
+    if (btn instanceof HTMLButtonElement) {
+        btn.textContent = 'Show';
+        btn.setAttribute('aria-pressed', 'false');
+        btn.disabled = false;
+    }
+}
+
+function resetSettingsPasswordReveals() {
+    document.querySelectorAll('.settings-password-wrap input[data-reveal]').forEach((input) => {
+        hideSettingsPasswordReveal(input);
+    });
+}
+
+async function toggleSettingsPassword(btn) {
+    const wrap = btn.closest('.settings-password-wrap');
+    const input = wrap?.querySelector('input');
+    if (!(input instanceof HTMLInputElement) || !(btn instanceof HTMLButtonElement)) return;
+    if (input.type === 'text') {
+        hideSettingsPasswordReveal(input);
+        return;
+    }
+    const field = (input.getAttribute('data-reveal') || '').trim();
+    if (field && input.value === '') {
+        btn.disabled = true;
+        try {
+            const res = await fetch(`/api/settings.php?action=reveal&field=${encodeURIComponent(field)}`);
+            const data = await parseJsonResponse(res);
+            if (!data.ok) throw new Error(data.error || 'Could not load saved password');
+            if (data.set && data.value) {
+                input.value = String(data.value);
+                input.dataset.revealed = '1';
+            }
+            input.type = 'text';
+            btn.textContent = 'Hide';
+            btn.setAttribute('aria-pressed', 'true');
+        } catch (err) {
+            const message = err?.message || 'Could not load saved password';
+            if (document.getElementById('settings-error')) {
+                setSettingsError(message);
+            } else {
+                showToast(message, 'error');
+            }
+        } finally {
+            btn.disabled = false;
+        }
+        return;
+    }
+    input.type = 'text';
+    btn.textContent = 'Hide';
+    btn.setAttribute('aria-pressed', 'true');
+}
+
+function initSettingsPasswordToggles() {
+    document.querySelectorAll('[data-password-toggle]').forEach((btn) => {
+        if (!(btn instanceof HTMLButtonElement) || btn.dataset.bound === '1') return;
+        btn.dataset.bound = '1';
+        btn.addEventListener('click', (event) => {
+            event.preventDefault();
+            toggleSettingsPassword(btn);
+        });
+    });
+}
+
 async function loadSettings() {
     setSettingsError(null);
     try {
@@ -15812,6 +15883,7 @@ async function loadSettings() {
             }
         }
         applyConnectionWarnings(data);
+        resetSettingsPasswordReveals();
         if (!data.writable) {
             setSettingsError('config.php is not writable on the server.');
         }
@@ -22530,6 +22602,7 @@ document.body.addEventListener('click', async (event) => {
 initAppearance();
 initPaperMail();
 initUpdateConfirmModal();
+initSettingsPasswordToggles();
 // Do not wait on settings before the first status poll — that left the dashboard
 // on dashes while /api/settings.php finished, even when companions were ready.
 restoreVestaboardPreviewCache();
@@ -22793,6 +22866,7 @@ function applyHomeTahomaSettings(settings) {
     if (pin && !pin.value) pin.value = String(settings.pin || '');
     if (host && !host.value) host.value = String(settings.host || '');
     if (token) {
+        hideSettingsPasswordReveal(token);
         token.placeholder = settings.has_token
             ? 'Token saved — leave blank to keep it'
             : 'Paste the Developer Mode token';
