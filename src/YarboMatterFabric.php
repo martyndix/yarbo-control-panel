@@ -996,9 +996,12 @@ final class YarboMatterFabric
         if ($low === '') {
             return false;
         }
-
+        // Exact host names, plus "Homebridge 28" / "Homebridge 9:1" style id suffixes
+        // from commission / node labels. "Homebridge Lamp" still keeps its word suffix.
         return (bool) preg_match(
-            '/^(homebridge|home\s*bridge|home\s*assistan(?:t)?|homeassistant|ha\s*bridge|matter\s*bridge)(\s+server)?$/',
+            '/^(homebridge|home\s*bridge|home\s*assistan(?:t)?|homeassistant|ha\s*bridge|matter\s*bridge)'
+            . '(\s+server)?'
+            . '(\s*[#:]?\s*[0-9a-f]{1,32}(:[0-9]{1,5})?)?$/',
             $low
         );
     }

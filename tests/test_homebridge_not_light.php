@@ -17,12 +17,20 @@ function assert_true(bool $ok, string $message): void
 
 assert_true(YarboMatterFabric::labelIsMatterBridgeShell('Homebridge'), 'Homebridge label is shell');
 assert_true(YarboMatterFabric::labelIsMatterBridgeShell('Homebridge Server'), 'Homebridge Server is shell');
+assert_true(YarboMatterFabric::labelIsMatterBridgeShell('Homebridge 28'), 'Homebridge 28 id suffix is shell');
+assert_true(YarboMatterFabric::labelIsMatterBridgeShell('Homebridge 9:1'), 'Homebridge 9:1 is shell');
 assert_true(!YarboMatterFabric::labelIsMatterBridgeShell('Homebridge Lamp'), 'Homebridge Lamp is not shell');
 assert_true(YarboMatterFabric::looksLikeMatterBridgeShell([
     'name' => 'Homebridge',
     'source' => 'Homebridge',
     'product' => 'homebridge-matter',
 ]), 'Homebridge row is shell');
+assert_true(YarboMatterFabric::looksLikeMatterBridgeShell([
+    'name' => 'Homebridge 28',
+    'source' => 'Homebridge',
+    'kind' => 'light',
+    'colorable' => true,
+]), 'Homebridge 28 colour tile is shell');
 assert_true(!YarboMatterFabric::looksLikeMatterBridgeShell([
     'name' => 'Living Room',
     'source' => 'Homebridge',
@@ -118,6 +126,6 @@ assert_true(str_contains($commission, 'labelIsMatterBridgeShell'), 'commission c
 
 $agent = (string) file_get_contents($root . '/scripts/matter_agent.py');
 assert_true(str_contains($agent, 'looks_like_matter_bridge_shell'), 'agent filters bridge shell');
-assert_true(str_contains((string) file_get_contents($root . '/CHANGELOG.md'), '## [5.0.258]'), 'changelog 5.0.258');
+assert_true(str_contains((string) file_get_contents($root . '/CHANGELOG.md'), '## [5.0.260]'), 'changelog 5.0.260');
 
 echo "test_homebridge_not_light.php OK\n";
