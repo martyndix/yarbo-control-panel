@@ -7750,19 +7750,33 @@ def looks_like_leftover_hue_endpoint(
 def label_is_matter_bridge_shell(label: str) -> bool:
     """Homebridge / HA Matter host names — not accessories like 'Homebridge Lamp'.
 
-    Also matches id suffixes such as 'Homebridge 28' or 'Homebridge 9:1'.
+    Any suffix that is not a clear accessory word (Lamp, Light, Plug, …) counts as
+    the bridge host — including ids, versions, hyphens, and truncated labels.
     """
     low = re.sub(r"\s+", " ", (label or "").strip().lower())
+    low = low.replace("…", " ").replace("...", " ").replace("·", " ").replace("•", " ")
+    low = re.sub(r"\s+", " ", low).strip()
     if not low:
         return False
-    return bool(
-        re.fullmatch(
-            r"(homebridge|home\s*bridge|home\s*assistan(?:t)?|homeassistant|ha\s*bridge|matter\s*bridge)"
-            r"(\s+server)?"
-            r"(\s*[#:]?\s*[0-9a-f]{1,32}(:[0-9]{1,5})?)?",
-            low,
-        )
+    m = re.match(
+        r"^(homebridge|home\s*bridge|home\s*assistan(?:t)?|homeassistant|ha\s*bridge|matter\s*bridge)\b(.*)$",
+        low,
     )
+    if not m:
+        return False
+    rest = (m.group(2) or "").strip()
+    if rest.startswith("server"):
+        rest = rest[len("server") :].strip()
+    if not rest:
+        return True
+    if re.search(
+        r"\b(lamp|lamps|light|lights|bulb|bulbs|plug|plugs|outlet|outlets|switch|switches|"
+        r"dimmer|dimmers|sensor|sensors|motion|contact|heater|heaters|fan|fans|lock|locks|"
+        r"valve|cover|blind|blinds|curtain|speaker|camera|doorbell)\b",
+        rest,
+    ):
+        return False
+    return True
 
 
 def looks_like_matter_bridge_shell(row: dict[str, Any]) -> bool:

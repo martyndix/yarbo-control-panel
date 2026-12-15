@@ -5976,6 +5976,44 @@ function collectHomeSceneActions() {
     return actions;
 }
 
+function homeLabelIsMatterBridgeShell(label) {
+    let low = String(label || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    low = low.replace(/…/g, ' ').replace(/\.\.\./g, ' ').replace(/[·•]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!low) return false;
+    const m = low.match(/^(homebridge|home\s*bridge|home\s*assistan(?:t)?|homeassistant|ha\s*bridge|matter\s*bridge)\b(.*)$/);
+    if (!m) return false;
+    let rest = String(m[2] || '').trim();
+    if (rest.startsWith('server')) rest = rest.slice(6).trim();
+    if (!rest) return true;
+    if (/\b(lamp|lamps|light|lights|bulb|bulbs|plug|plugs|outlet|outlets|switch|switches|dimmer|dimmers|sensor|sensors|motion|contact|heater|heaters|fan|fans|lock|locks|valve|cover|blind|blinds|curtain|speaker|camera|doorbell)\b/.test(rest)) {
+        return false;
+    }
+    return true;
+}
+
+function homeLooksLikeMatterBridgeShell(d) {
+    if (!d || typeof d !== 'object') return false;
+    const name = String(d.name || '').trim();
+    const defaultName = String(d.default_name || '').trim();
+    if (name && homeLabelIsMatterBridgeShell(name)) return true;
+    if (defaultName && homeLabelIsMatterBridgeShell(defaultName)) return true;
+    if (!name && !defaultName) {
+        return homeLabelIsMatterBridgeShell(d.source) || homeLabelIsMatterBridgeShell(d.product);
+    }
+    return false;
+}
+
+/** Drop Homebridge / HA Matter host tiles that slipped past an older panel build. */
+function homeFilterBridgeShellDevices(data) {
+    if (!data || typeof data !== 'object') return data;
+    const devices = Array.isArray(data.devices) ? data.devices.filter((d) => !homeLooksLikeMatterBridgeShell(d)) : data.devices;
+    const hidden = Array.isArray(data.hidden_devices)
+        ? data.hidden_devices.filter((d) => !homeLooksLikeMatterBridgeShell(d))
+        : data.hidden_devices;
+    if (devices === data.devices && hidden === data.hidden_devices) return data;
+    return { ...data, devices, hidden_devices: hidden };
+}
+
 function homeIsUnifi(d) {
     return d?.source === 'unifi' || String(d?.id || '').startsWith('unifi:');
 }
@@ -7273,6 +7311,7 @@ function homeSameIds(a, b) {
 }
 
 function patchHomeDashboard(data) {
+    data = homeFilterBridgeShellDevices(data);
     applyHomeSetupUi(data);
     applyHomeManageUi();
     const shownVisible = homeDomIds('#home-devices [data-home-id]');
@@ -8577,6 +8616,7 @@ function renderPanelWeather(weather) {
 }
 
 function renderHomeDashboard(data, opts = {}) {
+    data = homeFilterBridgeShellDevices(data);
     applyHomeSetupUi(data);
     applyHomeManageUi();
     if (data?.weather) renderPanelWeather(data.weather);
