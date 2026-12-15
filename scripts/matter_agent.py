@@ -7748,14 +7748,18 @@ def looks_like_leftover_hue_endpoint(
 
 
 def label_is_matter_bridge_shell(label: str) -> bool:
-    """Exact Homebridge / HA Matter host names — not accessories like 'Homebridge Lamp'."""
+    """Homebridge / HA Matter host names — not accessories like 'Homebridge Lamp'.
+
+    Also matches id suffixes such as 'Homebridge 28' or 'Homebridge 9:1'.
+    """
     low = re.sub(r"\s+", " ", (label or "").strip().lower())
     if not low:
         return False
     return bool(
         re.fullmatch(
             r"(homebridge|home\s*bridge|home\s*assistan(?:t)?|homeassistant|ha\s*bridge|matter\s*bridge)"
-            r"(\s+server)?",
+            r"(\s+server)?"
+            r"(\s*[#:]?\s*[0-9a-f]{1,32}(:[0-9]{1,5})?)?",
             low,
         )
     )
