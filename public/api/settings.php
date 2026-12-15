@@ -13,6 +13,7 @@ use Yarbo\YarboMqttAgentClient;
 use Yarbo\YarboPowerwall;
 use Yarbo\YarboDockLightsSettings;
 use Yarbo\YarboRainSettings;
+use Yarbo\YarboTahoma;
 use Yarbo\YarboUnifi;
 use Yarbo\YarboRobotName;
 use Yarbo\YarboVestaboard;
@@ -32,7 +33,69 @@ $dockLightsSettings = new YarboDockLightsSettings($dataDir);
 $robotName = new YarboRobotName($projectRoot);
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
+/**
+ * Return one saved secret for Settings Show. Trusted LAN panel only.
+ *
+ * @return array{ok: bool, field?: string, value?: string, set?: bool, error?: string}
+ */
+function settings_reveal_secret(string $projectRoot, string $field): array
+{
+    $field = trim($field);
+    $cloudSettings = new YarboCloudSettings($projectRoot . '/data');
+    $map = [
+        'cloud_password' => static function () use ($cloudSettings): string {
+            return (string) ($cloudSettings->load()['password'] ?? '');
+        },
+        'lymow_password' => static function () use ($projectRoot): string {
+            return (string) ((new YarboLymow($projectRoot))->load()['password'] ?? '');
+        },
+        'powerwall_client_secret' => static function () use ($projectRoot): string {
+            return (string) ((new YarboPowerwall($projectRoot))->load()['client_secret'] ?? '');
+        },
+        'powerwall_refresh_token' => static function () use ($projectRoot): string {
+            return (string) ((new YarboPowerwall($projectRoot))->load()['refresh_token'] ?? '');
+        },
+        'powerwall_gateway_password' => static function () use ($projectRoot): string {
+            return (string) ((new YarboPowerwall($projectRoot))->load()['gateway_password'] ?? '');
+        },
+        'unifi_protect_api_key' => static function () use ($projectRoot): string {
+            return (string) ((new YarboUnifi($projectRoot))->load()['protect_api_key'] ?? '');
+        },
+        'unifi_protect_password' => static function () use ($projectRoot): string {
+            return (string) ((new YarboUnifi($projectRoot))->load()['protect_password'] ?? '');
+        },
+        'unifi_access_token' => static function () use ($projectRoot): string {
+            return (string) ((new YarboUnifi($projectRoot))->load()['access_token'] ?? '');
+        },
+        'vestaboard_api_key' => static function () use ($projectRoot): string {
+            return (string) ((new YarboVestaboard($projectRoot))->load()['api_key'] ?? '');
+        },
+        'vestaboard_cloud_token' => static function () use ($projectRoot): string {
+            return (string) ((new YarboVestaboard($projectRoot))->load()['cloud_token'] ?? '');
+        },
+        'tahoma_token' => static function () use ($projectRoot): string {
+            return (string) ((new YarboTahoma($projectRoot))->load()['token'] ?? '');
+        },
+    ];
+    if (!isset($map[$field])) {
+        return ['ok' => false, 'error' => 'Unknown secret'];
+    }
+    $value = $map[$field]();
+
+    return [
+        'ok' => true,
+        'field' => $field,
+        'value' => $value,
+        'set' => $value !== '',
+    ];
+}
+
 if ($method === 'GET') {
+    $action = (string) ($_GET['action'] ?? '');
+    if ($action === 'reveal') {
+        json_response(settings_reveal_secret($projectRoot, (string) ($_GET['field'] ?? '')));
+    }
+
     $includeCloudStatus = isset($_GET['cloud_status']) && $_GET['cloud_status'] !== '0';
     json_response([
         'ok' => true,

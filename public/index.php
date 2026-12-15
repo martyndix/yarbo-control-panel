@@ -726,7 +726,10 @@ $config = require dirname(__DIR__) . '/config.php';
                         </label>
                         <label class="settings-field">
                             <span class="label">Developer Mode token</span>
-                            <input type="password" id="home-tahoma-token" autocomplete="new-password" placeholder="Leave blank to keep the saved token">
+                            <span class="settings-password-wrap">
+                                <input type="password" id="home-tahoma-token" autocomplete="new-password" placeholder="Leave blank to keep the saved token" data-reveal="tahoma_token">
+                                <button type="button" class="btn btn-secondary settings-password-toggle" data-password-toggle aria-pressed="false">Show</button>
+                            </span>
                         </label>
                         <button type="button" class="btn" id="home-tahoma-load">Load covers</button>
                     </div>
@@ -1049,7 +1052,10 @@ $config = require dirname(__DIR__) . '/config.php';
                             </label>
                             <label class="settings-field">
                                 <span class="label">Yarbo account password</span>
-                                <input type="password" id="settings-cloud-password" name="cloud_password" autocomplete="current-password" placeholder="Leave blank to keep saved password">
+                                <span class="settings-password-wrap">
+                                    <input type="password" id="settings-cloud-password" name="cloud_password" autocomplete="current-password" placeholder="Leave blank to keep saved password" data-reveal="cloud_password">
+                                    <button type="button" class="btn btn-secondary settings-password-toggle" data-password-toggle aria-pressed="false">Show</button>
+                                </span>
                             </label>
                             <p class="hint">After you change the serial or account, Save restarts the cloud agent so Controller On talks to the right robot.</p>
                             <label class="settings-field">
@@ -1150,7 +1156,10 @@ $config = require dirname(__DIR__) . '/config.php';
                             </label>
                             <label class="settings-field">
                                 <span class="label">Lymow password</span>
-                                <input type="password" id="settings-lymow-password" name="lymow_password" autocomplete="new-password" placeholder="Leave blank to keep the saved password">
+                                <span class="settings-password-wrap">
+                                    <input type="password" id="settings-lymow-password" name="lymow_password" autocomplete="new-password" placeholder="Leave blank to keep the saved password" data-reveal="lymow_password">
+                                    <button type="button" class="btn btn-secondary settings-password-toggle" data-password-toggle aria-pressed="false">Show</button>
+                                </span>
                             </label>
                             <label class="settings-field">
                                 <span class="label">Region</span>
@@ -1234,11 +1243,17 @@ $config = require dirname(__DIR__) . '/config.php';
                                 </label>
                                 <label class="settings-field">
                                     <span class="label">Client secret</span>
-                                    <input type="password" id="settings-powerwall-client-secret" name="powerwall_client_secret" autocomplete="off" placeholder="Leave blank to keep the saved secret">
+                                    <span class="settings-password-wrap">
+                                        <input type="password" id="settings-powerwall-client-secret" name="powerwall_client_secret" autocomplete="off" placeholder="Leave blank to keep the saved secret" data-reveal="powerwall_client_secret">
+                                        <button type="button" class="btn btn-secondary settings-password-toggle" data-password-toggle aria-pressed="false">Show</button>
+                                    </span>
                                 </label>
                                 <label class="settings-field">
                                     <span class="label">Refresh token (optional)</span>
-                                    <input type="password" id="settings-powerwall-refresh" name="powerwall_refresh_token" autocomplete="off" placeholder="Leave blank to keep the saved token">
+                                    <span class="settings-password-wrap">
+                                        <input type="password" id="settings-powerwall-refresh" name="powerwall_refresh_token" autocomplete="off" placeholder="Leave blank to keep the saved token" data-reveal="powerwall_refresh_token">
+                                        <button type="button" class="btn btn-secondary settings-password-toggle" data-password-toggle aria-pressed="false">Show</button>
+                                    </span>
                                 </label>
                                 <label class="settings-field">
                                     <span class="label">Energy site ID (optional)</span>
@@ -1261,7 +1276,10 @@ $config = require dirname(__DIR__) . '/config.php';
                                 </label>
                                 <label class="settings-field">
                                     <span class="label">Customer password</span>
-                                    <input type="password" id="settings-powerwall-password" name="powerwall_gateway_password" autocomplete="new-password" placeholder="Leave blank to keep the saved password">
+                                    <span class="settings-password-wrap">
+                                        <input type="password" id="settings-powerwall-password" name="powerwall_gateway_password" autocomplete="new-password" placeholder="Leave blank to keep the saved password" data-reveal="powerwall_gateway_password">
+                                        <button type="button" class="btn btn-secondary settings-password-toggle" data-password-toggle aria-pressed="false">Show</button>
+                                    </span>
                                 </label>
                             </div>
                             <p id="settings-powerwall-health" class="hint hidden" role="status"></p>
@@ -1344,7 +1362,10 @@ $config = require dirname(__DIR__) . '/config.php';
                             </label>
                             <label class="settings-field">
                                 <span class="label">Protect API key</span>
-                                <input type="password" id="settings-unifi-protect-key" name="unifi_protect_api_key" autocomplete="new-password" placeholder="Leave blank to keep the saved key">
+                                <span class="settings-password-wrap">
+                                    <input type="password" id="settings-unifi-protect-key" name="unifi_protect_api_key" autocomplete="new-password" placeholder="Leave blank to keep the saved key" data-reveal="unifi_protect_api_key">
+                                    <button type="button" class="btn btn-secondary settings-password-toggle" data-password-toggle aria-pressed="false">Show</button>
+                                </span>
                             </label>
                             <label class="settings-field">
                                 <span class="label">Protect local username (optional)</span>
@@ -1352,12 +1373,18 @@ $config = require dirname(__DIR__) . '/config.php';
                             </label>
                             <label class="settings-field">
                                 <span class="label">Protect local password (optional)</span>
-                                <input type="password" id="settings-unifi-protect-password" name="unifi_protect_password" autocomplete="new-password" placeholder="Leave blank to keep the saved password">
+                                <span class="settings-password-wrap">
+                                    <input type="password" id="settings-unifi-protect-password" name="unifi_protect_password" autocomplete="new-password" placeholder="Leave blank to keep the saved password" data-reveal="unifi_protect_password">
+                                    <button type="button" class="btn btn-secondary settings-password-toggle" data-password-toggle aria-pressed="false">Show</button>
+                                </span>
                             </label>
                             <p class="hint">Local UniFi OS admin is also used for floodlight force-on when the API key alone is not enough, and for Speakers volume (the public Protect API cannot set camera speaker level).</p>
                             <label class="settings-field">
                                 <span class="label">Access API token</span>
-                                <input type="password" id="settings-unifi-access-token" name="unifi_access_token" autocomplete="new-password" placeholder="Leave blank to keep the saved token">
+                                <span class="settings-password-wrap">
+                                    <input type="password" id="settings-unifi-access-token" name="unifi_access_token" autocomplete="new-password" placeholder="Leave blank to keep the saved token" data-reveal="unifi_access_token">
+                                    <button type="button" class="btn btn-secondary settings-password-toggle" data-password-toggle aria-pressed="false">Show</button>
+                                </span>
                             </label>
                             <label class="settings-field settings-checkbox">
                                 <input type="checkbox" id="settings-unifi-access-standalone" name="unifi_access_standalone">
@@ -1469,7 +1496,10 @@ $config = require dirname(__DIR__) . '/config.php';
                                 </label>
                                 <label class="settings-field">
                                     <span class="label">Local API key</span>
-                                    <input type="password" id="settings-vestaboard-key" name="vestaboard_api_key" autocomplete="off" placeholder="Leave blank to keep the saved key">
+                                    <span class="settings-password-wrap">
+                                        <input type="password" id="settings-vestaboard-key" name="vestaboard_api_key" autocomplete="off" placeholder="Leave blank to keep the saved key" data-reveal="vestaboard_api_key">
+                                        <button type="button" class="btn btn-secondary settings-password-toggle" data-password-toggle aria-pressed="false">Show</button>
+                                    </span>
                                 </label>
                                 <p class="hint">The Local API key is not in the Vestaboard app. Request a one-time enablement token from Vestaboard’s <a href="https://www.vestaboard.com/local-api" target="_blank" rel="noopener">Local API request form</a> (the Note must be paired and online). Vestaboard emails that token; it is <strong>not</strong> the key. On the same LAN, exchange it once:</p>
                                 <p class="hint"><code>curl -X POST -H "X-Vestaboard-Local-Api-Enablement-Token: YOUR_EMAIL_TOKEN" http://vestaboard.local:7000/local-api/enablement</code></p>
@@ -1478,7 +1508,10 @@ $config = require dirname(__DIR__) . '/config.php';
                                 <div id="settings-vestaboard-cloud-fields" class="hidden">
                                 <label class="settings-field">
                                     <span class="label">Cloud API token</span>
-                                    <input type="password" id="settings-vestaboard-cloud-token" name="vestaboard_cloud_token" autocomplete="off" placeholder="Leave blank to keep the saved token">
+                                    <span class="settings-password-wrap">
+                                        <input type="password" id="settings-vestaboard-cloud-token" name="vestaboard_cloud_token" autocomplete="off" placeholder="Leave blank to keep the saved token" data-reveal="vestaboard_cloud_token">
+                                        <button type="button" class="btn btn-secondary settings-password-toggle" data-password-toggle aria-pressed="false">Show</button>
+                                    </span>
                                 </label>
                                 <p class="hint">Create a token in the Vestaboard app (<strong>Settings → Advanced</strong>) or the <a href="https://web.vestaboard.com/" target="_blank" rel="noopener">web app</a> API tab. Enable <strong>Read</strong> and <strong>Write</strong>. The token is shown once. Official docs: <a href="https://docs.vestaboard.com/docs/read-write-api/introduction/" target="_blank" rel="noopener">Cloud API</a> and <a href="https://docs.vestaboard.com/docs/read-write-api/authentication/" target="_blank" rel="noopener">authentication</a>. Test uses Read; Send uses Write. Quiet hours in the Vestaboard app can drop Cloud writes.</p>
                                 </div>
@@ -1611,7 +1644,10 @@ $config = require dirname(__DIR__) . '/config.php';
                             </label>
                             <label class="settings-field">
                                 <span class="label">Wi-Fi password</span>
-                                <input type="password" id="papermono-wifi-password" name="papermono_wifi_password" autocomplete="new-password" placeholder="2.4 GHz only — these tablets have no 5 GHz">
+                                <span class="settings-password-wrap">
+                                    <input type="password" id="papermono-wifi-password" name="papermono_wifi_password" autocomplete="new-password" placeholder="2.4 GHz only — these tablets have no 5 GHz">
+                                    <button type="button" class="btn btn-secondary settings-password-toggle" data-password-toggle aria-pressed="false">Show</button>
+                                </span>
                             </label>
                             <label class="settings-field">
                                 <span class="label">Panel URL (this Pi’s LAN address — not your public subdomain)</span>
