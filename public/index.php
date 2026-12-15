@@ -1015,7 +1015,6 @@ $config = require dirname(__DIR__) . '/config.php';
                     </div>
                     <div class="settings-page-layout">
                     <nav class="settings-nav" aria-label="Settings sections">
-                        <button type="button" class="settings-nav-btn is-active" data-settings-nav="connection">Connection</button>
                         <button type="button" class="settings-nav-btn" data-settings-nav="modules">Modules</button>
                         <button type="button" class="settings-nav-btn hidden" data-settings-nav="yarbo">Yarbo</button>
                         <button type="button" class="settings-nav-btn hidden" data-settings-nav="lymow">Lymow</button>
@@ -1024,28 +1023,11 @@ $config = require dirname(__DIR__) . '/config.php';
                         <button type="button" class="settings-nav-btn hidden" data-settings-nav="unifi">UniFi</button>
                         <button type="button" class="settings-nav-btn" data-settings-nav="vestaboard">Vestaboard</button>
                         <button type="button" class="settings-nav-btn" data-settings-nav="papermono">E-paper</button>
-                        <button type="button" class="settings-nav-btn" data-settings-nav="appearance">Appearance</button>
+                        <button type="button" class="settings-nav-btn is-active" data-settings-nav="appearance">Appearance</button>
                         <button type="button" class="settings-nav-btn" data-settings-nav="recovery">Recovery</button>
                         <button type="button" class="settings-nav-btn" data-settings-nav="updates">Updates</button>
                     </nav>
                     <div class="settings-page-pane">
-                        <section class="settings-section is-active" id="settings-connection-section" data-settings-pane="connection">
-                            <h3 class="settings-subtitle">Connection</h3>
-                            <label class="settings-field">
-                                <span class="label">Panel name</span>
-                                <input
-                                    type="text"
-                                    id="settings-house-name"
-                                    name="house_name"
-                                    maxlength="48"
-                                    placeholder="e.g. 28LPC"
-                                    autocomplete="off"
-                                    spellcheck="true"
-                                >
-                            </label>
-                            <p class="hint">Shown as the title. <strong>28LPC</strong> becomes <strong>28LPC Control Panel</strong>. Leave blank for <strong>Control Panel</strong>.</p>
-                        </section>
-
                         <section class="settings-section hidden" id="settings-yarbo-section" data-settings-pane="yarbo">
                             <h3 class="settings-subtitle">Yarbo</h3>
                             <p class="hint">Controls use <strong>Yarbo cloud MQTT</strong> with your app account (recent firmware closed LAN port 1883). Serial + account login are required. Maps and plans also use this account.</p>
@@ -1106,6 +1088,21 @@ $config = require dirname(__DIR__) . '/config.php';
                                 <input type="checkbox" id="settings-yarbo-dock-lights" name="yarbo_dock_lights">
                                 <span class="label">Auto lights off dock (sunset → sunrise)</span>
                             </label>
+                            <fieldset class="settings-panel-visibility" id="settings-panel-visibility">
+                                <legend class="label">Yarbo dashboard sections</legend>
+                                <p class="hint settings-panel-visibility-hint">Uncheck a section to hide it from the Yarbo dashboard. Saved in this browser only.</p>
+                                <div class="settings-panel-visibility-grid">
+                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="status" checked><span>Status</span></label>
+                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="diagnostics" checked><span>Diagnostics</span></label>
+                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="map" checked><span>Location map</span></label>
+                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="cameras" checked><span>Cameras</span></label>
+                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="drive" checked><span>Manual drive</span></label>
+                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="plans" checked><span>Work plans</span></label>
+                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="waypoints" checked><span>Waypoints</span></label>
+                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="head" checked><span>Head controls</span></label>
+                                </div>
+                            </fieldset>
+                            <button type="button" class="btn btn-secondary" id="settings-reset-layout">Reset dashboard layout</button>
                         </section>
 
                         <section class="settings-section" id="settings-modules-section" data-settings-pane="modules">
@@ -1194,6 +1191,11 @@ $config = require dirname(__DIR__) . '/config.php';
                                     <button type="button" class="btn btn-secondary" id="settings-lymow-oauth-login">Complete Apple / Google sign-in</button>
                                 </div>
                             </details>
+                            <fieldset class="settings-panel-visibility">
+                                <legend class="label">Dashboard</legend>
+                                <p class="hint settings-panel-visibility-hint">Uncheck to hide the Lymow card on the main dashboard. Saved in this browser only.</p>
+                                <label class="settings-checkbox"><input type="checkbox" data-panel-visible="lymow" checked><span>Show Lymow section</span></label>
+                            </fieldset>
                         </section>
 
                         <section class="settings-section hidden" id="settings-powerwall-section" data-settings-pane="powerwall">
@@ -1267,6 +1269,11 @@ $config = require dirname(__DIR__) . '/config.php';
                             <div class="settings-update-actions">
                                 <button type="button" class="btn btn-secondary" id="settings-powerwall-test">Test Powerwall</button>
                             </div>
+                            <fieldset class="settings-panel-visibility">
+                                <legend class="label">Dashboard</legend>
+                                <p class="hint settings-panel-visibility-hint">Uncheck to hide the Powerwall card on the main dashboard. Saved in this browser only.</p>
+                                <label class="settings-checkbox"><input type="checkbox" data-panel-visible="powerwall" checked><span>Show Powerwall section</span></label>
+                            </fieldset>
                         </section>
 
                         <section class="settings-section hidden" id="settings-home-section" data-settings-pane="home">
@@ -1562,6 +1569,11 @@ $config = require dirname(__DIR__) . '/config.php';
                                     <button type="button" class="btn btn-secondary" id="settings-vestaboard-send">Send now</button>
                                 </div>
                             </div>
+                            <fieldset class="settings-panel-visibility">
+                                <legend class="label">Dashboard</legend>
+                                <p class="hint settings-panel-visibility-hint">Uncheck to hide the Vestaboard Note section on the main dashboard. Saved in this browser only.</p>
+                                <label class="settings-checkbox"><input type="checkbox" data-panel-visible="vestaboard" checked><span>Show Vestaboard Note section</span></label>
+                            </fieldset>
                         </section>
 
                         <section class="settings-section" id="settings-papermono-section" data-settings-pane="papermono">
@@ -2377,9 +2389,9 @@ $config = require dirname(__DIR__) . '/config.php';
                             <div id="papermono-devices" class="papermono-device-list"><p class="hint">None yet.</p></div>
                         </section>
 
-                        <section class="settings-section" id="settings-appearance-section" data-settings-pane="appearance">
+                        <section class="settings-section is-active" id="settings-appearance-section" data-settings-pane="appearance">
                             <h3 class="settings-subtitle">Appearance</h3>
-                            <p class="hint">Theme and dashboard layout are saved in this browser only.</p>
+                            <p class="hint">Colour scheme is saved in this browser only. Panel name is saved on the Pi.</p>
                             <fieldset class="settings-theme-fieldset">
                                 <legend class="label">Colour scheme</legend>
                                 <label class="settings-inline-radio">
@@ -2395,27 +2407,22 @@ $config = require dirname(__DIR__) . '/config.php';
                                     <span>Auto (system)</span>
                                 </label>
                             </fieldset>
-                            <fieldset class="settings-panel-visibility" id="settings-panel-visibility">
-                                <legend class="label">Visible sections</legend>
-                                <p class="hint settings-panel-visibility-hint">Uncheck a section to hide it from the dashboard.</p>
-                                <div class="settings-panel-visibility-grid">
-                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="status" checked><span>Status</span></label>
-                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="vestaboard" checked><span>Vestaboard Note</span></label>
-                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="diagnostics" checked><span>Diagnostics</span></label>
-                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="map" checked><span>Location map</span></label>
-                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="cameras" checked><span>Cameras</span></label>
-                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="drive" checked><span>Manual drive</span></label>
-                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="plans" checked><span>Work plans</span></label>
-                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="waypoints" checked><span>Waypoints</span></label>
-                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="head" checked><span>Head controls</span></label>
-                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="powerwall" checked><span>Powerwall</span></label>
-                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="lymow" checked><span>Lymow</span></label>
-                                </div>
-                            </fieldset>
-                            <button type="button" class="btn btn-secondary" id="settings-reset-layout">Reset dashboard layout</button>
+                            <label class="settings-field">
+                                <span class="label">Panel name</span>
+                                <input
+                                    type="text"
+                                    id="settings-house-name"
+                                    name="house_name"
+                                    maxlength="48"
+                                    placeholder="e.g. 28LPC"
+                                    autocomplete="off"
+                                    spellcheck="true"
+                                >
+                            </label>
+                            <p class="hint">Shown as the title. <strong>28LPC</strong> becomes <strong>28LPC Control Panel</strong>. Leave blank for <strong>Control Panel</strong>.</p>
                         </section>
 
-                        <section class="settings-section hidden" id="settings-recovery-section" data-settings-pane="recovery">
+                        <section class="settings-section" id="settings-recovery-section" data-settings-pane="recovery">
                             <h3 class="settings-subtitle">SD card rescue</h3>
                             <p class="hint">After <code>pi_sd_rescue_mac.sh</code> on your Mac, zip the Desktop rescue folder (or use the zip it writes) and upload it here. This restores Home rooms/scenes, UniFi / TaHoma / Hisense / Powerwall / Vestaboard / Paper / hub / cloud logins from <code>data/</code>, and optionally the Matter fabric — without scp. Prefer <strong>stable IDs only</strong> for Home after a blank SD.</p>
                             <label class="settings-field">
