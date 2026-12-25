@@ -6334,6 +6334,8 @@ function homeKindLabel(d) {
             return 'Vacuum';
         case 'plug':
             return 'Plug';
+        case 'relay':
+            return 'Relay';
         case 'switch':
             return homeSwitchIsLoadRelay(d) ? 'Light' : 'Switch';
         case 'button':
@@ -7420,6 +7422,9 @@ function applyHomeManageUi() {
     const card = document.getElementById('home-card');
     const btn = document.getElementById('home-manage-toggle');
     card?.classList.toggle('home-card--manage', homeManageOpen);
+    if (!homeManageOpen) {
+        collapseSettingsFolds(document.getElementById('home-card'));
+    }
     syncHomeDoorsTileChecks(homeDoorsTileEnabled(homeDash), homeDoorsTileSensorsEnabled(homeDash));
     if (btn) {
         btn.setAttribute('aria-pressed', homeManageOpen ? 'true' : 'false');
@@ -8278,7 +8283,9 @@ function homeDeviceActionsHtml(d, bright, color) {
     const tod = homeCanAdaptive(d)
         ? `<label class="home-adaptive" title="Warm at night, cooler in the day"><input type="checkbox" data-home-adaptive="${escapeHtml(d.id)}" ${adaptive ? 'checked' : ''}> Time of day</label>`
         : '';
-    const electrical = String(d.kind || '') === 'plug' ? homePlugElectricalMetaHtml(d) : '';
+    const electrical = (String(d.kind || '') === 'plug' || d.power_w != null || d.voltage_v != null || d.current_a != null)
+        ? homePlugElectricalMetaHtml(d)
+        : '';
     const pendingOff = String(d.kind || '') === 'plug' && Boolean(d.motor_pending_off) && on;
     const toggleLabel = pendingOff ? 'Cancel off' : (on ? 'Off' : 'On');
     const pendingChip = pendingOff
@@ -9466,6 +9473,7 @@ function bindHomeDashboard() {
         if (homeDash) renderHomeDashboard(homeDash);
         if (homeManageOpen) {
             void loadHomeTahomaSettings();
+            void loadHomeLanSettings();
         } else {
             // Wait for in-flight rename/room saves before refreshing from disk.
             await homeMetaSaveChain.catch(() => {});
@@ -12721,6 +12729,7 @@ function homeAutoTypeLabel(d) {
     if (kind === 'heater') return 'Heater';
     if (kind === 'vacuum') return 'Vacuum';
     if (kind === 'plug') return 'Plug';
+    if (kind === 'relay') return String(d.product || '').trim() || 'Relay';
     if (kind === 'switch') return homeSwitchIsLoadRelay(d) ? 'Light' : 'Switch';
     if (kind === 'button') return 'Button';
     if (kind === 'tv') return 'TV';
@@ -15511,6 +15520,119 @@ function openSettingsModal(pane) {
     }
 }
 
+function setSettingsFoldOpen(fold, open) {
+    if (!fold) return;
+    const title = fold.querySelector(':scope > .settings-fold-head > .settings-fold-title, :scope > .settings-fold-title');
+    const body = fold.querySelector(':scope > .settings-fold-body');
+    fold.classList.toggle('is-open', open);
+    if (title) title.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (body) body.hidden = !open;
+}
+
+function openSettingsFoldFor(node) {
+    let fold = node?.closest?.('.settings-fold') || null;
+    while (fold) {
+        setSettingsFoldOpen(fold, true);
+        fold = fold.parentElement?.closest?.('.settings-fold') || null;
+    }
+}
+
+function collapseSettingsFolds(root) {
+    root?.querySelectorAll?.('.settings-fold').forEach((fold) => setSettingsFoldOpen(fold, false));
+}
+
+function wireSettingsFoldTitle(title, fold) {
+    if (!title || title.dataset.foldWired === '1') return;
+    title.dataset.foldWired = '1';
+    title.classList.add('settings-fold-title');
+    title.setAttribute('role', 'button');
+    title.tabIndex = 0;
+    const toggle = () => setSettingsFoldOpen(fold, !fold.classList.contains('is-open'));
+    title.addEventListener('click', (event) => {
+        if (event.target.closest?.('.info-tip-btn, a, button, input, select, textarea')) return;
+        toggle();
+    });
+    title.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        toggle();
+    });
+}
+
+function foldHeadingIntoSection(heading, bodyNodes) {
+    const fold = document.createElement('div');
+    fold.className = 'settings-fold';
+    const head = document.createElement('div');
+    head.className = 'settings-fold-head';
+    const body = document.createElement('div');
+    body.className = 'settings-fold-body';
+    const bodyId = `settings-fold-${Math.random().toString(36).slice(2, 9)}`;
+    body.id = bodyId;
+    heading.parentNode.insertBefore(fold, heading);
+    head.appendChild(heading);
+    const tip = heading.querySelector(':scope > .info-tip-btn');
+    if (tip) head.appendChild(tip);
+    fold.appendChild(head);
+    bodyNodes.forEach((node) => body.appendChild(node));
+    fold.appendChild(body);
+    heading.setAttribute('aria-controls', bodyId);
+    wireSettingsFoldTitle(heading, fold);
+    setSettingsFoldOpen(fold, false);
+    return fold;
+}
+
+function foldDirectHeadings(root) {
+    if (!root || root.dataset.folded === '1') return;
+    root.dataset.folded = '1';
+    const kids = [...root.children];
+    let i = 0;
+    while (i < kids.length) {
+        const el = kids[i];
+        if (!el.matches?.('h3.settings-subtitle, h4.settings-subtitle')) {
+            i += 1;
+            continue;
+        }
+        const bodyNodes = [];
+        let j = i + 1;
+        while (j < kids.length && !kids[j].matches?.('h3.settings-subtitle, h4.settings-subtitle, .home-backup, .settings-fold')) {
+            bodyNodes.push(kids[j]);
+            j += 1;
+        }
+        foldHeadingIntoSection(el, bodyNodes);
+        i = j;
+    }
+}
+
+function foldHomeAddSections() {
+    document.querySelectorAll('.home-add-section').forEach((section) => {
+        if (section.dataset.folded === '1') return;
+        const title = section.querySelector(':scope > .home-add-section-title');
+        if (!title) return;
+        section.dataset.folded = '1';
+        section.classList.add('settings-fold');
+        const body = document.createElement('div');
+        body.className = 'settings-fold-body';
+        const bodyId = `home-fold-${Math.random().toString(36).slice(2, 9)}`;
+        body.id = bodyId;
+        [...section.children].forEach((child) => {
+            if (child !== title) body.appendChild(child);
+        });
+        section.appendChild(body);
+        title.setAttribute('aria-controls', bodyId);
+        wireSettingsFoldTitle(title, section);
+        setSettingsFoldOpen(section, false);
+    });
+}
+
+function initSettingsSectionFolds() {
+    document.querySelectorAll('#settings-page .settings-section').forEach((pane) => foldDirectHeadings(pane));
+    foldHomeAddSections();
+    foldDirectHeadings(document.getElementById('home-hidden-wrap'));
+    foldDirectHeadings(document.getElementById('home-scenes-block'));
+    foldDirectHeadings(document.querySelector('.home-backup'));
+    foldDirectHeadings(document.querySelector('.home-manage-extras'));
+}
+
 function closeSettingsModal() {
     if (!els.settingsModal) return;
     stopHostResourcesPolling();
@@ -15526,6 +15648,7 @@ function closeSettingsModal() {
     setCloudTestResult(null);
     setConnectionTestResult(null);
     setUpdateResult(null);
+    collapseSettingsFolds(document.getElementById('settings-page'));
     if ((location.hash || '').startsWith('#settings')) {
         history.replaceState(null, '', `${location.pathname}${location.search}`);
     }
@@ -18292,6 +18415,7 @@ function showSettingsReleaseNotes(data, showPanel = true) {
     els.settingsUpdateNotes.innerHTML = `<h4 class="settings-update-notes-title">${escapeHtml(heading)}</h4>${renderReleaseNotesHtml(data?.release_notes)}`;
     els.settingsUpdateNotes.classList.toggle('hidden', !showPanel);
     if (showPanel) {
+        openSettingsFoldFor(els.settingsUpdateNotes);
         els.settingsUpdateNotes.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
 }
@@ -22603,6 +22727,7 @@ initAppearance();
 initPaperMail();
 initUpdateConfirmModal();
 initSettingsPasswordToggles();
+initSettingsSectionFolds();
 // Do not wait on settings before the first status poll — that left the dashboard
 // on dashes while /api/settings.php finished, even when companions were ready.
 restoreVestaboardPreviewCache();
@@ -22922,6 +23047,218 @@ async function sendHomeCoverCommand(id, command, button) {
         if (button) button.disabled = false;
     }
 }
+
+function homeLanStatus(id, text) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const msg = String(text || '').trim();
+    el.textContent = msg;
+    el.classList.toggle('hidden', !msg);
+}
+
+function renderHomeHttpSwitches(switches) {
+    const list = document.getElementById('home-http-list');
+    if (!list) return;
+    const rows = Array.isArray(switches) ? switches : [];
+    if (!rows.length) {
+        list.textContent = '';
+        return;
+    }
+    list.innerHTML = rows.map((row) => {
+        const id = escapeHtml(row.id || '');
+        const name = escapeHtml(row.name || 'HTTP switch');
+        return `<p><button type="button" class="btn btn-secondary btn-compact" data-http-edit="${id}">${name}</button> <button type="button" class="btn btn-secondary btn-compact" data-http-remove="${id}">Remove</button></p>`;
+    }).join('');
+    list.dataset.switches = JSON.stringify(rows);
+}
+
+function fillHomeHttpSwitchForm(row) {
+    if (!row || typeof row !== 'object') return;
+    const set = (id, value) => {
+        const el = document.getElementById(id);
+        if (el) el.value = value;
+    };
+    set('home-http-id', row.id || '');
+    set('home-http-name', row.name || '');
+    set('home-http-type', row.switch_type || 'stateful');
+    set('home-http-on', row.on_url || '');
+    set('home-http-off', row.off_url || '');
+    set('home-http-status-url', row.status_url || '');
+    set('home-http-pattern', row.status_pattern || '');
+    set('home-http-username', row.username || '');
+    set('home-http-on-method', row.on_method || 'GET');
+    set('home-http-off-method', row.off_method || 'GET');
+    set('home-http-status-method', row.status_method || 'GET');
+    const pass = document.getElementById('home-http-password');
+    if (pass) {
+        pass.value = '';
+        pass.type = 'password';
+        pass.placeholder = row.password_set ? 'Password saved — leave blank to keep it' : 'Optional';
+        if (row.id && row.password_set) pass.setAttribute('data-reveal', 'http_switch_password:' + row.id);
+        else pass.setAttribute('data-reveal', '');
+        delete pass.dataset.revealed;
+    }
+    const immediate = document.getElementById('home-http-send-immediately');
+    if (immediate) immediate.checked = Boolean(row.send_immediately);
+}
+
+async function loadHomeLanSettings() {
+    try {
+        const shelly = await homeApi({ action: 'shelly_settings' }, 8000);
+        const settings = shelly?.settings || {};
+        const user = document.getElementById('home-shelly-username');
+        if (user && !user.value) user.value = String(settings.username || '');
+        const pass = document.getElementById('home-shelly-password');
+        if (pass) {
+            pass.placeholder = settings.password_set
+                ? 'Password saved — leave blank to keep it'
+                : 'Optional';
+        }
+        if (settings.device_count) {
+            homeLanStatus('home-shelly-status', `${settings.device_count} Shelly channel${settings.device_count === 1 ? '' : 's'}`);
+        }
+        const http = await homeApi({ action: 'http_switch_settings' }, 8000);
+        renderHomeHttpSwitches(http?.switches || []);
+    } catch (_) {
+        /* optional while manage is closed */
+    }
+}
+
+document.getElementById('home-shelly-discover')?.addEventListener('click', async () => {
+    const btn = document.getElementById('home-shelly-discover');
+    if (btn) btn.disabled = true;
+    homeLanStatus('home-shelly-status', 'Looking for Shelly devices…');
+    try {
+        const data = await homeApi({
+            action: 'shelly_discover',
+            username: document.getElementById('home-shelly-username')?.value.trim() || '',
+            password: document.getElementById('home-shelly-password')?.value || '',
+        }, 60000);
+        if (!data.ok) throw new Error(data.error || 'Shelly discovery failed');
+        const pass = document.getElementById('home-shelly-password');
+        if (pass) pass.value = '';
+        const skipped = Array.isArray(data.skipped) && data.skipped.length ? ` ${data.skipped.join(' ')}` : '';
+        const note = data.note || `Found ${data.count || 0} Shelly channel${data.count === 1 ? '' : 's'}.${skipped}`;
+        homeLanStatus('home-shelly-status', note);
+        showToast(note, data.count ? 'success' : 'info');
+        await reloadHomeList();
+    } catch (err) {
+        homeLanStatus('home-shelly-status', err.message || 'Shelly discovery failed');
+        showToast(err.message || 'Shelly discovery failed', 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+});
+
+document.getElementById('home-shelly-add')?.addEventListener('click', async () => {
+    const btn = document.getElementById('home-shelly-add');
+    if (btn) btn.disabled = true;
+    try {
+        const data = await homeApi({
+            action: 'shelly_add',
+            host: document.getElementById('home-shelly-host')?.value.trim() || '',
+            username: document.getElementById('home-shelly-username')?.value.trim() || '',
+            password: document.getElementById('home-shelly-password')?.value || '',
+        }, 20000);
+        if (!data.ok) throw new Error(data.error || 'Could not add that Shelly');
+        const note = data.skipped || `Added ${data.channels || 0} channel${data.channels === 1 ? '' : 's'}`;
+        homeLanStatus('home-shelly-status', note);
+        showToast(note, data.channels ? 'success' : 'info');
+        await reloadHomeList();
+    } catch (err) {
+        homeLanStatus('home-shelly-status', err.message || 'Could not add that Shelly');
+        showToast(err.message || 'Could not add that Shelly', 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+});
+
+document.getElementById('home-http-inveo-fill')?.addEventListener('click', async () => {
+    try {
+        const data = await homeApi({
+            action: 'http_switch_inveo',
+            host: document.getElementById('home-http-inveo')?.value.trim() || '',
+        }, 8000);
+        if (!data.ok) throw new Error(data.error || 'Enter the Inveo IP');
+        const set = (id, value) => {
+            const el = document.getElementById(id);
+            if (el) el.value = value;
+        };
+        set('home-http-on', data.on_url || '');
+        set('home-http-off', data.off_url || '');
+        set('home-http-status-url', data.status_url || '');
+        set('home-http-type', data.switch_type || 'toggle');
+        set('home-http-username', data.username || 'admin');
+        const immediate = document.getElementById('home-http-send-immediately');
+        if (immediate) immediate.checked = false;
+        homeLanStatus('home-http-status', 'Inveo URLs filled. Add the password, then Save switch.');
+    } catch (err) {
+        homeLanStatus('home-http-status', err.message || 'Could not fill Inveo URLs');
+    }
+});
+
+document.getElementById('home-http-save')?.addEventListener('click', async () => {
+    const btn = document.getElementById('home-http-save');
+    if (btn) btn.disabled = true;
+    try {
+        const data = await homeApi({
+            action: 'http_switch_save',
+            id: document.getElementById('home-http-id')?.value.trim() || '',
+            name: document.getElementById('home-http-name')?.value.trim() || '',
+            switch_type: document.getElementById('home-http-type')?.value || 'toggle',
+            on_url: document.getElementById('home-http-on')?.value.trim() || '',
+            off_url: document.getElementById('home-http-off')?.value.trim() || '',
+            status_url: document.getElementById('home-http-status-url')?.value.trim() || '',
+            status_pattern: document.getElementById('home-http-pattern')?.value.trim() || '',
+            on_method: document.getElementById('home-http-on-method')?.value || 'GET',
+            off_method: document.getElementById('home-http-off-method')?.value || 'GET',
+            status_method: document.getElementById('home-http-status-method')?.value || 'GET',
+            username: document.getElementById('home-http-username')?.value.trim() || '',
+            password: document.getElementById('home-http-password')?.value || '',
+            send_immediately: Boolean(document.getElementById('home-http-send-immediately')?.checked),
+        }, 15000);
+        if (!data.ok) throw new Error(data.error || 'Could not save HTTP switch');
+        const pass = document.getElementById('home-http-password');
+        if (pass) pass.value = '';
+        if (data.switch) fillHomeHttpSwitchForm(data.switch);
+        renderHomeHttpSwitches(data.settings?.switches || []);
+        homeLanStatus('home-http-status', 'Saved');
+        showToast('HTTP switch saved', 'success');
+        await reloadHomeList();
+    } catch (err) {
+        homeLanStatus('home-http-status', err.message || 'Could not save HTTP switch');
+        showToast(err.message || 'Could not save HTTP switch', 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+});
+
+document.getElementById('home-http-list')?.addEventListener('click', async (event) => {
+    const edit = event.target.closest('[data-http-edit]');
+    if (edit) {
+        const id = edit.getAttribute('data-http-edit') || '';
+        let rows = [];
+        try {
+            rows = JSON.parse(document.getElementById('home-http-list')?.dataset.switches || '[]');
+        } catch (_) {
+            rows = [];
+        }
+        const row = Array.isArray(rows) ? rows.find((item) => item && item.id === id) : null;
+        if (row) fillHomeHttpSwitchForm(row);
+        return;
+    }
+    const btn = event.target.closest('[data-http-remove]');
+    if (!btn) return;
+    const id = btn.getAttribute('data-http-remove') || '';
+    try {
+        const data = await homeApi({ action: 'http_switch_remove', id }, 8000);
+        if (!data.ok) throw new Error(data.error || 'Could not remove switch');
+        await loadHomeLanSettings();
+        await reloadHomeList();
+    } catch (err) {
+        showToast(err.message || 'Could not remove switch', 'error');
+    }
+});
 
 document.getElementById('home-tahoma-load')?.addEventListener('click', async () => {
     const btn = document.getElementById('home-tahoma-load');
@@ -23269,6 +23606,7 @@ document.getElementById('home-scenes')?.addEventListener('click', async (event) 
             if (!scene) return;
             homeLoadSceneDraft(scene);
             renderHomeSceneEditor();
+            openSettingsFoldFor(document.getElementById('home-scene-editor'));
             document.getElementById('home-scene-editor')?.scrollIntoView({ block: 'nearest' });
         } else if (run) {
             const sceneId = run.getAttribute('data-home-scene') || '';

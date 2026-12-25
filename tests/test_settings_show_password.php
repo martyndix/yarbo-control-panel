@@ -29,6 +29,7 @@ $revealFields = [
     'vestaboard_api_key',
     'vestaboard_cloud_token',
     'tahoma_token',
+    'shelly_password',
 ];
 
 foreach ($revealFields as $field) {
@@ -67,5 +68,6 @@ assert_true(str_contains($js, 'resetSettingsPasswordReveals()'), 'reset called f
 
 assert_true(str_contains($css, '.settings-password-wrap'), 'password wrap CSS');
 assert_true(str_contains($change, '## [5.0.263]'), 'changelog 5.0.263');
+assert_true(str_contains($index, 'data-reveal="shelly_password"'), 'Shelly password Show');
 
 echo "test_settings_show_password.php OK\n";

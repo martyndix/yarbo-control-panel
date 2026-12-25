@@ -76,7 +76,21 @@ function settings_reveal_secret(string $projectRoot, string $field): array
         'tahoma_token' => static function () use ($projectRoot): string {
             return (string) ((new YarboTahoma($projectRoot))->load()['token'] ?? '');
         },
+        'shelly_password' => static function () use ($projectRoot): string {
+            return (string) ((new \Yarbo\YarboShelly($projectRoot))->load()['password'] ?? '');
+        },
     ];
+    if (str_starts_with($field, 'http_switch_password:')) {
+        $id = substr($field, strlen('http_switch_password:'));
+        $value = (new \Yarbo\YarboHttpSwitch($projectRoot))->passwordFor($id);
+
+        return [
+            'ok' => true,
+            'field' => $field,
+            'value' => $value,
+            'set' => $value !== '',
+        ];
+    }
     if (!isset($map[$field])) {
         return ['ok' => false, 'error' => 'Unknown secret'];
     }

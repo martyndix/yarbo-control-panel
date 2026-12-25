@@ -366,6 +366,8 @@ copy_panel() {
       data/home-automations.json \
       data/tahoma.json \
       data/hisense.json \
+      data/shelly.json \
+      data/http-switches.json \
       data/unifi-config.json \
       data/powerwall-config.json \
       data/vestaboard-config.json \

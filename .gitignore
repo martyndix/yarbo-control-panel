@@ -108,3 +108,6 @@
 /data/homepod-agent.log
 /data/airplay/
 /data/panel-airplay.log
+/data/shelly.json
+/data/http-switches.json
+/data/home-lan-refresh.log
