@@ -1712,6 +1712,29 @@ $config = require dirname(__DIR__) . '/config.php';
                                 <p class="hint settings-panel-visibility-hint">Uncheck to hide the Vestaboard Note section on the main dashboard. Saved in this browser only.</p>
                                 <label class="settings-checkbox"><input type="checkbox" data-panel-visible="vestaboard" checked><span>Show Vestaboard Note section</span></label>
                             </fieldset>
+                            <h3 class="settings-subtitle">Date messages</h3>
+                            <p class="hint">Pick a date and set the 3×15 message for that day. On that date the Note shows it by default. Smart Display still switches to a robot that is out, then returns to the date message. Night hours still shows a door or window open alert; while everything is closed, the date message replaces the house-secure screen. Quiet hours still owns the overnight board. A pill on the Vestaboard card can change the live page for the rest of that day. The day follows the Vestaboard timezone, and the next date starts at midnight.</p>
+                            <label class="settings-field">
+                                <span class="label">Date</span>
+                                <input type="date" id="settings-vestaboard-date" name="vestaboard_date">
+                            </label>
+                            <p class="hint">Tap a flap, then type a letter or pick a colour. Save the date message, then Save settings if you also changed other Vestaboard options.</p>
+                            <div class="vestaboard-preview vestaboard-preview--edit" id="settings-vestaboard-date-board" tabindex="0" role="grid" aria-label="Date message 3 by 15"></div>
+                            <div class="vestaboard-palette" id="settings-vestaboard-date-palette" role="toolbar" aria-label="Date message colours">
+                                <button type="button" class="vestaboard-palette-btn" data-date-code="0">Blank</button>
+                                <button type="button" class="vestaboard-palette-btn vestaboard-palette-btn--red" data-date-code="63" title="Red"></button>
+                                <button type="button" class="vestaboard-palette-btn vestaboard-palette-btn--orange" data-date-code="64" title="Orange"></button>
+                                <button type="button" class="vestaboard-palette-btn vestaboard-palette-btn--yellow" data-date-code="65" title="Yellow"></button>
+                                <button type="button" class="vestaboard-palette-btn vestaboard-palette-btn--green" data-date-code="66" title="Green"></button>
+                                <button type="button" class="vestaboard-palette-btn vestaboard-palette-btn--blue" data-date-code="67" title="Blue"></button>
+                                <button type="button" class="vestaboard-palette-btn vestaboard-palette-btn--violet" data-date-code="68" title="Violet"></button>
+                                <button type="button" class="vestaboard-palette-btn vestaboard-palette-btn--white" data-date-code="69" title="White"></button>
+                            </div>
+                            <div class="papermono-actions" style="margin-top:0.5rem">
+                                <button type="button" class="btn btn-secondary" id="settings-vestaboard-date-save">Save date message</button>
+                                <button type="button" class="btn btn-secondary" id="settings-vestaboard-date-remove">Remove</button>
+                            </div>
+                            <ul class="vestaboard-date-list" id="settings-vestaboard-date-list"></ul>
                         </section>
 
                         <section class="settings-section" id="settings-papermono-section" data-settings-pane="papermono">

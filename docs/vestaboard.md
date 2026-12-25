@@ -96,11 +96,19 @@ This is separate from Quiet Hours in the Vestaboard **app**. The app setting can
 
 **Quiet hours** and **Night hours** cannot both be on — only one overnight board owner.
 
+## Date messages
+
+In **Settings → Vestaboard Note → Date messages**, pick a date and edit the 3×15 message the same way as the quiet-hours board. **Save date message** stores it. Saving the same date again replaces that day’s message. **Remove** deletes it. Several dates can be saved.
+
+On that calendar day, in the Vestaboard timezone, the Note shows the date message by default. The next date starts at midnight. **Smart Display** still switches to Yarbo or Lymow while a robot is out, then returns to the date message when the job ends. **Rotate** does not advance away from the date message. A pill on the Vestaboard card (or PaperMono **NOTE**) can change the live page for the rest of that day.
+
+**Quiet hours** still owns the overnight board. During **Night hours**, a door or window open alert still uses the alert layout. While every watched contact is closed, the date message replaces the house-secure screen. A message from the Vestaboard app still holds. The day after a saved date, the Note returns to the live page, the idle default, or Rotate.
+
 ## Night hours
 
 In **Settings → Vestaboard Note**, enable **Night hours** when at least one UniFi Access door/window contact or a Matter door/window contact on Home (IKEA MYGGBETT, PARASOLL, and the same) is present. Edit the **top two rows** of a custom message for the secure state:
 
-- **Closed:** your custom top two rows + **HOUSE SECURE** on the bottom row (green colour flaps)
+- **Closed:** your custom top two rows + **HOUSE SECURE** on the bottom row (green colour flaps), or the date message when one is saved for today
 - **Open:** the Note uses **all three rows** with red colour flaps — a short header (**DOOR OPEN**, **WINDOW OPEN**, **DOORS OPEN**, **WINDOWS OPEN**, **OPEN**, or **N OPEN**) plus the contact name or room. When two or more are open, rows 2 and 3 show the first two names; as contacts close, the next open name slides onto the board so two stay visible until only one remains. The watcher polls about every **1 second** overnight (and reuses a fresh UniFi inventory from the automations runner) so open/close updates reach the Note quickly without hammering the console
 
 Names are uppercased to Vestaboard characters and shortened to 15 flaps, preferring whole words (for example `Garage Side Entrance Door` → `GARAGE SIDE`). The top line is **WINDOW OPEN** or **DOOR OPEN**. A contact named only **Window** or **Door** and assigned to a room shows that room on the next line (`Master Bedroom` → `MASTER BEDROOM`), since the type is already in the header. Use **Simulate open** under the night editor (or the Preview dropdown **Night hours: something open**) to see the alert with your watched contacts without writing the Note.

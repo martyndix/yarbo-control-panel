@@ -3638,6 +3638,29 @@ html[data-theme="light"] .plan-activity {
     gap: 0.75rem;
 }
 
+.vestaboard-date-list {
+    list-style: none;
+    margin: 0.75rem 0 0;
+    padding: 0;
+    display: grid;
+    gap: 0.35rem;
+}
+
+.vestaboard-date-list button {
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: 1px solid var(--border);
+    color: inherit;
+    border-radius: 0.4rem;
+    padding: 0.4rem 0.6rem;
+    cursor: pointer;
+}
+
+.vestaboard-date-list button.is-active {
+    border-color: var(--accent);
+}
+
 .vestaboard-preview--edit {
     cursor: pointer;
     outline: none;
