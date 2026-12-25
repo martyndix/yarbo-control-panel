@@ -71,6 +71,22 @@ if ($method === 'GET') {
             }
         } catch (Throwable) {
         }
+        try {
+            foreach ((new \Yarbo\YarboShelly($projectRoot))->homeRows() as $row) {
+                if (is_array($row) && ($row['id'] ?? '') !== '') {
+                    $devices[] = $row;
+                }
+            }
+        } catch (Throwable) {
+        }
+        try {
+            foreach ((new \Yarbo\YarboHttpSwitch($projectRoot))->homeRows() as $row) {
+                if (is_array($row) && ($row['id'] ?? '') !== '') {
+                    $devices[] = $row;
+                }
+            }
+        } catch (Throwable) {
+        }
         json_response([
             'ok' => false,
             'error' => friendly_error($e),
@@ -102,8 +118,8 @@ if ($action === 'sensor_history_sample') {
     json_response(['ok' => false, 'error' => 'Turn on the Home module in Settings.'], 403);
 }
 
-set_time_limit($action === 'commission' || $action === 'scan' ? 150 : ($action === 'setup' ? 12 : ($action === 'room_command' || $action === 'group_command' || $action === 'scene_run' || $action === 'scene_off' ? 180 : ($action === 'command' ? 100 : (in_array($action, ['tv_discover', 'tv_add', 'tv_pin', 'tv_code', 'tv_refresh', 'tahoma_refresh', 'tahoma_save'], true) ? 120 : 70)))));
-ignore_user_abort($action === 'setup' || $action === 'commission_start' || $action === 'commission_status' || $action === 'scan_start' || $action === 'scan_status' || $action === 'recover_runtime' || $action === 'tv_add' || $action === 'tahoma_refresh' || $action === 'tahoma_save');
+set_time_limit($action === 'commission' || $action === 'scan' ? 150 : ($action === 'setup' ? 12 : ($action === 'room_command' || $action === 'group_command' || $action === 'scene_run' || $action === 'scene_off' ? 180 : ($action === 'command' ? 100 : (in_array($action, ['tv_discover', 'tv_add', 'tv_pin', 'tv_code', 'tv_refresh', 'tahoma_refresh', 'tahoma_save', 'shelly_discover', 'shelly_add', 'shelly_save', 'http_switch_save'], true) ? 120 : 70)))));
+ignore_user_abort($action === 'setup' || $action === 'commission_start' || $action === 'commission_status' || $action === 'scan_start' || $action === 'scan_status' || $action === 'recover_runtime' || $action === 'tv_add' || $action === 'tahoma_refresh' || $action === 'tahoma_save' || $action === 'shelly_discover' || $action === 'shelly_add');
 
 try {
     $result = match ($action) {
@@ -158,6 +174,30 @@ try {
             }
 
             return $refresh;
+        })(),
+        'shelly_settings' => (static function () use ($projectRoot): array {
+            return ['ok' => true, 'settings' => (new \Yarbo\YarboShelly($projectRoot))->publicSettings()];
+        })(),
+        'shelly_save' => (new \Yarbo\YarboShelly($projectRoot))->saveSettings($input),
+        'shelly_discover' => (static function () use ($projectRoot, $input): array {
+            $shelly = new \Yarbo\YarboShelly($projectRoot);
+            $shelly->saveSettings($input);
+
+            return $shelly->discover();
+        })(),
+        'shelly_add' => (static function () use ($projectRoot, $input): array {
+            $shelly = new \Yarbo\YarboShelly($projectRoot);
+            $shelly->saveSettings($input);
+
+            return $shelly->addHost((string) ($input['host'] ?? $input['ip'] ?? ''));
+        })(),
+        'http_switch_settings' => (new \Yarbo\YarboHttpSwitch($projectRoot))->publicSettings(),
+        'http_switch_save' => (new \Yarbo\YarboHttpSwitch($projectRoot))->saveSwitch($input),
+        'http_switch_inveo' => \Yarbo\YarboHttpSwitch::inveoUrls((string) ($input['host'] ?? $input['ip'] ?? '')),
+        'http_switch_remove' => (static function () use ($projectRoot, $input): array {
+            $ok = (new \Yarbo\YarboHttpSwitch($projectRoot))->remove((string) ($input['id'] ?? ''));
+
+            return $ok ? ['ok' => true] : ['ok' => false, 'error' => 'That HTTP switch is not added'];
         })(),
         'forget' => $home->forgetNode((int) ($input['node_id'] ?? 0)),
         'hide' => $home->hideDevice((string) ($input['id'] ?? ''), true),

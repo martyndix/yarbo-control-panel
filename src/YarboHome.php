@@ -985,6 +985,7 @@ final class YarboHome
         // Device names and rooms still come from disk so a hung agent cannot freeze the panel.
         $live = $this->devicesWithLiveState();
         $live['devices'] = $this->mergeUnifiDevices($live['devices']);
+        $live['devices'] = $this->mergeLanDevices($live['devices']);
         $store = $this->adoptLoneHeaterIds($this->load(), $live['devices']);
         $store = $this->adoptSplitClimateIds($store, $live['devices']);
         $store = $this->repairOrphanedHidden($store, $live['devices']);
@@ -1016,7 +1017,8 @@ final class YarboHome
             }
             $seenIds[$id] = true;
             $isUnifi = YarboUnifi::isHomeId($id) || ((string) ($device['source'] ?? '')) === YarboUnifi::SOURCE;
-            if (!$isUnifi) {
+            $isLan = self::isLanHomeId($id);
+            if (!$isUnifi && !$isLan) {
                 $device = YarboMatterFabric::reclassifyRow($device);
             }
             $defaultName = (string) ($device['name'] ?? $id);
@@ -2088,6 +2090,22 @@ final class YarboHome
         }
         if (str_starts_with($id, YarboHisense::ID_PREFIX)) {
             $result = (new YarboHisense($this->projectRoot))->command($id, $action, $input);
+            if ($result['ok'] ?? false) {
+                $this->rememberCommandTrigger($id, $action, $input, $result);
+            }
+
+            return $result;
+        }
+        if (YarboShelly::isHomeId($id)) {
+            $result = (new YarboShelly($this->projectRoot))->command($id, $action);
+            if ($result['ok'] ?? false) {
+                $this->rememberCommandTrigger($id, $action, $input, $result);
+            }
+
+            return $result;
+        }
+        if (YarboHttpSwitch::isHomeId($id)) {
+            $result = (new YarboHttpSwitch($this->projectRoot))->command($id, $action, $input);
             if ($result['ok'] ?? false) {
                 $this->rememberCommandTrigger($id, $action, $input, $result);
             }
@@ -3228,6 +3246,16 @@ final class YarboHome
                 ? ['ok' => true]
                 : ['ok' => false, 'error' => 'That TaHoma cover is not added'];
         }
+        if (YarboShelly::isHomeId($id)) {
+            return (new YarboShelly($this->projectRoot))->remove($id)
+                ? ['ok' => true]
+                : ['ok' => false, 'error' => 'That Shelly device is not added'];
+        }
+        if (YarboHttpSwitch::isHomeId($id)) {
+            return (new YarboHttpSwitch($this->projectRoot))->remove($id)
+                ? ['ok' => true]
+                : ['ok' => false, 'error' => 'That HTTP switch is not added'];
+        }
         if (YarboUnifi::isHomeId($id)) {
             return $this->hideDevice($id, true);
         }
@@ -3962,7 +3990,7 @@ final class YarboHome
             if ($id === '') {
                 continue;
             }
-            if (YarboUnifi::isHomeId($id) || str_starts_with($id, YarboHisense::ID_PREFIX) || YarboTahoma::isHomeId($id)) {
+            if (YarboUnifi::isHomeId($id) || str_starts_with($id, YarboHisense::ID_PREFIX) || YarboTahoma::isHomeId($id) || self::isLanHomeId($id)) {
                 $serial[] = $payload;
             } else {
                 $matter[] = $payload;
@@ -4964,6 +4992,9 @@ final class YarboHome
         if (str_starts_with($id, YarboHisense::ID_PREFIX) || $kind === self::KIND_TV) {
             return in_array($action, ['on', 'off', 'toggle', 'input'], true);
         }
+        if (self::isLanHomeId($id)) {
+            return in_array($action, ['on', 'off', 'toggle'], true);
+        }
         if (YarboTahoma::isHomeId($id) || $kind === self::KIND_COVER) {
             return in_array($action, [
                 'on', 'off', 'toggle', 'open', 'close', 'stop', 'my',
@@ -5033,7 +5064,7 @@ final class YarboHome
                 }
             }
         }
-        if ($row !== []) {
+        if ($row !== [] && !self::isLanHomeId($id)) {
             $row = YarboMatterFabric::reclassifyRow($row);
         }
         $kind = strtolower(trim((string) ($row['kind'] ?? self::KIND_LIGHT)));
@@ -5095,6 +5126,7 @@ final class YarboHome
             ? self::overlayDeviceStates($local['devices'], $cache)
             : $local['devices'];
         $devices = $this->mergeUnifiDevices($devices, true);
+        $devices = $this->mergeLanDevices($devices);
         $out = [];
         foreach ($devices as $device) {
             if (!is_array($device)) {
@@ -5416,7 +5448,9 @@ final class YarboHome
             }
             $id = trim((string) ($row['id'] ?? ''));
             if ($id !== '') {
-                $row = YarboMatterFabric::reclassifyRow($row);
+                if (!self::isLanHomeId($id)) {
+                    $row = YarboMatterFabric::reclassifyRow($row);
+                }
                 $map[$id] = (string) ($row['kind'] ?? self::KIND_LIGHT);
             }
         }
@@ -5426,8 +5460,16 @@ final class YarboHome
             }
             $id = trim((string) ($row['id'] ?? ''));
             if ($id !== '') {
-                $row = YarboMatterFabric::reclassifyRow($row);
+                if (!self::isLanHomeId($id)) {
+                    $row = YarboMatterFabric::reclassifyRow($row);
+                }
                 $map[$id] = (string) ($row['kind'] ?? $map[$id] ?? self::KIND_LIGHT);
+            }
+        }
+        foreach ($this->lanHomeRows() as $row) {
+            $id = trim((string) ($row['id'] ?? ''));
+            if ($id !== '') {
+                $map[$id] = (string) ($row['kind'] ?? 'relay');
             }
         }
 
@@ -5894,6 +5936,76 @@ final class YarboHome
         }
 
         return $out;
+    }
+
+    public static function isLanHomeId(string $id): bool
+    {
+        return YarboShelly::isHomeId($id) || YarboHttpSwitch::isHomeId($id);
+    }
+
+    /**
+     * Shelly and HTTP switches join Home before rooms are applied, like UniFi.
+     *
+     * @param list<array<string, mixed>> $devices
+     * @return list<array<string, mixed>>
+     */
+    private function mergeLanDevices(array $devices): array
+    {
+        $extra = $this->lanHomeRows();
+        if ($extra === []) {
+            return $devices;
+        }
+        $byId = [];
+        foreach ($extra as $row) {
+            $id = (string) ($row['id'] ?? '');
+            if ($id !== '') {
+                $byId[$id] = $row;
+            }
+        }
+        $out = [];
+        foreach ($devices as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $id = (string) ($row['id'] ?? '');
+            if ($id !== '' && isset($byId[$id])) {
+                $out[] = $byId[$id];
+                unset($byId[$id]);
+                continue;
+            }
+            $out[] = $row;
+        }
+        foreach ($byId as $row) {
+            $out[] = $row;
+        }
+
+        return $out;
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function lanHomeRows(): array
+    {
+        $rows = [];
+        try {
+            foreach ((new YarboShelly($this->projectRoot))->homeRows() as $row) {
+                if (is_array($row)) {
+                    $rows[] = $row;
+                }
+            }
+        } catch (\Throwable) {
+        }
+        try {
+            foreach ((new YarboHttpSwitch($this->projectRoot))->homeRows() as $row) {
+                if (is_array($row)) {
+                    $rows[] = $row;
+                }
+            }
+        } catch (\Throwable) {
+        }
+
+        return $rows;
     }
 
     /**
@@ -7103,7 +7215,8 @@ final class YarboHome
                 continue;
             }
             $id = trim((string) ($row['id'] ?? ''));
-            if ($id === '' || YarboUnifi::isHomeId($id) || self::looksLikeLeftoverHueEndpoint($row)
+            if ($id === '' || YarboUnifi::isHomeId($id) || self::isLanHomeId($id)
+                || self::looksLikeLeftoverHueEndpoint($row)
                 || YarboMatterFabric::looksLikeMatterBridgeShell($row)) {
                 continue;
             }
@@ -8147,6 +8260,7 @@ final class YarboHome
         $store = $this->load();
         $live = $this->devicesWithLiveState();
         $live['devices'] = $this->mergeUnifiDevices($live['devices'], true);
+        $live['devices'] = $this->mergeLanDevices($live['devices']);
         $byId = [];
         foreach ($live['devices'] as $device) {
             if (!is_array($device)) {
@@ -8482,6 +8596,7 @@ final class YarboHome
         $live = $this->devicesWithLiveState();
         // Home rows only: UniFi Hide unticks Show on Home, which allRows() ignores.
         $live['devices'] = $this->mergeUnifiDevices($live['devices']);
+        $live['devices'] = $this->mergeLanDevices($live['devices']);
         $visible = [];
         foreach ($live['devices'] as $device) {
             if (!is_array($device)) {
@@ -8882,7 +8997,7 @@ final class YarboHome
                 $setpoint = max(5.0, min(35.0, $setpoint));
             }
             $adaptive = !empty($action['adaptive']) && $on && !YarboUnifi::isHomeId($deviceId);
-            if (YarboUnifi::isHomeId($deviceId)) {
+            if (YarboUnifi::isHomeId($deviceId) || self::isLanHomeId($deviceId)) {
                 $brightness = null;
                 $hex = null;
                 $kelvin = null;

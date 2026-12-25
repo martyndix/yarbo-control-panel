@@ -736,6 +736,90 @@ $config = require dirname(__DIR__) . '/config.php';
                     <p id="home-tahoma-status" class="hint hidden" role="status"></p>
                 </section>
                 <hr class="home-add-rule" aria-hidden="true">
+                <section class="home-add-section" aria-label="Shelly">
+                    <h3 class="home-add-section-title">Shelly</h3>
+                    <p class="hint">Relays and plugs on this LAN. Same login as the Shelly web page, if you set one. Gen1 and newer Plus/Pro devices.</p>
+                    <div class="home-add home-shelly-add">
+                        <label class="settings-field">
+                            <span class="label">Username</span>
+                            <input type="text" id="home-shelly-username" spellcheck="false" autocomplete="off" placeholder="Optional">
+                        </label>
+                        <label class="settings-field">
+                            <span class="label">Password</span>
+                            <span class="settings-password-wrap">
+                                <input type="password" id="home-shelly-password" autocomplete="new-password" placeholder="Leave blank to keep the saved password" data-reveal="shelly_password">
+                                <button type="button" class="btn btn-secondary settings-password-toggle" data-password-toggle aria-pressed="false">Show</button>
+                            </span>
+                        </label>
+                        <label class="settings-field">
+                            <span class="label">Add by IP</span>
+                            <input type="text" id="home-shelly-host" spellcheck="false" autocomplete="off" placeholder="192.168.1.50">
+                        </label>
+                        <button type="button" class="btn" id="home-shelly-discover">Look for devices</button>
+                        <button type="button" class="btn btn-secondary" id="home-shelly-add">Add IP</button>
+                    </div>
+                    <p id="home-shelly-status" class="hint hidden" role="status"></p>
+                </section>
+                <hr class="home-add-rule" aria-hidden="true">
+                <section class="home-add-section" aria-label="HTTP switch">
+                    <h3 class="home-add-section-title">HTTP switch</h3>
+                    <p class="hint">Same idea as the Homebridge HTTP switch. Inveo relays use toggle, <code>stat.php?on=1</code> / <code>off=1</code>, and Basic login after the device asks for it.</p>
+                    <div class="home-add home-http-add">
+                        <input type="hidden" id="home-http-id" value="">
+                        <label class="settings-field">
+                            <span class="label">Name</span>
+                            <input type="text" id="home-http-name" spellcheck="false" autocomplete="off" placeholder="Light" maxlength="48">
+                        </label>
+                        <label class="settings-field">
+                            <span class="label">Type</span>
+                            <select id="home-http-type">
+                                <option value="toggle" selected>Toggle (last command, like Inveo)</option>
+                                <option value="stateful">Stateful (read a status URL)</option>
+                                <option value="stateless">Stateless (pulse on, then off)</option>
+                            </select>
+                        </label>
+                        <label class="settings-field">
+                            <span class="label">Inveo IP</span>
+                            <input type="text" id="home-http-inveo" spellcheck="false" autocomplete="off" placeholder="192.168.1.199">
+                        </label>
+                        <button type="button" class="btn btn-secondary" id="home-http-inveo-fill">Fill Inveo URLs</button>
+                        <label class="settings-field">
+                            <span class="label">On URL</span>
+                            <input type="url" id="home-http-on" spellcheck="false" autocomplete="off" placeholder="http://192.168.1.199/stat.php?on=1">
+                        </label>
+                        <label class="settings-field">
+                            <span class="label">Off URL</span>
+                            <input type="url" id="home-http-off" spellcheck="false" autocomplete="off" placeholder="http://192.168.1.199/stat.php?off=1">
+                        </label>
+                        <label class="settings-field">
+                            <span class="label">Status URL (stateful only)</span>
+                            <input type="url" id="home-http-status-url" spellcheck="false" autocomplete="off" placeholder="http://192.168.1.199/status.xml">
+                        </label>
+                        <label class="settings-field">
+                            <span class="label">Status pattern</span>
+                            <input type="text" id="home-http-pattern" spellcheck="false" autocomplete="off" placeholder="Optional regex, for example &lt;on&gt;1">
+                        </label>
+                        <label class="settings-field">
+                            <span class="label">Username</span>
+                            <input type="text" id="home-http-username" spellcheck="false" autocomplete="username" placeholder="admin">
+                        </label>
+                        <label class="settings-field">
+                            <span class="label">Password</span>
+                            <span class="settings-password-wrap">
+                                <input type="password" id="home-http-password" autocomplete="new-password" placeholder="Leave blank to keep the saved password">
+                                <button type="button" class="btn btn-secondary settings-password-toggle" data-password-toggle aria-pressed="false">Show</button>
+                            </span>
+                        </label>
+                        <label class="settings-field settings-checkbox">
+                            <input type="checkbox" id="home-http-send-immediately">
+                            <span>Send login immediately (leave off for Inveo)</span>
+                        </label>
+                        <button type="button" class="btn" id="home-http-save">Save switch</button>
+                    </div>
+                    <div id="home-http-list" class="hint"></div>
+                    <p id="home-http-status" class="hint hidden" role="status"></p>
+                </section>
+                <hr class="home-add-rule" aria-hidden="true">
                 <p class="info-tip-inline">
                     <button type="button" class="info-tip-btn" data-info-tip="home-pair-tip" aria-expanded="false" aria-controls="home-pair-tip" title="Pairing help">i</button>
                     <span>Pairing help (Apple Home, Hue, TV, TaHoma)</span>

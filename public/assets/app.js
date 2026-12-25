@@ -6334,6 +6334,8 @@ function homeKindLabel(d) {
             return 'Vacuum';
         case 'plug':
             return 'Plug';
+        case 'relay':
+            return 'Relay';
         case 'switch':
             return homeSwitchIsLoadRelay(d) ? 'Light' : 'Switch';
         case 'button':
@@ -9466,6 +9468,7 @@ function bindHomeDashboard() {
         if (homeDash) renderHomeDashboard(homeDash);
         if (homeManageOpen) {
             void loadHomeTahomaSettings();
+            void loadHomeLanSettings();
         } else {
             // Wait for in-flight rename/room saves before refreshing from disk.
             await homeMetaSaveChain.catch(() => {});
@@ -12721,6 +12724,7 @@ function homeAutoTypeLabel(d) {
     if (kind === 'heater') return 'Heater';
     if (kind === 'vacuum') return 'Vacuum';
     if (kind === 'plug') return 'Plug';
+    if (kind === 'relay') return String(d.product || '').trim() || 'Relay';
     if (kind === 'switch') return homeSwitchIsLoadRelay(d) ? 'Light' : 'Switch';
     if (kind === 'button') return 'Button';
     if (kind === 'tv') return 'TV';
@@ -22922,6 +22926,172 @@ async function sendHomeCoverCommand(id, command, button) {
         if (button) button.disabled = false;
     }
 }
+
+function homeLanStatus(id, text) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const msg = String(text || '').trim();
+    el.textContent = msg;
+    el.classList.toggle('hidden', !msg);
+}
+
+function renderHomeHttpSwitches(switches) {
+    const list = document.getElementById('home-http-list');
+    if (!list) return;
+    const rows = Array.isArray(switches) ? switches : [];
+    if (!rows.length) {
+        list.textContent = '';
+        return;
+    }
+    list.innerHTML = rows.map((row) => {
+        const id = escapeHtml(row.id || '');
+        const name = escapeHtml(row.name || 'HTTP switch');
+        return `<p>${name} <button type="button" class="btn btn-secondary btn-compact" data-http-remove="${id}">Remove</button></p>`;
+    }).join('');
+}
+
+async function loadHomeLanSettings() {
+    try {
+        const shelly = await homeApi({ action: 'shelly_settings' }, 8000);
+        const settings = shelly?.settings || {};
+        const user = document.getElementById('home-shelly-username');
+        if (user && !user.value) user.value = String(settings.username || '');
+        const pass = document.getElementById('home-shelly-password');
+        if (pass) {
+            pass.placeholder = settings.password_set
+                ? 'Password saved — leave blank to keep it'
+                : 'Optional';
+        }
+        if (settings.device_count) {
+            homeLanStatus('home-shelly-status', `${settings.device_count} Shelly channel${settings.device_count === 1 ? '' : 's'}`);
+        }
+        const http = await homeApi({ action: 'http_switch_settings' }, 8000);
+        renderHomeHttpSwitches(http?.switches || []);
+    } catch (_) {
+        /* optional while manage is closed */
+    }
+}
+
+document.getElementById('home-shelly-discover')?.addEventListener('click', async () => {
+    const btn = document.getElementById('home-shelly-discover');
+    if (btn) btn.disabled = true;
+    homeLanStatus('home-shelly-status', 'Looking for Shelly devices…');
+    try {
+        const data = await homeApi({
+            action: 'shelly_discover',
+            username: document.getElementById('home-shelly-username')?.value.trim() || '',
+            password: document.getElementById('home-shelly-password')?.value || '',
+        }, 60000);
+        if (!data.ok) throw new Error(data.error || 'Shelly discovery failed');
+        const pass = document.getElementById('home-shelly-password');
+        if (pass) pass.value = '';
+        const skipped = Array.isArray(data.skipped) && data.skipped.length ? ` ${data.skipped.join(' ')}` : '';
+        const note = data.note || `Found ${data.count || 0} Shelly channel${data.count === 1 ? '' : 's'}.${skipped}`;
+        homeLanStatus('home-shelly-status', note);
+        showToast(note, data.count ? 'success' : 'info');
+        await reloadHomeList();
+    } catch (err) {
+        homeLanStatus('home-shelly-status', err.message || 'Shelly discovery failed');
+        showToast(err.message || 'Shelly discovery failed', 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+});
+
+document.getElementById('home-shelly-add')?.addEventListener('click', async () => {
+    const btn = document.getElementById('home-shelly-add');
+    if (btn) btn.disabled = true;
+    try {
+        const data = await homeApi({
+            action: 'shelly_add',
+            host: document.getElementById('home-shelly-host')?.value.trim() || '',
+            username: document.getElementById('home-shelly-username')?.value.trim() || '',
+            password: document.getElementById('home-shelly-password')?.value || '',
+        }, 20000);
+        if (!data.ok) throw new Error(data.error || 'Could not add that Shelly');
+        const note = data.skipped || `Added ${data.channels || 0} channel${data.channels === 1 ? '' : 's'}`;
+        homeLanStatus('home-shelly-status', note);
+        showToast(note, data.channels ? 'success' : 'info');
+        await reloadHomeList();
+    } catch (err) {
+        homeLanStatus('home-shelly-status', err.message || 'Could not add that Shelly');
+        showToast(err.message || 'Could not add that Shelly', 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+});
+
+document.getElementById('home-http-inveo-fill')?.addEventListener('click', async () => {
+    try {
+        const data = await homeApi({
+            action: 'http_switch_inveo',
+            host: document.getElementById('home-http-inveo')?.value.trim() || '',
+        }, 8000);
+        if (!data.ok) throw new Error(data.error || 'Enter the Inveo IP');
+        const set = (id, value) => {
+            const el = document.getElementById(id);
+            if (el) el.value = value;
+        };
+        set('home-http-on', data.on_url || '');
+        set('home-http-off', data.off_url || '');
+        set('home-http-status-url', data.status_url || '');
+        set('home-http-type', data.switch_type || 'toggle');
+        set('home-http-username', data.username || 'admin');
+        const immediate = document.getElementById('home-http-send-immediately');
+        if (immediate) immediate.checked = false;
+        homeLanStatus('home-http-status', 'Inveo URLs filled. Add the password, then Save switch.');
+    } catch (err) {
+        homeLanStatus('home-http-status', err.message || 'Could not fill Inveo URLs');
+    }
+});
+
+document.getElementById('home-http-save')?.addEventListener('click', async () => {
+    const btn = document.getElementById('home-http-save');
+    if (btn) btn.disabled = true;
+    try {
+        const data = await homeApi({
+            action: 'http_switch_save',
+            id: document.getElementById('home-http-id')?.value.trim() || '',
+            name: document.getElementById('home-http-name')?.value.trim() || '',
+            switch_type: document.getElementById('home-http-type')?.value || 'toggle',
+            on_url: document.getElementById('home-http-on')?.value.trim() || '',
+            off_url: document.getElementById('home-http-off')?.value.trim() || '',
+            status_url: document.getElementById('home-http-status-url')?.value.trim() || '',
+            status_pattern: document.getElementById('home-http-pattern')?.value.trim() || '',
+            username: document.getElementById('home-http-username')?.value.trim() || '',
+            password: document.getElementById('home-http-password')?.value || '',
+            send_immediately: Boolean(document.getElementById('home-http-send-immediately')?.checked),
+        }, 15000);
+        if (!data.ok) throw new Error(data.error || 'Could not save HTTP switch');
+        const pass = document.getElementById('home-http-password');
+        if (pass) pass.value = '';
+        const idField = document.getElementById('home-http-id');
+        if (idField) idField.value = String(data.switch?.id || idField.value || '');
+        renderHomeHttpSwitches(data.settings?.switches || []);
+        homeLanStatus('home-http-status', 'Saved');
+        showToast('HTTP switch saved', 'success');
+        await reloadHomeList();
+    } catch (err) {
+        homeLanStatus('home-http-status', err.message || 'Could not save HTTP switch');
+        showToast(err.message || 'Could not save HTTP switch', 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+});
+
+document.getElementById('home-http-list')?.addEventListener('click', async (event) => {
+    const btn = event.target.closest('[data-http-remove]');
+    if (!btn) return;
+    const id = btn.getAttribute('data-http-remove') || '';
+    try {
+        const data = await homeApi({ action: 'http_switch_remove', id }, 8000);
+        if (!data.ok) throw new Error(data.error || 'Could not remove switch');
+        await loadHomeLanSettings();
+        await reloadHomeList();
+    } catch (err) {
+        showToast(err.message || 'Could not remove switch', 'error');
+    }
+});
 
 document.getElementById('home-tahoma-load')?.addEventListener('click', async () => {
     const btn = document.getElementById('home-tahoma-load');
