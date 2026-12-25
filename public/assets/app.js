@@ -18614,7 +18614,6 @@ function setUpdateResult(message, type) {
     els.settingsUpdateResult.textContent = message;
     els.settingsUpdateResult.className = `settings-cloud-result ${type || ''}`.trim();
     els.settingsUpdateResult.classList.remove('hidden');
-    openSettingsFoldFor(els.settingsUpdateResult);
     els.settingsUpdateResult.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
