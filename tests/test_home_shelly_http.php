@@ -123,6 +123,57 @@ YarboLanHttp::setTransport(static function (string $method, string $url, array $
             'error' => '',
         ];
     }
+    if (str_ends_with($url, '/shelly') && str_contains($url, '192.168.1.53')) {
+        return [
+            'ok' => true,
+            'status' => 200,
+            'body' => json_encode(['type' => 'SHSW-25', 'mac' => 'AABBCCDDEE53', 'auth' => false]),
+            'headers' => [],
+            'error' => '',
+        ];
+    }
+    if (str_ends_with($url, '/settings') && str_contains($url, '192.168.1.53')) {
+        return [
+            'ok' => true,
+            'status' => 200,
+            'body' => json_encode(['name' => 'Garage', 'relays' => [['name' => 'Left door'], ['name' => 'Right door']]]),
+            'headers' => [],
+            'error' => '',
+        ];
+    }
+    if (str_ends_with($url, '/status') && str_contains($url, '192.168.1.53')) {
+        return [
+            'ok' => true,
+            'status' => 200,
+            'body' => json_encode(['relays' => [['ison' => true], ['ison' => false]]]),
+            'headers' => [],
+            'error' => '',
+        ];
+    }
+    if (str_ends_with($url, '/shelly') && str_contains($url, '192.168.1.54')) {
+        return [
+            'ok' => true,
+            'status' => 200,
+            'body' => json_encode(['type' => 'SHSW-1', 'mac' => 'AABBCCDDEE54', 'auth' => true]),
+            'headers' => [],
+            'error' => '',
+        ];
+    }
+    if (str_contains($url, '192.168.1.54')) {
+        return [
+            'ok' => false,
+            'status' => 401,
+            'body' => '',
+            'headers' => ['www-authenticate' => 'Basic realm="shelly"'],
+            'error' => 'HTTP 401',
+        ];
+    }
+    if (str_contains($url, '192.168.1.210/status')) {
+        return ['ok' => true, 'status' => 200, 'body' => '<on>1</on>', 'headers' => [], 'error' => ''];
+    }
+    if (str_contains($url, '192.168.1.210/')) {
+        return ['ok' => true, 'status' => 200, 'body' => 'OK', 'headers' => [], 'error' => ''];
+    }
 
     return ['ok' => false, 'status' => 404, 'body' => '', 'headers' => [], 'error' => 'unexpected ' . $url];
 });
@@ -155,6 +206,31 @@ assert_true(($on['device']['on'] ?? false) === true, 'toggle remembers on');
 assert_true(count($calls) === 2, 'challenge then authenticated retry');
 assert_true(($on['device']['kind'] ?? '') === 'relay', 'HTTP switch is a relay row');
 
+$needsStatus = $http->saveSwitch([
+    'name' => 'Pump',
+    'on_url' => 'http://192.168.1.210/on',
+    'off_url' => 'http://192.168.1.210/off',
+]);
+assert_true(($needsStatus['ok'] ?? false) === false, 'default HTTP switch type is stateful and needs a status URL');
+$stateful = $http->saveSwitch([
+    'name' => 'Pump',
+    'switch_type' => 'stateful',
+    'on_url' => 'http://192.168.1.210/on',
+    'off_url' => 'http://192.168.1.210/off',
+    'status_url' => 'http://192.168.1.210/status',
+    'status_pattern' => '<on>1',
+]);
+assert_true(($stateful['ok'] ?? false) === true, 'save stateful HTTP switch');
+$statefulId = (string) ($stateful['switch']['id'] ?? '');
+$http->refreshAll();
+$statefulRow = null;
+foreach ($http->homeRows() as $row) {
+    if (($row['id'] ?? '') === $statefulId) {
+        $statefulRow = $row;
+    }
+}
+assert_true(($statefulRow['on'] ?? false) === true, 'status pattern marks the switch on');
+
 $blank = $http->saveSwitch([
     'id' => $id,
     'name' => 'Light',
@@ -185,6 +261,13 @@ $plug = $shelly->addHost('192.168.1.52');
 assert_true(($plug['ok'] ?? false) === true, 'Gen2 plug added');
 $plugRows = array_values(array_filter($shelly->homeRows(), static fn (array $row): bool => ($row['id'] ?? '') === 'shelly:aabbccddee01:0'));
 assert_true(($plugRows[0]['kind'] ?? '') === 'plug', 'Plus Plug S is a plug');
+$dual = $shelly->addHost('192.168.1.53');
+assert_true(($dual['ok'] ?? false) === true && (int) ($dual['channels'] ?? 0) === 2, 'two-channel Shelly splits into two rows');
+$dualRows = array_values(array_filter($shelly->homeRows(), static fn (array $row): bool => str_starts_with((string) ($row['id'] ?? ''), 'shelly:aabbccddee53:')));
+assert_true(count($dualRows) === 2, 'channel split keeps both relays');
+assert_true(($dualRows[0]['name'] ?? '') === 'Left door' && ($dualRows[1]['name'] ?? '') === 'Right door', 'channel names come from the device');
+$denied = $shelly->addHost('192.168.1.54');
+assert_true(($denied['ok'] ?? false) === false, 'Shelly auth failure is reported');
 
 file_put_contents($root . '/data/hub-config.json', json_encode([
     'modules' => ['yarbo' => true, 'home' => true],
@@ -228,6 +311,9 @@ $api = (string) file_get_contents(dirname(__DIR__) . '/public/api/home.php');
 assert_true(str_contains($index, 'id="home-shelly-discover"'), 'Shelly look-for button');
 assert_true(str_contains($index, 'id="home-http-inveo-fill"'), 'Inveo URL helper');
 assert_true(str_contains($index, 'data-reveal="shelly_password"'), 'Shelly password Show');
+assert_true(str_contains($index, 'id="home-http-password"'), 'HTTP switch password field');
+assert_true(str_contains($js, 'http_switch_password:'), 'HTTP switch password Show uses the saved secret');
+assert_true(str_contains($index, 'value="stateful" selected'), 'HTTP switch type defaults to stateful');
 assert_true(str_contains($js, "action: 'shelly_discover'"), 'Shelly discovery wired');
 assert_true(str_contains($js, "case 'relay':\n            return 'Relay';"), 'Home tiles label LAN relays');
 assert_true(str_contains($js, "action: 'http_switch_save'"), 'HTTP switch save wired');

@@ -773,8 +773,8 @@ $config = require dirname(__DIR__) . '/config.php';
                         <label class="settings-field">
                             <span class="label">Type</span>
                             <select id="home-http-type">
-                                <option value="toggle" selected>Toggle (last command, like Inveo)</option>
-                                <option value="stateful">Stateful (read a status URL)</option>
+                                <option value="stateful" selected>Stateful (read a status URL)</option>
+                                <option value="toggle">Toggle (last command, like Inveo)</option>
                                 <option value="stateless">Stateless (pulse on, then off)</option>
                             </select>
                         </label>
@@ -788,12 +788,33 @@ $config = require dirname(__DIR__) . '/config.php';
                             <input type="url" id="home-http-on" spellcheck="false" autocomplete="off" placeholder="http://192.168.1.199/stat.php?on=1">
                         </label>
                         <label class="settings-field">
+                            <span class="label">On method</span>
+                            <select id="home-http-on-method">
+                                <option value="GET" selected>GET</option>
+                                <option value="POST">POST</option>
+                            </select>
+                        </label>
+                        <label class="settings-field">
                             <span class="label">Off URL</span>
                             <input type="url" id="home-http-off" spellcheck="false" autocomplete="off" placeholder="http://192.168.1.199/stat.php?off=1">
                         </label>
                         <label class="settings-field">
+                            <span class="label">Off method</span>
+                            <select id="home-http-off-method">
+                                <option value="GET" selected>GET</option>
+                                <option value="POST">POST</option>
+                            </select>
+                        </label>
+                        <label class="settings-field">
                             <span class="label">Status URL (stateful only)</span>
                             <input type="url" id="home-http-status-url" spellcheck="false" autocomplete="off" placeholder="http://192.168.1.199/status.xml">
+                        </label>
+                        <label class="settings-field">
+                            <span class="label">Status method</span>
+                            <select id="home-http-status-method">
+                                <option value="GET" selected>GET</option>
+                                <option value="POST">POST</option>
+                            </select>
                         </label>
                         <label class="settings-field">
                             <span class="label">Status pattern</span>
@@ -806,7 +827,7 @@ $config = require dirname(__DIR__) . '/config.php';
                         <label class="settings-field">
                             <span class="label">Password</span>
                             <span class="settings-password-wrap">
-                                <input type="password" id="home-http-password" autocomplete="new-password" placeholder="Leave blank to keep the saved password">
+                                <input type="password" id="home-http-password" autocomplete="new-password" placeholder="Leave blank to keep the saved password" data-reveal="">
                                 <button type="button" class="btn btn-secondary settings-password-toggle" data-password-toggle aria-pressed="false">Show</button>
                             </span>
                         </label>

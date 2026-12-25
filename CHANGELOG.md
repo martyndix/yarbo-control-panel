@@ -12,7 +12,7 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ## [5.0.264] - 2026-12-25
 
 ### Added
-- Home **⚙️** can control **Shelly** relays and plugs (Gen1 and newer Plus/Pro) after an optional login, and **HTTP switches** the same way as the Homebridge plugin. Inveo relays use toggle URLs and Basic login after the device asks for it.
+- Home **⚙️** can control **Shelly** relays and plugs (Gen1 and newer Plus/Pro) after an optional login, and **HTTP switches** the same way as the Homebridge plugin. HTTP switches default to stateful with a status URL. Inveo relays use toggle URLs and Basic login after the device asks for it.
 
 ## [5.0.263] - 2026-12-15
 

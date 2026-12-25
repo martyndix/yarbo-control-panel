@@ -125,9 +125,9 @@ final class YarboHttpSwitch
         if ($onUrl === '' || $offUrl === '') {
             return ['ok' => false, 'error' => 'Enter on and off URLs'];
         }
-        $type = strtolower(trim((string) ($input['switch_type'] ?? ($existing['switch_type'] ?? 'toggle'))));
+        $type = strtolower(trim((string) ($input['switch_type'] ?? ($existing['switch_type'] ?? 'stateful'))));
         if (!in_array($type, ['toggle', 'stateful', 'stateless'], true)) {
-            $type = 'toggle';
+            $type = 'stateful';
         }
         $statusUrl = YarboLanHttp::normalizeUrl((string) ($input['status_url'] ?? ($existing['status_url'] ?? '')));
         if ($type === 'stateful' && $statusUrl === '') {
@@ -395,9 +395,9 @@ final class YarboHttpSwitch
      */
     private function normalizeRow(string $id, array $row): array
     {
-        $type = strtolower(trim((string) ($row['switch_type'] ?? 'toggle')));
+        $type = strtolower(trim((string) ($row['switch_type'] ?? 'stateful')));
         if (!in_array($type, ['toggle', 'stateful', 'stateless'], true)) {
-            $type = 'toggle';
+            $type = 'stateful';
         }
 
         return [
@@ -438,6 +438,9 @@ final class YarboHttpSwitch
             'username' => (string) $row['username'],
             'password_set' => (string) ($row['password'] ?? '') !== '',
             'send_immediately' => !empty($row['send_immediately']),
+            'on_method' => (string) $row['on_method'],
+            'off_method' => (string) $row['off_method'],
+            'status_method' => (string) $row['status_method'],
             'on' => !empty($row['on']),
             'available' => !empty($row['available']),
             'last_error' => (string) ($row['last_error'] ?? ''),

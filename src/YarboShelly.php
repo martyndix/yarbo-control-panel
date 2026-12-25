@@ -379,9 +379,31 @@ final class YarboShelly
         }
         $model = trim((string) ($info['type'] ?? $info['model'] ?? $info['app'] ?? 'Shelly'));
         $auth = !empty($info['auth']) || !empty($info['auth_en']);
+        $deviceName = '';
+        $channelNames = [];
         if ($gen >= 2) {
+            $deviceRes = $this->get('http://' . $host . '/rpc/Shelly.GetDeviceInfo', $store, $auth ? 'admin' : '', true);
+            if (($deviceRes['ok'] ?? false)) {
+                $deviceInfo = json_decode((string) ($deviceRes['body'] ?? ''), true);
+                if (is_array($deviceInfo)) {
+                    $deviceName = trim((string) ($deviceInfo['name'] ?? ''));
+                    $model = trim((string) ($deviceInfo['model'] ?? $deviceInfo['app'] ?? $model)) ?: $model;
+                }
+            }
             $statusRes = $this->get('http://' . $host . '/rpc/Shelly.GetStatus', $store, $auth ? 'admin' : '', true);
         } else {
+            $settingsRes = $this->get('http://' . $host . '/settings', $store, $auth ? (string) ($store['username'] ?? '') : '', false);
+            if (($settingsRes['ok'] ?? false)) {
+                $settings = json_decode((string) ($settingsRes['body'] ?? ''), true);
+                if (is_array($settings)) {
+                    $deviceName = trim((string) ($settings['name'] ?? ''));
+                    foreach (is_array($settings['relays'] ?? null) ? $settings['relays'] : [] as $i => $relay) {
+                        if (is_array($relay)) {
+                            $channelNames[(int) $i] = trim((string) ($relay['name'] ?? ''));
+                        }
+                    }
+                }
+            }
             $statusRes = $this->get('http://' . $host . '/status', $store, $auth ? (string) ($store['username'] ?? '') : '', false);
         }
         if (!($statusRes['ok'] ?? false)) {
@@ -404,7 +426,14 @@ final class YarboShelly
             $prev = is_array($store['devices'][$id] ?? null) ? $store['devices'][$id] : [];
             $name = trim((string) ($prev['name'] ?? ''));
             if ($name === '') {
-                $name = $model . (count($channels) > 1 ? ' ' . ($channel['channel'] + 1) : '');
+                $channelName = trim((string) ($channelNames[$channel['channel']] ?? ''));
+                if ($channelName !== '') {
+                    $name = $channelName;
+                } elseif ($deviceName !== '') {
+                    $name = $deviceName . (count($channels) > 1 ? ' ' . ($channel['channel'] + 1) : '');
+                } else {
+                    $name = $model . (count($channels) > 1 ? ' ' . ($channel['channel'] + 1) : '');
+                }
             }
             $store['devices'][$id] = [
                 'id' => $id,

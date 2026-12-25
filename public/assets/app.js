@@ -8280,7 +8280,9 @@ function homeDeviceActionsHtml(d, bright, color) {
     const tod = homeCanAdaptive(d)
         ? `<label class="home-adaptive" title="Warm at night, cooler in the day"><input type="checkbox" data-home-adaptive="${escapeHtml(d.id)}" ${adaptive ? 'checked' : ''}> Time of day</label>`
         : '';
-    const electrical = String(d.kind || '') === 'plug' ? homePlugElectricalMetaHtml(d) : '';
+    const electrical = (String(d.kind || '') === 'plug' || d.power_w != null || d.voltage_v != null || d.current_a != null)
+        ? homePlugElectricalMetaHtml(d)
+        : '';
     const pendingOff = String(d.kind || '') === 'plug' && Boolean(d.motor_pending_off) && on;
     const toggleLabel = pendingOff ? 'Cancel off' : (on ? 'Off' : 'On');
     const pendingChip = pendingOff
@@ -22946,8 +22948,39 @@ function renderHomeHttpSwitches(switches) {
     list.innerHTML = rows.map((row) => {
         const id = escapeHtml(row.id || '');
         const name = escapeHtml(row.name || 'HTTP switch');
-        return `<p>${name} <button type="button" class="btn btn-secondary btn-compact" data-http-remove="${id}">Remove</button></p>`;
+        return `<p><button type="button" class="btn btn-secondary btn-compact" data-http-edit="${id}">${name}</button> <button type="button" class="btn btn-secondary btn-compact" data-http-remove="${id}">Remove</button></p>`;
     }).join('');
+    list.dataset.switches = JSON.stringify(rows);
+}
+
+function fillHomeHttpSwitchForm(row) {
+    if (!row || typeof row !== 'object') return;
+    const set = (id, value) => {
+        const el = document.getElementById(id);
+        if (el) el.value = value;
+    };
+    set('home-http-id', row.id || '');
+    set('home-http-name', row.name || '');
+    set('home-http-type', row.switch_type || 'stateful');
+    set('home-http-on', row.on_url || '');
+    set('home-http-off', row.off_url || '');
+    set('home-http-status-url', row.status_url || '');
+    set('home-http-pattern', row.status_pattern || '');
+    set('home-http-username', row.username || '');
+    set('home-http-on-method', row.on_method || 'GET');
+    set('home-http-off-method', row.off_method || 'GET');
+    set('home-http-status-method', row.status_method || 'GET');
+    const pass = document.getElementById('home-http-password');
+    if (pass) {
+        pass.value = '';
+        pass.type = 'password';
+        pass.placeholder = row.password_set ? 'Password saved — leave blank to keep it' : 'Optional';
+        if (row.id && row.password_set) pass.setAttribute('data-reveal', 'http_switch_password:' + row.id);
+        else pass.setAttribute('data-reveal', '');
+        delete pass.dataset.revealed;
+    }
+    const immediate = document.getElementById('home-http-send-immediately');
+    if (immediate) immediate.checked = Boolean(row.send_immediately);
 }
 
 async function loadHomeLanSettings() {
@@ -23058,6 +23091,9 @@ document.getElementById('home-http-save')?.addEventListener('click', async () =>
             off_url: document.getElementById('home-http-off')?.value.trim() || '',
             status_url: document.getElementById('home-http-status-url')?.value.trim() || '',
             status_pattern: document.getElementById('home-http-pattern')?.value.trim() || '',
+            on_method: document.getElementById('home-http-on-method')?.value || 'GET',
+            off_method: document.getElementById('home-http-off-method')?.value || 'GET',
+            status_method: document.getElementById('home-http-status-method')?.value || 'GET',
             username: document.getElementById('home-http-username')?.value.trim() || '',
             password: document.getElementById('home-http-password')?.value || '',
             send_immediately: Boolean(document.getElementById('home-http-send-immediately')?.checked),
@@ -23065,8 +23101,7 @@ document.getElementById('home-http-save')?.addEventListener('click', async () =>
         if (!data.ok) throw new Error(data.error || 'Could not save HTTP switch');
         const pass = document.getElementById('home-http-password');
         if (pass) pass.value = '';
-        const idField = document.getElementById('home-http-id');
-        if (idField) idField.value = String(data.switch?.id || idField.value || '');
+        if (data.switch) fillHomeHttpSwitchForm(data.switch);
         renderHomeHttpSwitches(data.settings?.switches || []);
         homeLanStatus('home-http-status', 'Saved');
         showToast('HTTP switch saved', 'success');
@@ -23080,6 +23115,19 @@ document.getElementById('home-http-save')?.addEventListener('click', async () =>
 });
 
 document.getElementById('home-http-list')?.addEventListener('click', async (event) => {
+    const edit = event.target.closest('[data-http-edit]');
+    if (edit) {
+        const id = edit.getAttribute('data-http-edit') || '';
+        let rows = [];
+        try {
+            rows = JSON.parse(document.getElementById('home-http-list')?.dataset.switches || '[]');
+        } catch (_) {
+            rows = [];
+        }
+        const row = Array.isArray(rows) ? rows.find((item) => item && item.id === id) : null;
+        if (row) fillHomeHttpSwitchForm(row);
+        return;
+    }
     const btn = event.target.closest('[data-http-remove]');
     if (!btn) return;
     const id = btn.getAttribute('data-http-remove') || '';

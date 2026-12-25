@@ -1185,7 +1185,7 @@ final class YarboHome
                     }
                 }
             }
-            if (!$isUnifi && ($row['kind'] ?? '') === self::KIND_PLUG) {
+            if (!$isUnifi && in_array((string) ($row['kind'] ?? ''), [self::KIND_PLUG, 'relay'], true)) {
                 if (isset($device['power_w']) && is_numeric($device['power_w'])) {
                     $row['power_w'] = round((float) $device['power_w'], 1);
                 }
