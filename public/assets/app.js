@@ -137,6 +137,12 @@ const els = {
     settingsVestaboardNightWatchCount: document.getElementById('settings-vestaboard-night-watch-count'),
     settingsVestaboardNightSimulate: document.getElementById('settings-vestaboard-night-simulate'),
     settingsVestaboardNightEditHint: document.getElementById('settings-vestaboard-night-edit-hint'),
+    settingsVestaboardDate: document.getElementById('settings-vestaboard-date'),
+    settingsVestaboardDateBoard: document.getElementById('settings-vestaboard-date-board'),
+    settingsVestaboardDatePalette: document.getElementById('settings-vestaboard-date-palette'),
+    settingsVestaboardDateSave: document.getElementById('settings-vestaboard-date-save'),
+    settingsVestaboardDateRemove: document.getElementById('settings-vestaboard-date-remove'),
+    settingsVestaboardDateList: document.getElementById('settings-vestaboard-date-list'),
     settingsVestaboardSmart: document.getElementById('settings-vestaboard-smart'),
     settingsVestaboardSmartHint: document.getElementById('settings-vestaboard-smart-hint'),
     settingsVestaboardIdle: document.getElementById('settings-vestaboard-idle'),
@@ -15877,6 +15883,7 @@ async function loadSettings() {
         }
         setQuietCodes(data.vestaboard?.quiet_codes);
         setNightCodes(data.vestaboard?.night_codes);
+        setDateMessages(data.vestaboard?.date_messages, data.vestaboard?.date_today);
         updateQuietHoursClockHint(data.vestaboard);
         applyVestaboardQuietHours();
         applyVestaboardNightHours(data.vestaboard);
@@ -17694,6 +17701,9 @@ let nightCell = { r: 0, c: 0 };
 const NIGHT_SECURE_ROW = [66, 8, 15, 21, 19, 5, 0, 19, 5, 3, 21, 18, 5, 66, 66]; // HOUSE SECURE
 let nightSimulateOpen = false;
 let nightSimulateCodes = null;
+let dateCodes = DEFAULT_QUIET_CODES.map((row) => row.slice());
+let dateCell = { r: 0, c: 0 };
+let dateMessages = [];
 
 function cloneQuietCodes(raw) {
     const fallback = DEFAULT_QUIET_CODES.map((row) => row.slice());
@@ -17714,6 +17724,99 @@ function setQuietCodes(raw) {
 
 function quietCodesSnapshot() {
     return quietCodes.map((row) => row.slice());
+}
+
+function dateCodesSnapshot() {
+    return dateCodes.map((row) => row.slice());
+}
+
+function setDateCodes(raw) {
+    dateCodes = cloneQuietCodes(raw);
+    renderDateBoard();
+}
+
+function renderDateBoard() {
+    const root = els.settingsVestaboardDateBoard;
+    if (!root) return;
+    const cells = [];
+    for (let r = 0; r < 3; r += 1) {
+        for (let c = 0; c < 15; c += 1) {
+            const code = dateCodes[r][c];
+            const color = VESTABOARD_COLOR_CLASS[code];
+            const sel = r === dateCell.r && c === dateCell.c ? ' is-selected' : '';
+            if (color) {
+                cells.push(`<span class="vestaboard-cell vestaboard-cell--${color}${sel}" data-date-r="${r}" data-date-c="${c}"></span>`);
+            } else {
+                cells.push(`<span class="vestaboard-cell${sel}" data-date-r="${r}" data-date-c="${c}">${escapeHtml(vestaboardCodeToChar(code))}</span>`);
+            }
+        }
+    }
+    root.innerHTML = cells.join('');
+}
+
+function advanceDateCell() {
+    dateCell.c += 1;
+    if (dateCell.c >= 15) {
+        dateCell.c = 0;
+        dateCell.r = (dateCell.r + 1) % 3;
+    }
+}
+
+function setDateCellCode(code, advance) {
+    dateCodes[dateCell.r][dateCell.c] = code;
+    if (advance) advanceDateCell();
+    renderDateBoard();
+}
+
+function dateMessageLines(codes) {
+    return cloneQuietCodes(codes).map((row) => row.map((code) => {
+        if (VESTABOARD_COLOR_CLASS[code]) return '■';
+        return vestaboardCodeToChar(code) || ' ';
+    }).join('')).join(' / ');
+}
+
+function renderDateMessageList() {
+    const root = els.settingsVestaboardDateList;
+    if (!root) return;
+    const selected = els.settingsVestaboardDate?.value || '';
+    if (!dateMessages.length) {
+        root.innerHTML = '<li class="hint">No date messages saved.</li>';
+        return;
+    }
+    root.innerHTML = dateMessages.map((row) => {
+        const active = row.date === selected ? ' is-active' : '';
+        return `<li><button type="button" class="${active.trim()}" data-date-pick="${escapeHtml(row.date)}">${escapeHtml(row.date)} · ${escapeHtml(dateMessageLines(row.codes))}</button></li>`;
+    }).join('');
+}
+
+function loadDateMessageForPicker() {
+    const date = els.settingsVestaboardDate?.value || '';
+    const found = dateMessages.find((row) => row.date === date);
+    setDateCodes(found ? found.codes : DEFAULT_QUIET_CODES);
+    renderDateMessageList();
+}
+
+function setDateMessages(raw, today) {
+    dateMessages = Array.isArray(raw) ? raw.map((row) => ({
+        date: String(row?.date || ''),
+        codes: cloneQuietCodes(row?.codes),
+    })).filter((row) => /^\d{4}-\d{2}-\d{2}$/.test(row.date)) : [];
+    if (els.settingsVestaboardDate && !els.settingsVestaboardDate.value) {
+        els.settingsVestaboardDate.value = today || dateMessages[0]?.date || '';
+    }
+    loadDateMessageForPicker();
+}
+
+async function saveDateMessagesNow() {
+    const res = await fetch('/api/vestaboard.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'save', vestaboard_date_messages: dateMessages }),
+    });
+    const data = await parseJsonResponse(res);
+    if (!data.ok) throw new Error(data.error || 'Could not save the date message');
+    setDateMessages(data.config?.date_messages || dateMessages, data.config?.date_today);
+    return data;
 }
 
 function setNightCodes(raw) {
@@ -18166,6 +18269,7 @@ async function saveSettings(event) {
             vestaboard_night_start: els.settingsVestaboardNightStart?.value || '22:00',
             vestaboard_night_end: els.settingsVestaboardNightEnd?.value || '07:00',
             vestaboard_night_codes: nightCodesSnapshot(),
+            vestaboard_date_messages: dateMessages,
             vestaboard_smart_display: Boolean(els.settingsVestaboardSmart?.checked),
             vestaboard_idle_default: els.settingsVestaboardIdle?.value === 'weather' ? 'weather' : 'powerwall',
             vestaboard_weather_unit: els.settingsVestaboardUnit?.value === 'f' ? 'f' : 'c',
@@ -22457,6 +22561,83 @@ els.settingsVestaboardQuietBoard?.addEventListener('keydown', (event) => {
         if (code === null) return;
         event.preventDefault();
         setQuietCellCode(code, true);
+    }
+});
+els.settingsVestaboardDate?.addEventListener('change', () => loadDateMessageForPicker());
+els.settingsVestaboardDateBoard?.addEventListener('click', (event) => {
+    const cell = event.target.closest('[data-date-r]');
+    if (!cell) return;
+    dateCell = { r: Number(cell.dataset.dateR), c: Number(cell.dataset.dateC) };
+    els.settingsVestaboardDateBoard.focus();
+    renderDateBoard();
+});
+els.settingsVestaboardDateBoard?.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') return;
+    if (event.key === 'Backspace' || event.key === 'Delete') {
+        event.preventDefault();
+        setDateCellCode(0, event.key === 'Backspace');
+        return;
+    }
+    if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        advanceDateCell();
+        renderDateBoard();
+        return;
+    }
+    if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        dateCell.c = dateCell.c > 0 ? dateCell.c - 1 : 14;
+        if (dateCell.c === 14) dateCell.r = dateCell.r > 0 ? dateCell.r - 1 : 2;
+        renderDateBoard();
+        return;
+    }
+    if (event.key.length === 1) {
+        const code = vestaboardCharToCode(event.key);
+        if (code === null) return;
+        event.preventDefault();
+        setDateCellCode(code, true);
+    }
+});
+els.settingsVestaboardDatePalette?.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-date-code]');
+    if (!btn) return;
+    setDateCellCode(Number(btn.dataset.dateCode), true);
+    els.settingsVestaboardDateBoard?.focus();
+});
+els.settingsVestaboardDateList?.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-date-pick]');
+    if (!btn || !els.settingsVestaboardDate) return;
+    els.settingsVestaboardDate.value = btn.getAttribute('data-date-pick') || '';
+    loadDateMessageForPicker();
+});
+els.settingsVestaboardDateSave?.addEventListener('click', async () => {
+    const date = els.settingsVestaboardDate?.value || '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        showToast('Pick a date for the Vestaboard message', 'error');
+        return;
+    }
+    const codes = dateCodesSnapshot();
+    const idx = dateMessages.findIndex((row) => row.date === date);
+    if (idx >= 0) dateMessages[idx] = { date, codes };
+    else dateMessages.push({ date, codes });
+    dateMessages.sort((a, b) => a.date.localeCompare(b.date));
+    try {
+        await saveDateMessagesNow();
+        showToast(`Vestaboard message saved for ${date}`, 'success');
+    } catch (err) {
+        showToast(err.message || 'Could not save the date message', 'error');
+    }
+});
+els.settingsVestaboardDateRemove?.addEventListener('click', async () => {
+    const date = els.settingsVestaboardDate?.value || '';
+    dateMessages = dateMessages.filter((row) => row.date !== date);
+    try {
+        await saveDateMessagesNow();
+        setDateCodes(DEFAULT_QUIET_CODES);
+        renderDateMessageList();
+        showToast(date ? `Removed the Vestaboard message for ${date}` : 'Removed the date message', 'success');
+    } catch (err) {
+        showToast(err.message || 'Could not remove the date message', 'error');
     }
 });
 els.settingsVestaboardQuietPalette?.addEventListener('click', (event) => {

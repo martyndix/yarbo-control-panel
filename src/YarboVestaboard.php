@@ -51,6 +51,8 @@ final class YarboVestaboard
         'Unknown' => '',
     ];
 
+    private ?\DateTimeImmutable $nowOverride = null;
+
     public function __construct(private readonly string $projectRoot)
     {
     }
@@ -205,6 +207,8 @@ final class YarboVestaboard
             'live_resume' => null,
             'activity_focus' => null,
             'activity_swap_at' => null,
+            'date_messages' => [],
+            'date_live_override' => null,
         ];
         if (!is_file($this->configPath())) {
             return $defaults;
@@ -284,6 +288,8 @@ final class YarboVestaboard
                 && $decoded['activity_swap_at'] !== ''
                 ? $decoded['activity_swap_at']
                 : null,
+            'date_messages' => self::normalizeDateMessages($decoded['date_messages'] ?? null),
+            'date_live_override' => self::normalizeDateKey($decoded['date_live_override'] ?? null),
         ];
     }
 
@@ -472,6 +478,12 @@ final class YarboVestaboard
                     ? $input['activity_swap_at']
                     : null)
                 : ($current['activity_swap_at'] ?? null),
+            'date_messages' => array_key_exists('date_messages', $input) || array_key_exists('vestaboard_date_messages', $input)
+                ? self::normalizeDateMessages($input['date_messages'] ?? $input['vestaboard_date_messages'] ?? null)
+                : self::normalizeDateMessages($current['date_messages'] ?? null),
+            'date_live_override' => array_key_exists('date_live_override', $input)
+                ? self::normalizeDateKey($input['date_live_override'])
+                : self::normalizeDateKey($current['date_live_override'] ?? null),
         ];
         // Turning Smart Display off clears an in-progress mowing override and
         // puts the Note back on the page that was showing before the override.
@@ -547,6 +559,8 @@ final class YarboVestaboard
             'smart_display' => (bool) ($config['smart_display'] ?? true),
             'idle_default' => self::normalizeIdleDefault($config['idle_default'] ?? 'powerwall'),
             'weather_unit' => self::normalizeWeatherUnit($config['weather_unit'] ?? 'c'),
+            'date_messages' => self::normalizeDateMessages($config['date_messages'] ?? null),
+            'date_today' => $this->panelDate($config),
             'connection_warning' => $this->connectionWarning(),
         ] + $this->rotatePublicFields($config);
     }
@@ -669,7 +683,9 @@ final class YarboVestaboard
             ] + $this->rotatePublicFields($config);
         }
         $usable = $online && is_array($parsed);
-        $layout = $this->layoutForLiveModule($usable ? $parsed : null, $usable);
+        $layout = $this->dateMessageShouldShow($config)
+            ? $this->dateMessageLayout($config)
+            : $this->layoutForLiveModule($usable ? $parsed : null, $usable);
         $hash = hash('sha256', json_encode($layout['codes'] ?? []));
 
         return $holdMeta + [
@@ -726,6 +742,10 @@ final class YarboVestaboard
             }
 
             return ['ok' => true] + $layout;
+        }
+
+        if ($this->dateMessageShouldShow()) {
+            return ['ok' => true, 'online' => true] + $this->dateMessageLayout();
         }
 
         return $this->layoutForLiveModule();
@@ -940,10 +960,13 @@ final class YarboVestaboard
         }
         $activity = $this->applyActivityLivePolicy();
         $rotated = false;
-        if (!($activity['active'] ?? false)) {
+        $dateShowing = !($activity['active'] ?? false) && $this->dateMessageShouldShow();
+        if (!($activity['active'] ?? false) && !$dateShowing) {
             $rotated = $this->maybeAdvanceRotation();
         }
-        $layout = $this->layoutForLiveModule();
+        $layout = $dateShowing
+            ? (['ok' => true, 'online' => true] + $this->dateMessageLayout())
+            : $this->layoutForLiveModule();
         if (!($layout['ok'] ?? false)) {
             $this->save(['last_error' => (string) ($layout['error'] ?? 'Could not compose layout')]);
 
@@ -1009,6 +1032,18 @@ final class YarboVestaboard
         // Refuse leave while sticky overnight still owns the window (end + grace).
         if ($this->stickyOvernightRole($config) !== null) {
             return null;
+        }
+        if ($this->dateMessageShouldShow()) {
+            $result = $this->sendLayout($this->dateMessageLayout(), true, [], true);
+            if (!empty($result['ok'])) {
+                $this->save([
+                    'quiet_active' => false,
+                    'night_active' => false,
+                    'overnight_outside_since' => null,
+                ]);
+            }
+
+            return $result;
         }
         $cached = $this->lastLiveLayout($config);
         if ($cached !== null) {
@@ -1208,6 +1243,19 @@ final class YarboVestaboard
         if ($this->isQuietHours() || $sticky === 'quiet') {
             return $this->sendLayout($this->quietLayout(), true, $override);
         }
+        if ($this->dateMessageShouldShow()) {
+            $layout = $this->dateMessageLayout();
+            $result = $this->sendLayout($layout, true, $override, true);
+            if (!empty($result['ok'])) {
+                $this->save([
+                    'quiet_active' => false,
+                    'night_active' => false,
+                    'overnight_outside_since' => null,
+                ]);
+            }
+
+            return $result;
+        }
         $layout = $this->layoutForLiveModule();
         if (!($layout['ok'] ?? false)) {
             return $layout;
@@ -1249,11 +1297,14 @@ final class YarboVestaboard
             return ['ok' => false, 'error' => 'Could not save the Vestaboard live view.'];
         }
         // Manual pick becomes the resume target after a mowing/error override.
+        // On a scheduled date it also holds that page for the rest of the day.
+        $today = $this->panelDate();
         $this->save([
             'rotate_at' => gmdate('c'),
             'live_resume' => null,
             'activity_focus' => null,
             'activity_swap_at' => null,
+            'date_live_override' => $this->dateMessageCodes($today) !== null ? $today : null,
         ]);
         $saved = [
             'ok' => true,
@@ -1417,6 +1468,10 @@ final class YarboVestaboard
     {
         $config = $this->load();
         if (empty($config['rotate_enabled'])) {
+            return false;
+        }
+        // A scheduled date owns the board until a pill tap or the next day.
+        if ($this->dateMessageShouldShow($config)) {
             return false;
         }
         $sessionStart = isset($config['rotate_started_at']) && is_string($config['rotate_started_at'])
@@ -1648,7 +1703,11 @@ final class YarboVestaboard
             'activity_focus' => null,
             'activity_swap_at' => null,
             'rotate_at' => gmdate('c'),
+            'date_live_override' => null,
         ]);
+        if ($this->dateMessageCodes($this->panelDate()) !== null) {
+            return false;
+        }
         if ($resume === null) {
             return false;
         }
@@ -2779,12 +2838,43 @@ final class YarboVestaboard
     public function quietNowHm(?array $config = null): string
     {
         try {
-            $tz = new \DateTimeZone($this->resolveQuietTimezone($config));
-
-            return (new \DateTimeImmutable('now', $tz))->format('H:i');
+            return $this->panelNow($config)->format('H:i');
         } catch (\Exception) {
             return date('H:i');
         }
+    }
+
+    /**
+     * Calendar day in the Vestaboard timezone.
+     *
+     * @param array<string, mixed>|null $config
+     */
+    public function panelDate(?array $config = null): string
+    {
+        try {
+            return $this->panelNow($config)->format('Y-m-d');
+        } catch (\Exception) {
+            return date('Y-m-d');
+        }
+    }
+
+    /** @internal tests */
+    public function setNowForTest(?\DateTimeImmutable $now): void
+    {
+        $this->nowOverride = $now;
+    }
+
+    /**
+     * @param array<string, mixed>|null $config
+     */
+    private function panelNow(?array $config = null): \DateTimeImmutable
+    {
+        $tz = new \DateTimeZone($this->resolveQuietTimezone($config));
+        if ($this->nowOverride !== null) {
+            return $this->nowOverride->setTimezone($tz);
+        }
+
+        return new \DateTimeImmutable('now', $tz);
     }
 
     public function isQuietHours(?string $nowHm = null): bool
@@ -3705,6 +3795,16 @@ final class YarboVestaboard
             return $this->nightOpenAlertLayout($opens);
         }
 
+        $dateLayout = $this->todayDateMessageLayout();
+        if ($dateLayout !== null) {
+            return $dateLayout + [
+                'open' => false,
+                'open_kind' => '',
+                'open_key' => '',
+                'open_names' => [],
+            ];
+        }
+
         $config = $this->load();
         $top = self::normalizeQuietCodes($config['night_codes'] ?? self::defaultNightCodesStatic());
         [$line3, $codes3] = $this->packCenteredStatus('HOUSE SECURE', self::COLOR_GREEN);
@@ -4171,6 +4271,118 @@ final class YarboVestaboard
      * @param mixed $raw
      * @return list<list<int>>
      */
+    public static function normalizeDateKey(mixed $raw): ?string
+    {
+        if (!is_string($raw) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $raw)) {
+            return null;
+        }
+        $dt = \DateTimeImmutable::createFromFormat('Y-m-d', $raw);
+        if ($dt === false || $dt->format('Y-m-d') !== $raw) {
+            return null;
+        }
+
+        return $raw;
+    }
+
+    /**
+     * @return list<array{date: string, codes: list<list<int>>}>
+     */
+    public static function normalizeDateMessages(mixed $raw): array
+    {
+        if (!is_array($raw)) {
+            return [];
+        }
+        $byDate = [];
+        foreach ($raw as $key => $row) {
+            $date = null;
+            $codes = null;
+            if (is_array($row) && isset($row['date'])) {
+                $date = self::normalizeDateKey((string) $row['date']);
+                $codes = $row['codes'] ?? null;
+            } elseif (is_string($key)) {
+                $date = self::normalizeDateKey($key);
+                $codes = is_array($row) && isset($row['codes']) ? $row['codes'] : $row;
+            }
+            if ($date === null) {
+                continue;
+            }
+            $byDate[$date] = [
+                'date' => $date,
+                'codes' => self::normalizeQuietCodes($codes),
+            ];
+        }
+        ksort($byDate);
+
+        return array_values($byDate);
+    }
+
+    /**
+     * @param array<string, mixed>|null $config
+     * @return list<list<int>>|null
+     */
+    public function dateMessageCodes(string $date, ?array $config = null): ?array
+    {
+        $config ??= $this->load();
+        foreach (self::normalizeDateMessages($config['date_messages'] ?? null) as $row) {
+            if ($row['date'] === $date) {
+                return $row['codes'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Daytime (and morning) board: today's message, unless a pill tap or Smart Display owns it.
+     *
+     * @param array<string, mixed>|null $config
+     */
+    public function dateMessageShouldShow(?array $config = null): bool
+    {
+        $config ??= $this->load();
+        $today = $this->panelDate($config);
+        if (($config['date_live_override'] ?? null) === $today) {
+            return false;
+        }
+        if (($config['activity_focus'] ?? null) !== null) {
+            return false;
+        }
+
+        return $this->dateMessageCodes($today, $config) !== null;
+    }
+
+    /**
+     * @param array<string, mixed>|null $config
+     * @return array{lines: list<string>, codes: list<list<int>>, verb: string}
+     */
+    public function dateMessageLayout(?array $config = null): array
+    {
+        $config ??= $this->load();
+        $codes = $this->dateMessageCodes($this->panelDate($config), $config)
+            ?? self::normalizeQuietCodes(null);
+
+        return [
+            'lines' => self::linesFromCodes($codes),
+            'codes' => $codes,
+            'verb' => 'DATE',
+        ];
+    }
+
+    /**
+     * Night secure board uses today's message when one is saved. Open alerts do not.
+     *
+     * @return array{lines: list<string>, codes: list<list<int>>, verb: string}|null
+     */
+    private function todayDateMessageLayout(): ?array
+    {
+        $config = $this->load();
+        if ($this->dateMessageCodes($this->panelDate($config), $config) === null) {
+            return null;
+        }
+
+        return $this->dateMessageLayout($config);
+    }
+
     public static function normalizeQuietCodes(mixed $raw): array
     {
         $fallback = self::defaultQuietCodesStatic();
