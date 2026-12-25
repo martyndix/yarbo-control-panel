@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.265] - 2026-12-25
+
+### Changed
+- Settings, and Home **⚙️**, start with each section closed. Tap a heading to open that section.
+
 ## [5.0.264] - 2026-12-25
 
 ### Added

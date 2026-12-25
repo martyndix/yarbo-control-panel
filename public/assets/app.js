@@ -7422,6 +7422,9 @@ function applyHomeManageUi() {
     const card = document.getElementById('home-card');
     const btn = document.getElementById('home-manage-toggle');
     card?.classList.toggle('home-card--manage', homeManageOpen);
+    if (!homeManageOpen) {
+        collapseSettingsFolds(document.getElementById('home-card'));
+    }
     syncHomeDoorsTileChecks(homeDoorsTileEnabled(homeDash), homeDoorsTileSensorsEnabled(homeDash));
     if (btn) {
         btn.setAttribute('aria-pressed', homeManageOpen ? 'true' : 'false');
@@ -15517,6 +15520,119 @@ function openSettingsModal(pane) {
     }
 }
 
+function setSettingsFoldOpen(fold, open) {
+    if (!fold) return;
+    const title = fold.querySelector(':scope > .settings-fold-head > .settings-fold-title, :scope > .settings-fold-title');
+    const body = fold.querySelector(':scope > .settings-fold-body');
+    fold.classList.toggle('is-open', open);
+    if (title) title.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (body) body.hidden = !open;
+}
+
+function openSettingsFoldFor(node) {
+    let fold = node?.closest?.('.settings-fold') || null;
+    while (fold) {
+        setSettingsFoldOpen(fold, true);
+        fold = fold.parentElement?.closest?.('.settings-fold') || null;
+    }
+}
+
+function collapseSettingsFolds(root) {
+    root?.querySelectorAll?.('.settings-fold').forEach((fold) => setSettingsFoldOpen(fold, false));
+}
+
+function wireSettingsFoldTitle(title, fold) {
+    if (!title || title.dataset.foldWired === '1') return;
+    title.dataset.foldWired = '1';
+    title.classList.add('settings-fold-title');
+    title.setAttribute('role', 'button');
+    title.tabIndex = 0;
+    const toggle = () => setSettingsFoldOpen(fold, !fold.classList.contains('is-open'));
+    title.addEventListener('click', (event) => {
+        if (event.target.closest?.('.info-tip-btn, a, button, input, select, textarea')) return;
+        toggle();
+    });
+    title.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        toggle();
+    });
+}
+
+function foldHeadingIntoSection(heading, bodyNodes) {
+    const fold = document.createElement('div');
+    fold.className = 'settings-fold';
+    const head = document.createElement('div');
+    head.className = 'settings-fold-head';
+    const body = document.createElement('div');
+    body.className = 'settings-fold-body';
+    const bodyId = `settings-fold-${Math.random().toString(36).slice(2, 9)}`;
+    body.id = bodyId;
+    heading.parentNode.insertBefore(fold, heading);
+    head.appendChild(heading);
+    const tip = heading.querySelector(':scope > .info-tip-btn');
+    if (tip) head.appendChild(tip);
+    fold.appendChild(head);
+    bodyNodes.forEach((node) => body.appendChild(node));
+    fold.appendChild(body);
+    heading.setAttribute('aria-controls', bodyId);
+    wireSettingsFoldTitle(heading, fold);
+    setSettingsFoldOpen(fold, false);
+    return fold;
+}
+
+function foldDirectHeadings(root) {
+    if (!root || root.dataset.folded === '1') return;
+    root.dataset.folded = '1';
+    const kids = [...root.children];
+    let i = 0;
+    while (i < kids.length) {
+        const el = kids[i];
+        if (!el.matches?.('h3.settings-subtitle, h4.settings-subtitle')) {
+            i += 1;
+            continue;
+        }
+        const bodyNodes = [];
+        let j = i + 1;
+        while (j < kids.length && !kids[j].matches?.('h3.settings-subtitle, h4.settings-subtitle, .home-backup, .settings-fold')) {
+            bodyNodes.push(kids[j]);
+            j += 1;
+        }
+        foldHeadingIntoSection(el, bodyNodes);
+        i = j;
+    }
+}
+
+function foldHomeAddSections() {
+    document.querySelectorAll('.home-add-section').forEach((section) => {
+        if (section.dataset.folded === '1') return;
+        const title = section.querySelector(':scope > .home-add-section-title');
+        if (!title) return;
+        section.dataset.folded = '1';
+        section.classList.add('settings-fold');
+        const body = document.createElement('div');
+        body.className = 'settings-fold-body';
+        const bodyId = `home-fold-${Math.random().toString(36).slice(2, 9)}`;
+        body.id = bodyId;
+        [...section.children].forEach((child) => {
+            if (child !== title) body.appendChild(child);
+        });
+        section.appendChild(body);
+        title.setAttribute('aria-controls', bodyId);
+        wireSettingsFoldTitle(title, section);
+        setSettingsFoldOpen(section, false);
+    });
+}
+
+function initSettingsSectionFolds() {
+    document.querySelectorAll('#settings-page .settings-section').forEach((pane) => foldDirectHeadings(pane));
+    foldHomeAddSections();
+    foldDirectHeadings(document.getElementById('home-hidden-wrap'));
+    foldDirectHeadings(document.getElementById('home-scenes-block'));
+    foldDirectHeadings(document.querySelector('.home-backup'));
+    foldDirectHeadings(document.querySelector('.home-manage-extras'));
+}
+
 function closeSettingsModal() {
     if (!els.settingsModal) return;
     stopHostResourcesPolling();
@@ -15532,6 +15648,7 @@ function closeSettingsModal() {
     setCloudTestResult(null);
     setConnectionTestResult(null);
     setUpdateResult(null);
+    collapseSettingsFolds(document.getElementById('settings-page'));
     if ((location.hash || '').startsWith('#settings')) {
         history.replaceState(null, '', `${location.pathname}${location.search}`);
     }
@@ -18298,6 +18415,7 @@ function showSettingsReleaseNotes(data, showPanel = true) {
     els.settingsUpdateNotes.innerHTML = `<h4 class="settings-update-notes-title">${escapeHtml(heading)}</h4>${renderReleaseNotesHtml(data?.release_notes)}`;
     els.settingsUpdateNotes.classList.toggle('hidden', !showPanel);
     if (showPanel) {
+        openSettingsFoldFor(els.settingsUpdateNotes);
         els.settingsUpdateNotes.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     }
 }
@@ -18496,6 +18614,7 @@ function setUpdateResult(message, type) {
     els.settingsUpdateResult.textContent = message;
     els.settingsUpdateResult.className = `settings-cloud-result ${type || ''}`.trim();
     els.settingsUpdateResult.classList.remove('hidden');
+    openSettingsFoldFor(els.settingsUpdateResult);
     els.settingsUpdateResult.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
@@ -22609,6 +22728,7 @@ initAppearance();
 initPaperMail();
 initUpdateConfirmModal();
 initSettingsPasswordToggles();
+initSettingsSectionFolds();
 // Do not wait on settings before the first status poll — that left the dashboard
 // on dashes while /api/settings.php finished, even when companions were ready.
 restoreVestaboardPreviewCache();
@@ -23487,6 +23607,7 @@ document.getElementById('home-scenes')?.addEventListener('click', async (event) 
             if (!scene) return;
             homeLoadSceneDraft(scene);
             renderHomeSceneEditor();
+            openSettingsFoldFor(document.getElementById('home-scene-editor'));
             document.getElementById('home-scene-editor')?.scrollIntoView({ block: 'nearest' });
         } else if (run) {
             const sceneId = run.getAttribute('data-home-scene') || '';
