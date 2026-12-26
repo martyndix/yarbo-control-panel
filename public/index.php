@@ -458,20 +458,6 @@ $config = require dirname(__DIR__) . '/config.php';
             <p id="camera-note" class="camera-note hidden"></p>
         </section>
 
-        <section class="card panel-section drive-card" data-panel-id="drive" data-module="yarbo">
-            <div class="section-header section-header--simple">
-                <h2>Manual Drive</h2>
-                <button type="button" class="section-drag-handle" draggable="true" aria-label="Drag to reorder" title="Drag to reorder">⋮⋮</button>
-            </div>
-            <p class="info-tip-inline">
-                <button type="button" class="info-tip-btn" data-info-tip="drive-intro-tip" aria-expanded="false" aria-controls="drive-intro-tip" title="About drive">i</button>
-                <span>Drive pad · hold to take control</span>
-            </p>
-            <div id="drive-intro-tip" class="info-tip-panel" hidden role="region" aria-label="About drive">
-                <p>The direction pad sits between the cameras. Start view, controller, lights, buzzer, pause, dock, and stop are above the pictures. Drive stays off until a picture is showing. Holding a direction takes the controller; release or Stop to halt.</p>
-            </div>
-        </section>
-
         <section class="card panel-section plans-card" data-panel-id="plans" data-module="yarbo">
             <div class="section-header section-header--simple">
                 <h2>Work Plans</h2>
@@ -1207,7 +1193,6 @@ $config = require dirname(__DIR__) . '/config.php';
                                     <label class="settings-checkbox"><input type="checkbox" data-panel-visible="diagnostics" checked><span>Diagnostics</span></label>
                                     <label class="settings-checkbox"><input type="checkbox" data-panel-visible="map" checked><span>Location map</span></label>
                                     <label class="settings-checkbox"><input type="checkbox" data-panel-visible="cameras" checked><span>Cameras</span></label>
-                                    <label class="settings-checkbox"><input type="checkbox" data-panel-visible="drive" checked><span>Manual drive</span></label>
                                     <label class="settings-checkbox"><input type="checkbox" data-panel-visible="plans" checked><span>Work plans</span></label>
                                     <label class="settings-checkbox"><input type="checkbox" data-panel-visible="waypoints" checked><span>Waypoints</span></label>
                                     <label class="settings-checkbox"><input type="checkbox" data-panel-visible="head" checked><span>Head controls</span></label>
