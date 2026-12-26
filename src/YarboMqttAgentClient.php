@@ -343,6 +343,19 @@ final class YarboMqttAgentClient
      *
      * @return array<string, mixed>
      */
+    /**
+     * Read saved plans on the agent's cloud session.
+     *
+     * @return array<string, mixed>
+     */
+    public function readPlans(float $timeoutSeconds = 20.0): array
+    {
+        return $this->request([
+            'op' => 'read_plans',
+            'timeout' => $timeoutSeconds,
+        ], max(8.0, $timeoutSeconds + 4.0));
+    }
+
     public function telemetry(
         float $timeoutSeconds = 4.0,
         bool $wifi = true,

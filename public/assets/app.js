@@ -425,14 +425,13 @@ let lymowZonesSelected = new Set();
 let lymowZonesBusy = false;
 const LIGHTS_ON_KEY = 'yarbo_lights_on';
 const CONTROLLER_HOLD_KEY = 'yarbo_hold_controller';
-const DEFAULT_PANEL_ORDER = ['status', 'vestaboard', 'diagnostics', 'map', 'cameras', 'drive', 'plans', 'waypoints', 'head', 'powerwall', 'lymow'];
+const DEFAULT_PANEL_ORDER = ['status', 'vestaboard', 'diagnostics', 'map', 'cameras', 'plans', 'waypoints', 'head', 'powerwall', 'lymow'];
 const PANEL_LABELS = {
     status: 'Status',
     vestaboard: 'Vestaboard Note',
     diagnostics: 'Diagnostics',
     map: 'Location map',
     cameras: 'Cameras',
-    drive: 'Manual drive',
     plans: 'Work plans',
     waypoints: 'Waypoints',
     head: 'Head controls',
@@ -11111,7 +11110,7 @@ async function homeAutoLoadLymowZones() {
 async function homeAutoLoadPlans() {
     if (!homeAutoYarboOn()) return;
     try {
-        const res = await fetch('/api/plans.php');
+        const res = await fetchWithTimeout('/api/plans.php', { cache: 'no-store' }, 90000);
         const data = await res.json();
         homeAutoPlans = Array.isArray(data.plans) ? data.plans : [];
         if (autoDraft && homeAutoPlans[0]) {
@@ -15076,7 +15075,8 @@ async function loadPlans(button, options = {}) {
 
     try {
         const source = 'cloud';
-        const res = await fetch(`/api/plans.php?source=${encodeURIComponent(source)}`);
+        // Agent read, then a 40s cloud read and one 25s retry.
+        const res = await fetchWithTimeout(`/api/plans.php?source=${encodeURIComponent(source)}`, { cache: 'no-store' }, 90000);
         const data = await res.json();
         if (!data.ok) {
             throw new Error(data.error || 'Failed to load plans');

@@ -66,6 +66,8 @@ $plansApi = (string) file_get_contents($root . '/public/api/plans.php');
 assert_true(str_contains($plansApi, 'load_plans_cloud'), 'plans API loads via cloud');
 assert_true(!str_contains($plansApi, 'function load_plans_local'), 'plans API local loader removed');
 assert_true(str_contains($plansApi, 'plans always load via cloud'), 'plans API documents cloud-only');
+assert_true(str_contains($plansApi, 'readPlans(20.0)'), 'plans API reads on the live agent session');
+assert_true(str_contains($plansApi, "fetch('read_all_plan', \$serial, 40.0)"), 'plans cloud fallback waits longer than 15s');
 
 $diag = (string) file_get_contents($root . '/public/api/diagnostics.php');
 assert_true(str_contains($diag, 'transport') && str_contains($diag, 'cloud'), 'diagnostics are cloud-based');

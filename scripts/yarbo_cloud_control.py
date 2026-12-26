@@ -190,6 +190,31 @@ class YarboCloudControlClient:
         fb = self._last_plan_feedback
         return dict(fb) if isinstance(fb, dict) and fb else None
 
+    async def read_all_plan(self, timeout: float = 20.0) -> dict[str, Any]:
+        """Ask for saved plans on this session and return the data_feedback envelope."""
+        return await asyncio.to_thread(self._read_all_plan_sync, timeout)
+
+    def _read_all_plan_sync(self, timeout: float) -> dict[str, Any]:
+        # Raw publish: the SDK read_all_plan helper would replace this session's
+        # data_feedback callback, and a second cloud login races this agent.
+        self._cmd_feedback_event.clear()
+        started = time.time()
+        self._publish_raw(self._require_sdk(), "read_all_plan", {})
+        deadline = time.time() + max(1.0, timeout)
+        while time.time() < deadline:
+            if (
+                self._last_cmd_feedback_at >= started
+                and self._last_cmd_feedback_topic == "read_all_plan"
+                and isinstance(self._last_cmd_feedback, dict)
+            ):
+                return dict(self._last_cmd_feedback)
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                break
+            self._cmd_feedback_event.wait(timeout=min(0.4, remaining))
+            self._cmd_feedback_event.clear()
+        raise TimeoutError(f"No data_feedback response for 'read_all_plan' within {timeout:.1f}s")
+
     async def fetch_plan_feedback(self, timeout: float = 4.0) -> dict[str, Any] | None:
         """Ask for plan progress and wait for data_feedback / plan_feedback."""
         try:

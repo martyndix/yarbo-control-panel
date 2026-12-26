@@ -149,7 +149,7 @@ def answers_without_lock(req: dict[str, Any], state: dict[str, Any], client: Any
     wait on the robot.
     """
     op = str(req.get("op") or "")
-    if op in ("ping", "drive"):
+    if op in ("ping", "drive", "read_plans"):
         return True
     if op == "telemetry" and req.get("prefer_cache"):
         adopt_pushed_raw(state, client)
@@ -1114,6 +1114,19 @@ async def handle_request(
         }
 
     try:
+        if op == "read_plans":
+            # Listing plans must not take the controller, and the wait must
+            # not hold the agent lock (keepalive and drive stay free).
+            timeout = float(req.get("timeout") or 20.0)
+            reader = getattr(client, "read_all_plan", None)
+            if not callable(reader):
+                return {"ok": False, "error": "Plan list is not available on this agent"}
+            try:
+                envelope = await reader(timeout=timeout)
+            except Exception as e:
+                return {"ok": False, "op": "read_plans", "error": str(e)}
+            return {"ok": True, "op": "read_plans", "data": envelope}
+
         if op == "telemetry":
             adopt_pushed_raw(state, client)
             # A dock / lights / drive click is already waiting. Hand back the

@@ -3857,7 +3857,28 @@ final class YarboPaperDevice
      */
     private function fetchPlansCloud(YarboCloud $cloud, string $serial): array
     {
-        $response = $cloud->fetch('read_all_plan', $serial, 15.0);
+        $agent = YarboMqttAgentClient::fromEnv();
+        if ($agent->isAvailable()) {
+            try {
+                $agentResult = $agent->readPlans(20.0);
+                if (($agentResult['ok'] ?? false) && is_array($agentResult['data'] ?? null)) {
+                    return [
+                        'plans' => YarboPlans::parseList($agentResult['data']),
+                        'responded' => true,
+                        'via' => 'cloud',
+                    ];
+                }
+            } catch (\Throwable) {
+                // Fall through to a direct cloud read.
+            }
+        }
+        $response = $cloud->fetch('read_all_plan', $serial, 40.0);
+        if (is_array($response) && ($response['ok'] ?? true) === false) {
+            $err = (string) ($response['error'] ?? '');
+            if (stripos($err, 'timed out') !== false) {
+                $response = $cloud->fetch('read_all_plan', $serial, 25.0);
+            }
+        }
         if ($response === null) {
             return ['plans' => [], 'responded' => false, 'via' => 'cloud', 'error' => 'Cloud not configured'];
         }

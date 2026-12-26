@@ -17,6 +17,9 @@ $projectRoot = dirname(__DIR__, 2);
 $cloudSettings = new YarboCloudSettings($projectRoot . '/data');
 $cloud = new YarboCloud($cloudSettings, $projectRoot);
 // Local MQTT is closed on current Yarbo firmware — plans always load via cloud.
+// Prefer the running agent session. A second cloud login often misses
+// read_all_plan while the agent is connected (the panel then showed a 23s timeout).
+set_time_limit(90);
 
 function plans_input(): array
 {
@@ -36,7 +39,33 @@ function plans_input(): array
 
 function load_plans_cloud(YarboCloud $cloud, string $serial): array
 {
-    $response = $cloud->fetch('read_all_plan', $serial, 15.0);
+    $agent = YarboMqttAgentClient::fromEnv();
+    if ($agent->isAvailable()) {
+        try {
+            $agentResult = $agent->readPlans(20.0);
+            if (($agentResult['ok'] ?? false) && is_array($agentResult['data'] ?? null)) {
+                $envelope = $agentResult['data'];
+
+                return [
+                    'plans' => YarboPlans::parseList($envelope),
+                    'responded' => true,
+                    'raw' => $envelope,
+                    'via' => 'cloud',
+                ];
+            }
+        } catch (Throwable) {
+            // Fall through to a direct cloud read.
+        }
+    }
+
+    // 15s was too short over cloud MQTT (UI showed "timed out after 23s" = 15+8 process).
+    $response = $cloud->fetch('read_all_plan', $serial, 40.0);
+    if (is_array($response) && ($response['ok'] ?? true) === false) {
+        $err = (string) ($response['error'] ?? '');
+        if (stripos($err, 'timed out') !== false) {
+            $response = $cloud->fetch('read_all_plan', $serial, 25.0);
+        }
+    }
     if ($response === null) {
         return ['plans' => [], 'responded' => false, 'raw' => null, 'via' => 'cloud', 'error' => 'Cloud not configured'];
     }

@@ -9,6 +9,14 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.267] - 2026-12-26
+
+### Fixed
+- **Load plans** reads the saved list on the panel’s live cloud session, and waits longer if it has to open a separate cloud read. A second login was timing out after 23 seconds while the robot session was already connected.
+
+### Removed
+- The empty **Manual Drive** card is gone. The direction pad stays between the cameras.
+
 ## [5.0.266] - 2026-12-25
 
 ### Added

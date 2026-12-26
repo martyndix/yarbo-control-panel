@@ -561,7 +561,7 @@ The panel can manage saved work plans and waypoint navigation using the same MQT
 
 ### Work plans
 
-- **Load plans** — `read_all_plan` via `GET /api/plans.php` (cached in the browser; quiet refresh about once a day)
+- **Load plans** — `read_all_plan` via `GET /api/plans.php` on the live cloud session (cached in the browser; quiet refresh about once a day)
 - **Start plan** — one `start_plan` message with `planId`, `id`, and `percent` (0–100) on the live controller session. The agent waits for the robot ack. Confirmations use the plan name.
 - Create / delete plans in the Yarbo app — this panel does not manage them.
 
