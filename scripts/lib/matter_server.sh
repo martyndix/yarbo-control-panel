@@ -548,7 +548,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   if [[ -n "${1:-}" && -d "${1}/scripts" ]]; then
     ROOT="$1"
     cmd="${2:-}"
-  elif [[ "${1:-}" == "ipv6-route" || "${1:-}" == "airplay-deps" || "${1:-}" == "airplay-quiesce" || "${1:-}" == "homebridge" || "${1:-}" == "homebridge-update-node" || "${1:-}" == "homebridge-upgrade" || "${1:-}" == "homebridge-matter-link" || "${1:-}" == "tailscale-shield" || "${1:-}" == "tailscale-unshield" || "${1:-}" == "thread-route-add" || "${1:-}" == "router-solicit" || "${1:-}" == "prefix-advertise" || "${1:-}" == "mdns-quiesce" || "${1:-}" == "mdns-restore" || "${1:-}" == "pi-reboot" ]]; then
+  elif [[ "${1:-}" == "ipv6-route" || "${1:-}" == "airplay-deps" || "${1:-}" == "airplay-quiesce" || "${1:-}" == "homebridge" || "${1:-}" == "homebridge-update-node" || "${1:-}" == "homebridge-upgrade" || "${1:-}" == "homebridge-matter-link" || "${1:-}" == "tailscale-shield" || "${1:-}" == "tailscale-unshield" || "${1:-}" == "thread-route-add" || "${1:-}" == "router-solicit" || "${1:-}" == "prefix-advertise" || "${1:-}" == "mdns-quiesce" || "${1:-}" == "mdns-restore" || "${1:-}" == "pi-reboot" || "${1:-}" == "host-wifi" ]]; then
     cmd="$1"
     if [[ -n "${YARBO_ROOT:-}" && -d "${YARBO_ROOT}/scripts" ]]; then
       ROOT="$YARBO_ROOT"
@@ -672,6 +672,48 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     source "${ROOT}/scripts/lib/panel_airplay.sh"
     yarbo_airplay_quiesce_as_root
     exit $?
+  fi
+  if [[ "$cmd" == "host-wifi" ]]; then
+    # Settings → Updates → Pi network. Uses the wrapper the panel can already run,
+    # so changing Wi-Fi does not need a separate SSH install.
+    wifi_action="${3:-}"
+    if [[ -n "${1:-}" && -d "${1}/scripts" && "${2:-}" == "host-wifi" ]]; then
+      wifi_action="${3:-}"
+    elif [[ "${1:-}" == "host-wifi" ]]; then
+      wifi_action="${2:-}"
+    fi
+    yarbo_matter_install_wrapper
+    if [[ -x /usr/local/sbin/yarbo-matter-setup && "${YARBO_HOST_WIFI_REEXEC:-}" != "1" ]]; then
+      YARBO_HOST_WIFI_REEXEC=1 exec /usr/local/sbin/yarbo-matter-setup "$ROOT" host-wifi "$wifi_action"
+    fi
+    case "$wifi_action" in
+      enforce|connect|scan) ;;
+      *)
+        echo "usage: host-wifi enforce|connect|scan" >&2
+        exit 2
+        ;;
+    esac
+    wifi_script="${ROOT}/scripts/host_wifi.sh"
+    if [[ ! -f "$wifi_script" ]]; then
+      echo "host_wifi.sh missing" >&2
+      exit 1
+    fi
+    wifi_owner="${SUDO_USER:-}"
+    if [[ -n "$wifi_owner" && "${EUID:-$(id -u)}" -eq 0 ]]; then
+      wifi_sudoers="/etc/sudoers.d/yarbo-host-wifi"
+      wifi_tmp="$(mktemp)"
+      {
+        echo "# Yarbo Control Panel — Pi network helper"
+        echo "${wifi_owner} ALL=(ALL) NOPASSWD: ${wifi_script}"
+      } > "$wifi_tmp"
+      if visudo -cf "$wifi_tmp" >/dev/null 2>&1; then
+        cp "$wifi_tmp" "$wifi_sudoers"
+        chmod 440 "$wifi_sudoers"
+      fi
+      rm -f "$wifi_tmp"
+    fi
+    chmod 755 "$wifi_script" 2>/dev/null || true
+    exec bash "$wifi_script" "$wifi_action"
   fi
   if [[ "$cmd" == "pi-reboot" ]]; then
     # Settings → Reboot Pi. Wrapper already runs as root via sudoers.

@@ -13,7 +13,7 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 if ($method === 'GET') {
     $action = (string) ($_GET['action'] ?? 'status');
     if ($action === 'scan') {
-        set_time_limit(40);
+        set_time_limit(120);
         json_response($wifi->scan());
     }
     json_response($wifi->status(true));
@@ -39,7 +39,7 @@ if ($action !== 'save') {
     json_response(['ok' => false, 'error' => 'Unknown action'], 400);
 }
 
-set_time_limit(60);
+set_time_limit(120);
 $ssid = (string) ($input['ssid'] ?? '');
 $password = (string) ($input['password'] ?? '');
 $open = !empty($input['open']);

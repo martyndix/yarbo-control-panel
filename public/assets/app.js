@@ -3579,6 +3579,9 @@ async function saveHostWifi(button) {
     }
     if (button) button.disabled = true;
     setHostWifiResult(onEthernet ? 'Saving…' : 'Joining network…');
+    if (!hostWifiStatus?.helper_ready) {
+        setHostWifiResult('Preparing network access…');
+    }
     try {
         const res = await fetch('/api/host_wifi.php', {
             method: 'POST',

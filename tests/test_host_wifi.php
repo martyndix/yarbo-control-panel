@@ -42,6 +42,13 @@ assert_true(str_contains($js, '/api/host_wifi.php'), 'app.js calls host wifi API
 assert_true(str_contains($install, 'scripts/host_wifi.sh'), 'install.sh allows the Wi-Fi helper');
 assert_true(str_contains($panel, 'host_wifi.sh'), 'panel.sh watches Ethernet priority');
 assert_true(str_contains($change, '## [5.0.268]'), 'changelog 5.0.268');
+assert_true(str_contains($change, '## [5.0.269]'), 'changelog 5.0.269');
+$matter = (string) file_get_contents($root . '/scripts/lib/matter_server.sh');
+$phpWifi = (string) file_get_contents($root . '/src/YarboHostWifi.php');
+assert_true(str_contains($matter, 'host-wifi'), 'matter helper can change Pi Wi-Fi');
+assert_true(str_contains($phpWifi, 'yarbo-matter-setup'), 'Wi-Fi save uses the existing panel helper');
+assert_true(!str_contains($phpWifi, 'scripts/install.sh'), 'Wi-Fi save does not ask for an SSH install');
+assert_true(!str_contains($html, 'sudo ./scripts/install.sh'), 'settings page does not ask for an SSH install');
 
 $tmp = sys_get_temp_dir() . '/yarbo-host-wifi-' . bin2hex(random_bytes(4));
 $sys = $tmp . '/sysroot';

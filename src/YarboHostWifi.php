@@ -74,7 +74,7 @@ final class YarboHostWifi
             'helper_ready' => $helperReady,
             'helper_hint' => $helperReady || !$available
                 ? ''
-                : 'Run once on the Pi so the panel may change the network: sudo ./scripts/install.sh',
+                : 'The panel could not get permission to change Wi-Fi. Update the panel from Settings → Updates, then open Pi network again.',
             'can_scan' => $available && $ethUp === null && $helperReady,
             'summary' => $summary,
         ];
@@ -141,15 +141,6 @@ final class YarboHostWifi
 
         if (!$this->writeSaved($ssid, $password)) {
             return ['ok' => false, 'error' => 'Could not save the Wi-Fi details on this Pi.'];
-        }
-
-        if (!($status['helper_ready'] ?? false)) {
-            return [
-                'ok' => true,
-                'applied' => false,
-                'status' => $this->status(false),
-                'message' => 'Saved the network name. Run sudo ./scripts/install.sh once on the Pi, then save again so it can join.',
-            ];
         }
 
         if ($status['ethernet_connected'] ?? false) {
@@ -470,11 +461,11 @@ final class YarboHostWifi
         if ($this->isRoot()) {
             return true;
         }
-        $lines = [];
-        $code = 0;
-        exec('sudo -n -l ' . escapeshellarg($script) . ' >/dev/null 2>&1', $lines, $code);
+        if ($this->sudoAllowed($script)) {
+            return true;
+        }
 
-        return $code === 0;
+        return $this->sudoAllowed($this->wrapperPath());
     }
 
     /**
@@ -497,14 +488,95 @@ final class YarboHostWifi
         if (!is_file($script)) {
             return ['code' => 1, 'output' => 'host_wifi.sh missing'];
         }
-        $cmd = $this->isRoot()
-            ? 'bash ' . escapeshellarg($script) . ' ' . escapeshellarg($action)
-            : 'sudo -n ' . escapeshellarg($script) . ' ' . escapeshellarg($action);
+        if ($this->isRoot()) {
+            return $this->execCommand('bash ' . escapeshellarg($script) . ' ' . escapeshellarg($action));
+        }
+
+        $direct = $this->execCommand('sudo -n ' . escapeshellarg($script) . ' ' . escapeshellarg($action));
+        if ($direct['code'] === 0) {
+            return $direct;
+        }
+        if (!$this->sudoAllowed($this->wrapperPath())) {
+            return $direct;
+        }
+        if (!$this->wrapperSupportsHostWifi()) {
+            $this->refreshWrapper();
+        }
+        $viaWrapper = $this->execCommand(
+            'sudo -n ' . escapeshellarg($this->wrapperPath()) . ' ' . escapeshellarg($this->projectRoot)
+            . ' host-wifi ' . escapeshellarg($action)
+        );
+        if ($viaWrapper['code'] === 0 && $this->wrapperOutputLooksRight($action, $viaWrapper['output'])) {
+            return $viaWrapper;
+        }
+        if (!$this->wrapperSupportsHostWifi()) {
+            $this->refreshWrapper();
+            $viaWrapper = $this->execCommand(
+                'sudo -n ' . escapeshellarg($this->wrapperPath()) . ' ' . escapeshellarg($this->projectRoot)
+                . ' host-wifi ' . escapeshellarg($action)
+            );
+        }
+
+        return $viaWrapper['output'] !== '' ? $viaWrapper : $direct;
+    }
+
+    /**
+     * @return array{code: int, output: string}
+     */
+    private function execCommand(string $cmd): array
+    {
         $lines = [];
         $code = 0;
         exec($cmd . ' 2>&1', $lines, $code);
 
         return ['code' => $code, 'output' => trim(implode("\n", $lines))];
+    }
+
+    private function sudoAllowed(string $command): bool
+    {
+        if (!is_file($command)) {
+            return false;
+        }
+        $lines = [];
+        $code = 0;
+        exec('sudo -n -l ' . escapeshellarg($command) . ' >/dev/null 2>&1', $lines, $code);
+
+        return $code === 0;
+    }
+
+    private function wrapperPath(): string
+    {
+        return '/usr/local/sbin/yarbo-matter-setup';
+    }
+
+    private function wrapperSupportsHostWifi(): bool
+    {
+        $wrapper = $this->wrapperPath();
+        if (!is_readable($wrapper)) {
+            return false;
+        }
+        $body = (string) file_get_contents($wrapper);
+
+        return str_contains($body, 'host-wifi');
+    }
+
+    private function refreshWrapper(): void
+    {
+        // The installed helper can already run as root. Invoking it copies the
+        // updated script from this panel, including the Pi network command.
+        $this->execCommand(
+            'sudo -n ' . escapeshellarg($this->wrapperPath()) . ' ' . escapeshellarg($this->projectRoot)
+        );
+    }
+
+    private function wrapperOutputLooksRight(string $action, string $output): bool
+    {
+        if ($action !== 'scan') {
+            return true;
+        }
+        $decoded = json_decode($output, true);
+
+        return is_array($decoded) && ($decoded['ok'] ?? false) === true;
     }
 
     private function helperError(string $output, string $fallback): string
@@ -514,7 +586,7 @@ final class YarboHostWifi
             return $fallback;
         }
         if (str_contains($output, 'password is required') || str_contains($output, 'a password is required')) {
-            return 'The panel cannot change Wi-Fi yet. Run sudo ./scripts/install.sh once on the Pi.';
+            return 'The panel could not get permission to change Wi-Fi. Update the panel from Settings → Updates, then save again.';
         }
         $line = trim(explode("\n", $output)[0]);
 
