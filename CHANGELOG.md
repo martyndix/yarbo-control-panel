@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.271] - 2026-12-27
+
+### Added
+- Settings → Recovery can update the Pi OS, download a backup, and shut the Pi down before moving the SD card. After the new Pi boots, the same page shows how much RAM it has.
+
 ## [5.0.270] - 2026-12-27
 
 ### Changed

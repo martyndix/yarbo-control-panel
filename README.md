@@ -195,6 +195,7 @@ Open **http://localhost:8080**, click **Settings → Yarbo**, and enter serial +
 | **Check status** | `sudo systemctl status yarbo-panel` (Linux with systemd) |
 | **Update panel** | Settings → **Panel updates**, or `./scripts/update.sh` (see [Updating](#updating-an-existing-install)) |
 | **Pi network** | On a Raspberry Pi with Wi-Fi, Settings → **Updates** → **Pi network** shows Ethernet or Wi-Fi and can save the Wi-Fi name and password. Ethernet is used first; Wi-Fi stays off while the cable is connected. Saving from the web page is enough; no SSH step. |
+| **Move the SD card** | Settings → **Recovery** → **Move this SD card** updates the Pi OS, downloads a backup, and shuts the Pi down. After the card boots in the new board, the same page shows the RAM. |
 
 The install script runs `composer install`, creates `config.php` if missing, creates the `data/` directory, and installs the Python `yarbo-data-sdk` package for cloud MQTT controls and map/plan reads.
 

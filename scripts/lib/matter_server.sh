@@ -548,7 +548,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   if [[ -n "${1:-}" && -d "${1}/scripts" ]]; then
     ROOT="$1"
     cmd="${2:-}"
-  elif [[ "${1:-}" == "ipv6-route" || "${1:-}" == "airplay-deps" || "${1:-}" == "airplay-quiesce" || "${1:-}" == "homebridge" || "${1:-}" == "homebridge-update-node" || "${1:-}" == "homebridge-upgrade" || "${1:-}" == "homebridge-matter-link" || "${1:-}" == "tailscale-shield" || "${1:-}" == "tailscale-unshield" || "${1:-}" == "thread-route-add" || "${1:-}" == "router-solicit" || "${1:-}" == "prefix-advertise" || "${1:-}" == "mdns-quiesce" || "${1:-}" == "mdns-restore" || "${1:-}" == "pi-reboot" || "${1:-}" == "host-wifi" ]]; then
+  elif [[ "${1:-}" == "ipv6-route" || "${1:-}" == "airplay-deps" || "${1:-}" == "airplay-quiesce" || "${1:-}" == "homebridge" || "${1:-}" == "homebridge-update-node" || "${1:-}" == "homebridge-upgrade" || "${1:-}" == "homebridge-matter-link" || "${1:-}" == "tailscale-shield" || "${1:-}" == "tailscale-unshield" || "${1:-}" == "thread-route-add" || "${1:-}" == "router-solicit" || "${1:-}" == "prefix-advertise" || "${1:-}" == "mdns-quiesce" || "${1:-}" == "mdns-restore" || "${1:-}" == "pi-reboot" || "${1:-}" == "host-wifi" || "${1:-}" == "os-upgrade" || "${1:-}" == "pi-shutdown" ]]; then
     cmd="$1"
     if [[ -n "${YARBO_ROOT:-}" && -d "${YARBO_ROOT}/scripts" ]]; then
       ROOT="$YARBO_ROOT"
@@ -714,6 +714,39 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     fi
     chmod 755 "$wifi_script" 2>/dev/null || true
     exec bash "$wifi_script" "$wifi_action"
+  fi
+  if [[ "$cmd" == "os-upgrade" ]]; then
+    # Settings → Recovery → Move this SD card. apt update && apt full-upgrade.
+    yarbo_matter_install_wrapper
+    if [[ -x /usr/local/sbin/yarbo-matter-setup && "${YARBO_OS_UPGRADE_REEXEC:-}" != "1" ]]; then
+      YARBO_OS_UPGRADE_REEXEC=1 exec /usr/local/sbin/yarbo-matter-setup "$ROOT" os-upgrade
+    fi
+    upgrade_script="${ROOT}/scripts/pi_os_upgrade.sh"
+    if [[ ! -f "$upgrade_script" ]]; then
+      echo "pi_os_upgrade.sh missing" >&2
+      exit 1
+    fi
+    exec bash "$upgrade_script"
+  fi
+  if [[ "$cmd" == "pi-shutdown" ]]; then
+    # Settings → Recovery. Halt so the SD card can be moved.
+    yarbo_matter_install_wrapper
+    if [[ -x /usr/local/sbin/yarbo-matter-setup && "${YARBO_PI_SHUTDOWN_REEXEC:-}" != "1" ]]; then
+      YARBO_PI_SHUTDOWN_REEXEC=1 exec /usr/local/sbin/yarbo-matter-setup "$ROOT" pi-shutdown
+    fi
+    echo "yarbo: shutting down Pi in 2s (Settings → Recovery)"
+    sleep 2
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl poweroff || true
+    fi
+    if [[ -x /sbin/shutdown ]]; then
+      /sbin/shutdown -h now || true
+    fi
+    if [[ -x /usr/sbin/shutdown ]]; then
+      /usr/sbin/shutdown -h now || true
+    fi
+    echo "yarbo: shutdown command failed" >&2
+    exit 1
   fi
   if [[ "$cmd" == "pi-reboot" ]]; then
     # Settings → Reboot Pi. Wrapper already runs as root via sudoers.
