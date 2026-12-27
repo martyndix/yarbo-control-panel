@@ -589,6 +589,8 @@ if [[ -f "${ROOT}/scripts/lib/matter_server.sh" ]]; then
   yarbo_matter_make_storage_readable
   if sudo -n /usr/local/sbin/yarbo-matter-setup "${ROOT}" >/dev/null 2>&1; then
     step "Matter server is running"
+    # Refresh leaves the new helper in place; ask it to keep Wi-Fi off on Ethernet.
+    sudo -n /usr/local/sbin/yarbo-matter-setup "${ROOT}" host-wifi enforce >/dev/null 2>&1 || true
   elif yarbo_matter_setup; then
     step "Matter server is running"
   else

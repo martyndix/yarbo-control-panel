@@ -302,8 +302,19 @@ PI_MODEL="$(tr -d '\0' </proc/device-tree/model 2>/dev/null || true)"
 if [[ "$PI_MODEL" == *"Raspberry Pi"* && -f "${ROOT}/scripts/host_wifi.sh" ]]; then
   echo "==> Watching Pi network (Ethernet stays first; Wi-Fi off while the cable is connected)"
   (
+    wifi_refreshed=0
     while true; do
-      sudo -n "${ROOT}/scripts/host_wifi.sh" enforce >/dev/null 2>&1 || true
+      if sudo -n "${ROOT}/scripts/host_wifi.sh" enforce >/dev/null 2>&1; then
+        :
+      elif [[ -x /usr/local/sbin/yarbo-matter-setup ]]; then
+        if [[ "$wifi_refreshed" -eq 0 ]] && ! grep -q 'host-wifi' /usr/local/sbin/yarbo-matter-setup 2>/dev/null; then
+          sudo -n /usr/local/sbin/yarbo-matter-setup "${ROOT}" >/dev/null 2>&1 || true
+          wifi_refreshed=1
+        fi
+        if grep -q 'host-wifi' /usr/local/sbin/yarbo-matter-setup 2>/dev/null; then
+          sudo -n /usr/local/sbin/yarbo-matter-setup "${ROOT}" host-wifi enforce >/dev/null 2>&1 || true
+        fi
+      fi
       sleep "${YARBO_WIFI_WATCH_SECS:-8}"
     done
   ) &
