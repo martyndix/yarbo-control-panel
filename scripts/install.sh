@@ -267,6 +267,10 @@ install_update_sudoers() {
     if [[ -x "${ROOT}/scripts/paper_remote.sh" ]]; then
       echo "${owner} ALL=(ALL) NOPASSWD: ${ROOT}/scripts/paper_remote.sh"
     fi
+    if [[ -f "${ROOT}/scripts/host_wifi.sh" ]]; then
+      chmod 755 "${ROOT}/scripts/host_wifi.sh"
+      echo "${owner} ALL=(ALL) NOPASSWD: ${ROOT}/scripts/host_wifi.sh"
+    fi
     if [[ -x /usr/sbin/sysctl ]]; then
       echo "${owner} ALL=(ALL) NOPASSWD: /usr/sbin/sysctl -w net.ipv6.conf.all.disable_ipv6=0"
       echo "${owner} ALL=(ALL) NOPASSWD: /usr/sbin/sysctl -w net.ipv6.conf.default.disable_ipv6=0"

@@ -3439,6 +3439,173 @@ function stopHostResourcesPolling() {
     }
 }
 
+let hostWifiStatus = null;
+
+function setHostWifiVisible(show) {
+    const title = document.getElementById('settings-host-wifi-title');
+    const fold = title?.closest('.settings-fold');
+    if (fold) fold.classList.toggle('hidden', !show);
+    [
+        'settings-host-wifi-title',
+        'settings-host-wifi-intro',
+        'settings-host-wifi-status',
+        'settings-host-wifi-fields',
+    ].forEach((id) => {
+        document.getElementById(id)?.classList.toggle('hidden', !show);
+    });
+    if (!show) {
+        document.getElementById('settings-host-wifi-helper')?.classList.add('hidden');
+    }
+}
+
+function applyHostWifiStatus(data) {
+    hostWifiStatus = data;
+    const available = Boolean(data?.available);
+    setHostWifiVisible(available);
+    if (!available) return;
+    const status = document.getElementById('settings-host-wifi-status');
+    const helper = document.getElementById('settings-host-wifi-helper');
+    const fields = document.getElementById('settings-host-wifi-fields');
+    const ssid = document.getElementById('settings-host-wifi-ssid');
+    const scan = document.getElementById('settings-host-wifi-scan');
+    if (status) {
+        status.classList.remove('hidden');
+        status.textContent = data.summary || 'Pi network status unavailable.';
+        status.dataset.link = data.link || 'none';
+    }
+    if (helper) {
+        const hint = data.helper_hint || '';
+        helper.textContent = hint;
+        helper.classList.toggle('hidden', hint === '');
+    }
+    fields?.classList.remove('hidden');
+    if (ssid && !ssid.value) {
+        ssid.value = data.saved_ssid || data.wifi_ssid || '';
+    }
+    if (scan) {
+        scan.disabled = !data.can_scan;
+        scan.title = data.ethernet_connected
+            ? 'Wi-Fi stays off while Ethernet is connected'
+            : '';
+    }
+}
+
+async function loadHostWifiStatus() {
+    try {
+        const res = await fetch('/api/host_wifi.php');
+        const data = await parseJsonResponse(res);
+        applyHostWifiStatus(data);
+        return data;
+    } catch (err) {
+        setHostWifiVisible(false);
+        return null;
+    }
+}
+
+function setHostWifiResult(message, kind) {
+    const el = document.getElementById('settings-host-wifi-result');
+    if (!el) return;
+    if (!message) {
+        el.textContent = '';
+        el.classList.add('hidden');
+        el.classList.remove('is-error', 'is-success');
+        return;
+    }
+    el.textContent = message;
+    el.classList.remove('hidden');
+    el.classList.toggle('is-error', kind === 'error');
+    el.classList.toggle('is-success', kind === 'success');
+}
+
+async function scanHostWifi(button) {
+    if (button) button.disabled = true;
+    setHostWifiResult('Scanning…');
+    try {
+        const res = await fetch('/api/host_wifi.php?action=scan');
+        const data = await parseJsonResponse(res);
+        if (!data.ok) throw new Error(data.error || 'Scan failed');
+        const list = document.getElementById('settings-host-wifi-scan-list');
+        if (list) {
+            list.hidden = false;
+            list.replaceChildren();
+            const networks = Array.isArray(data.networks) ? data.networks : [];
+            if (networks.length === 0) {
+                list.textContent = 'No networks found.';
+            }
+            networks.forEach((network) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'btn btn-secondary';
+                const name = network.ssid || '';
+                btn.textContent = network.signal ? `${name} (${network.signal}%)` : name;
+                btn.addEventListener('click', () => {
+                    const ssid = document.getElementById('settings-host-wifi-ssid');
+                    if (ssid) ssid.value = name;
+                });
+                list.appendChild(btn);
+            });
+        }
+        setHostWifiResult(null);
+    } catch (err) {
+        setHostWifiResult(err.message || 'Scan failed', 'error');
+    } finally {
+        if (button) button.disabled = Boolean(hostWifiStatus && !hostWifiStatus.can_scan);
+    }
+}
+
+async function saveHostWifi(button) {
+    const ssid = document.getElementById('settings-host-wifi-ssid')?.value.trim() || '';
+    const password = document.getElementById('settings-host-wifi-password')?.value || '';
+    const open = Boolean(document.getElementById('settings-host-wifi-open')?.checked);
+    const onWifi = hostWifiStatus?.link === 'wifi';
+    const onEthernet = Boolean(hostWifiStatus?.ethernet_connected);
+    if (!ssid) {
+        setHostWifiResult('Enter the Wi-Fi network name.', 'error');
+        return;
+    }
+    if (onWifi) {
+        const confirmed = window.confirm(
+            'Join this Wi-Fi network?\n\n'
+            + 'This page may disconnect. Reopen the panel at the Pi’s address on the new network.',
+        );
+        if (!confirmed) return;
+    } else if (onEthernet) {
+        const confirmed = window.confirm(
+            'Save this Wi-Fi network?\n\n'
+            + 'Ethernet is connected, so the Pi stays on the cable and Wi-Fi stays off. '
+            + 'It will join this network if the cable is unplugged.',
+        );
+        if (!confirmed) return;
+    }
+    if (button) button.disabled = true;
+    setHostWifiResult(onEthernet ? 'Saving…' : 'Joining network…');
+    try {
+        const res = await fetch('/api/host_wifi.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                action: 'save',
+                ssid,
+                password,
+                open,
+                keep_password: password === '' && !open,
+            }),
+        });
+        const data = await parseJsonResponse(res);
+        if (data.status) applyHostWifiStatus(data.status);
+        if (!data.ok) throw new Error(data.error || 'Could not save the network');
+        const passwordInput = document.getElementById('settings-host-wifi-password');
+        if (passwordInput) passwordInput.value = '';
+        setHostWifiResult(data.message || 'Saved', 'success');
+        showToast(data.message || 'Wi-Fi saved', 'success');
+    } catch (err) {
+        setHostWifiResult(err.message || 'Could not save the network', 'error');
+        showToast(err.message || 'Could not save the network', 'error');
+    } finally {
+        if (button) button.disabled = false;
+    }
+}
+
 function startHostResourcesPolling() {
     stopHostResourcesPolling();
     loadHostResources({ silent: true });
@@ -15484,6 +15651,7 @@ function showSettingsPane(pane, { updateHash = true } = {}) {
     }
     if (id === 'updates') {
         startHostResourcesPolling();
+        void loadHostWifiStatus();
     } else {
         stopHostResourcesPolling();
     }
@@ -22760,6 +22928,12 @@ els.settingsUpdateRun?.addEventListener('click', (e) => runPanelUpdate(e.current
 els.settingsUpdateRollback?.addEventListener('click', (e) => runPanelRollback(e.currentTarget));
 els.settingsPanelRestart?.addEventListener('click', (e) => runPanelRestart(e.currentTarget));
 els.settingsPiReboot?.addEventListener('click', (e) => runPiReboot(e.currentTarget));
+document.getElementById('settings-host-wifi-scan')?.addEventListener('click', (e) => scanHostWifi(e.currentTarget));
+document.getElementById('settings-host-wifi-save')?.addEventListener('click', (e) => saveHostWifi(e.currentTarget));
+document.getElementById('settings-host-wifi-open')?.addEventListener('change', (event) => {
+    const password = document.getElementById('settings-host-wifi-password');
+    if (password) password.disabled = Boolean(event.currentTarget.checked);
+});
 els.settingsHttpsEnsure?.addEventListener('click', (e) => runHttpsEnsure(e.currentTarget));
 document.getElementById('settings-hue-diag')?.addEventListener('click', async (event) => {
     const btn = event.currentTarget;

@@ -2650,6 +2650,34 @@ $config = require dirname(__DIR__) . '/config.php';
                                 </div>
                             </div>
                             <p id="host-resources-detail" class="hint" role="status">Checking host resources…</p>
+                            <h3 class="settings-subtitle hidden" id="settings-host-wifi-title">Pi network</h3>
+                            <p class="hint hidden" id="settings-host-wifi-intro">Shown only on a Raspberry Pi with Wi-Fi. Ethernet is used first. While a cable is connected, Wi-Fi stays off so the Pi does not take two addresses.</p>
+                            <p id="settings-host-wifi-status" class="hint hidden" role="status">Checking the Pi network…</p>
+                            <p id="settings-host-wifi-helper" class="hint hidden" role="status"></p>
+                            <div id="settings-host-wifi-fields" class="hidden">
+                                <label class="settings-field">
+                                    <span class="label">Wi-Fi name (SSID)</span>
+                                    <input type="text" id="settings-host-wifi-ssid" autocomplete="off" spellcheck="false" maxlength="32" placeholder="Network name">
+                                </label>
+                                <label class="settings-field">
+                                    <span class="label">Wi-Fi password</span>
+                                    <span class="settings-password-wrap">
+                                        <input type="password" id="settings-host-wifi-password" autocomplete="new-password" placeholder="Leave blank to keep the saved password">
+                                        <button type="button" class="btn btn-secondary settings-password-toggle" data-password-toggle aria-pressed="false">Show</button>
+                                    </span>
+                                </label>
+                                <label class="settings-field settings-checkbox">
+                                    <input type="checkbox" id="settings-host-wifi-open">
+                                    <span>This network has no password</span>
+                                </label>
+                                <div class="settings-update-actions">
+                                    <button type="button" class="btn btn-secondary" id="settings-host-wifi-scan">Scan networks</button>
+                                    <button type="button" class="btn" id="settings-host-wifi-save">Save network</button>
+                                </div>
+                                <div id="settings-host-wifi-scan-list" class="settings-host-wifi-scan-list" hidden></div>
+                                <p id="settings-host-wifi-result" class="settings-cloud-result hidden" role="status"></p>
+                                <p class="hint">Saving a new Wi-Fi network can disconnect this page. Reopen the panel at the Pi’s address on that network. The password is stored on the Pi and is not shown again.</p>
+                            </div>
                             <h3 class="settings-subtitle">Panel health</h3>
                             <p class="hint">Live timings from the last dashboard status poll. Use this when the page feels sluggish — offline Yarbo should fail fast; companions stay cache-only.</p>
                             <div class="diagnostics-grid" id="settings-panel-health" aria-live="polite">
