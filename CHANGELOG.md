@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.272] - 2026-12-27
+
+### Fixed
+- Settings → Recovery can download the SD card backup even when PHP zip support is missing. Unreadable files are skipped instead of failing the whole zip.
+
 ## [5.0.271] - 2026-12-27
 
 ### Added
