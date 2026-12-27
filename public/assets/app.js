@@ -425,14 +425,14 @@ let lymowZonesSelected = new Set();
 let lymowZonesBusy = false;
 const LIGHTS_ON_KEY = 'yarbo_lights_on';
 const CONTROLLER_HOLD_KEY = 'yarbo_hold_controller';
-const DEFAULT_PANEL_ORDER = ['status', 'vestaboard', 'diagnostics', 'map', 'cameras', 'drive', 'plans', 'waypoints', 'head', 'powerwall', 'lymow'];
+const DEFAULT_PANEL_ORDER = ['status', 'vestaboard', 'diagnostics', 'map', 'cameras', 'plans', 'waypoints', 'head', 'powerwall', 'lymow'];
+const DEFAULT_HIDDEN_PANELS = ['waypoints', 'head'];
 const PANEL_LABELS = {
     status: 'Status',
     vestaboard: 'Vestaboard Note',
     diagnostics: 'Diagnostics',
     map: 'Location map',
     cameras: 'Cameras',
-    drive: 'Manual drive',
     plans: 'Work plans',
     waypoints: 'Waypoints',
     head: 'Head controls',
@@ -653,18 +653,18 @@ function resetPanelOrder() {
     const order = DEFAULT_PANEL_ORDER.filter((id) => document.querySelector(`[data-panel-id="${id}"]`));
     applyPanelOrder(order);
     savePanelOrder();
-    applyPanelVisibility([]);
-    syncPanelVisibilityCheckboxes([]);
+    applyPanelVisibility(DEFAULT_HIDDEN_PANELS);
+    syncPanelVisibilityCheckboxes(DEFAULT_HIDDEN_PANELS);
 }
 
 function loadHiddenPanels() {
     try {
         const raw = localStorage.getItem(PANEL_HIDDEN_KEY);
-        if (!raw) return [];
+        if (!raw) return DEFAULT_HIDDEN_PANELS.slice();
         const hidden = JSON.parse(raw);
-        return Array.isArray(hidden) ? hidden.filter((id) => typeof id === 'string') : [];
+        return Array.isArray(hidden) ? hidden.filter((id) => typeof id === 'string') : DEFAULT_HIDDEN_PANELS.slice();
     } catch {
-        return [];
+        return DEFAULT_HIDDEN_PANELS.slice();
     }
 }
 
