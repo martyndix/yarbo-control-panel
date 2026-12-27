@@ -194,6 +194,7 @@ Open **http://localhost:8080**, click **Settings → Yarbo**, and enter serial +
 | **Vestaboard Note (optional)** | Settings → enable Vestaboard Note — Local or Cloud API. See [Vestaboard Note](#vestaboard-note-optional) |
 | **Check status** | `sudo systemctl status yarbo-panel` (Linux with systemd) |
 | **Update panel** | Settings → **Panel updates**, or `./scripts/update.sh` (see [Updating](#updating-an-existing-install)) |
+| **Pi network** | On a Raspberry Pi with Wi-Fi, Settings → **Updates** → **Pi network** shows Ethernet or Wi-Fi and can save the Wi-Fi name and password. Ethernet is used first; Wi-Fi stays off while the cable is connected. After this update, run `sudo ./scripts/install.sh` once so the panel may change the network. |
 
 The install script runs `composer install`, creates `config.php` if missing, creates the `data/` directory, and installs the Python `yarbo-data-sdk` package for cloud MQTT controls and map/plan reads.
 
@@ -245,6 +246,8 @@ When new commits are published on GitHub, update your panel without losing `conf
 4. If an update is available, click **Update to latest** and confirm
 
 On a Pi with systemd, the installer configures passwordless `sudo systemctl restart yarbo-panel` so the panel restarts automatically after updating. The browser waits for the panel to come back and reloads the page (a brief outage during restart is normal). The same update also installs Docker and starts the Matter server used by the Home module — no terminal steps.
+
+**Pi network:** after updating onto the Wi-Fi setting, run `sudo ./scripts/install.sh` once on the Pi. That lets the panel turn Wi-Fi off while Ethernet is connected and join a saved network when the cable is unplugged.
 
 ### From the command line
 

@@ -2553,6 +2553,17 @@ body.map-is-fullscreen {
     align-items: center;
 }
 
+.settings-host-wifi-scan-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0.5rem 0;
+}
+
+#settings-host-wifi-status[data-link="ethernet"] {
+    font-weight: 600;
+}
+
 .settings-homebridge-link {
     font-size: 0.9rem;
     font-weight: 600;

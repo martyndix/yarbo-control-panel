@@ -76,6 +76,10 @@ cleanup() {
     pkill -P "${METRICS_PID}" 2>/dev/null || true
     kill "${METRICS_PID}" 2>/dev/null || true
   fi
+  if [[ -n "${WIFI_WATCH_PID:-}" ]]; then
+    pkill -P "${WIFI_WATCH_PID}" 2>/dev/null || true
+    kill "${WIFI_WATCH_PID}" 2>/dev/null || true
+  fi
   if [[ -n "${MATTER_PID:-}" ]]; then
     kill "${MATTER_PID}" 2>/dev/null || true
   fi
@@ -291,6 +295,19 @@ elif [[ -n "$HOMEPOD_PY" && -f "${ROOT}/scripts/homepod_agent.py" ]]; then
   YARBO_HOMEPOD_AGENT_PORT="$(yarbo_homepod_agent_port)" \
     "$HOMEPOD_PY" "${ROOT}/scripts/homepod_agent.py" >> "${ROOT}/data/homepod-agent.log" 2>&1 &
   HOMEPOD_PID=$!
+fi
+
+WIFI_WATCH_PID=""
+PI_MODEL="$(tr -d '\0' </proc/device-tree/model 2>/dev/null || true)"
+if [[ "$PI_MODEL" == *"Raspberry Pi"* && -f "${ROOT}/scripts/host_wifi.sh" ]]; then
+  echo "==> Watching Pi network (Ethernet stays first; Wi-Fi off while the cable is connected)"
+  (
+    while true; do
+      sudo -n "${ROOT}/scripts/host_wifi.sh" enforce >/dev/null 2>&1 || true
+      sleep "${YARBO_WIFI_WATCH_SECS:-8}"
+    done
+  ) &
+  WIFI_WATCH_PID=$!
 fi
 
 echo "==> Starting anonymous usage ping"

@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.268] - 2026-12-27
+
+### Added
+- Settings → Updates shows **Pi network** on a Raspberry Pi that has Wi-Fi. You can save the Wi-Fi name and password. If the Pi is on Ethernet, Settings says so, Wi-Fi stays off, and the cable stays the connection. Other computers do not get this setting.
+
 ## [5.0.266] - 2026-12-25
 
 ### Added

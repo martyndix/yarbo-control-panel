@@ -110,4 +110,5 @@
 /data/panel-airplay.log
 /data/shelly.json
 /data/http-switches.json
+/data/host-wifi.json
 /data/home-lan-refresh.log
