@@ -3609,6 +3609,148 @@ async function saveHostWifi(button) {
     }
 }
 
+let piMovePollTimer = null;
+
+function setPiMoveResult(message, kind) {
+    const el = document.getElementById('settings-pi-move-result');
+    if (!el) return;
+    if (!message) {
+        el.textContent = '';
+        el.classList.add('hidden');
+        el.classList.remove('error', 'success');
+        return;
+    }
+    el.textContent = message;
+    el.classList.remove('hidden', 'error', 'success');
+    if (kind === 'error' || kind === 'success') el.classList.add(kind);
+}
+
+function applyPiMoveStatus(data) {
+    const memory = document.getElementById('settings-pi-move-memory');
+    const host = document.getElementById('settings-pi-move-host');
+    const upgradeStatus = document.getElementById('settings-pi-move-upgrade-status');
+    const rebootHint = document.getElementById('settings-pi-move-reboot-hint');
+    const upgradeBtn = document.getElementById('settings-pi-move-upgrade');
+    const shutdownBtn = document.getElementById('settings-pi-move-shutdown');
+    const rebootBtn = document.getElementById('settings-pi-move-reboot');
+    if (memory) {
+        const model = data?.model ? `${data.model}. ` : '';
+        memory.textContent = `${model}${data?.mem_label || 'Memory unknown'}.`;
+    }
+    if (host) {
+        host.textContent = data?.raspberry_pi
+            ? ''
+            : 'OS update and shutdown run on the Raspberry Pi. Backup and the memory check work here too.';
+    }
+    const upgrade = data?.upgrade || {};
+    if (upgradeStatus) {
+        upgradeStatus.textContent = upgrade.message || '';
+    }
+    const needsReboot = Boolean(data?.reboot_required);
+    rebootHint?.classList.toggle('hidden', !needsReboot);
+    rebootBtn?.classList.toggle('hidden', !needsReboot);
+    if (upgradeBtn) upgradeBtn.disabled = !data?.can_upgrade;
+    if (shutdownBtn) shutdownBtn.disabled = !data?.can_shutdown;
+    if (data?.shutdown?.state === 'failed' && data.shutdown.message) {
+        setPiMoveResult(data.shutdown.message, 'error');
+    }
+    if (upgrade.state === 'running' || data?.shutdown?.state === 'starting') {
+        startPiMovePolling();
+    } else if (upgrade.state === 'done' || upgrade.state === 'failed') {
+        stopPiMovePolling();
+        if (upgrade.message) setPiMoveResult(upgrade.message, upgrade.state === 'failed' ? 'error' : 'success');
+    } else {
+        stopPiMovePolling();
+    }
+}
+
+async function loadPiMoveStatus() {
+    try {
+        const res = await fetch('/api/pi_move.php');
+        const data = await parseJsonResponse(res);
+        applyPiMoveStatus(data);
+        return data;
+    } catch (err) {
+        const memory = document.getElementById('settings-pi-move-memory');
+        if (memory) memory.textContent = err.message || 'Could not read memory';
+        return null;
+    }
+}
+
+function stopPiMovePolling() {
+    if (piMovePollTimer) {
+        clearInterval(piMovePollTimer);
+        piMovePollTimer = null;
+    }
+}
+
+function startPiMovePolling() {
+    if (piMovePollTimer) return;
+    piMovePollTimer = setInterval(() => {
+        void loadPiMoveStatus();
+    }, 3000);
+}
+
+async function runPiMoveUpgrade(button) {
+    const confirmed = window.confirm(
+        'Update the operating system on this Pi?\n\n'
+        + 'This runs the same update as apt update and apt full-upgrade. '
+        + 'It can take several minutes. Leave this page open.',
+    );
+    if (!confirmed) return;
+    if (button) button.disabled = true;
+    setPiMoveResult('Starting OS update…');
+    try {
+        const res = await fetch('/api/pi_move.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'upgrade', confirm: true }),
+        });
+        const data = await parseJsonResponse(res);
+        if (!data.ok) throw new Error(data.error || 'OS update failed to start');
+        setPiMoveResult(data.message || 'OS update started', 'success');
+        startPiMovePolling();
+        await loadPiMoveStatus();
+    } catch (err) {
+        setPiMoveResult(err.message || 'OS update failed to start', 'error');
+        if (button) button.disabled = false;
+    }
+}
+
+async function runPiMoveShutdown(button) {
+    const confirmed = window.confirm(
+        'Shut down this Pi?\n\n'
+        + 'Wait until it is off, then unplug the power before moving the SD card.',
+    );
+    if (!confirmed) return;
+    const confirmedAgain = window.confirm('Really shut down the Pi now?');
+    if (!confirmedAgain) return;
+    if (button) button.disabled = true;
+    setPiMoveResult('Shutting down…');
+    try {
+        const res = await fetch('/api/pi_move.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'shutdown', confirm: true }),
+        });
+        const data = await parseJsonResponse(res);
+        if (!data.ok) throw new Error(data.error || 'Shutdown failed');
+        setPiMoveResult(data.message || 'Shutting down', 'success');
+        startPiMovePolling();
+        window.setTimeout(() => {
+            void loadPiMoveStatus().then((status) => {
+                if (status?.shutdown?.state === 'failed') return;
+                setPiMoveResult('The Pi should be off now. Unplug the power before moving the SD card.', 'success');
+            }).catch(() => {
+                setPiMoveResult('The Pi is shutting down. Wait until it is off, then unplug the power before moving the card.', 'success');
+            });
+        }, 8000);
+    } catch (err) {
+        setPiMoveResult(err.message || 'Shutdown failed', 'error');
+        if (button) button.disabled = false;
+    }
+}
+
 function startHostResourcesPolling() {
     stopHostResourcesPolling();
     loadHostResources({ silent: true });
@@ -15651,6 +15793,7 @@ function showSettingsPane(pane, { updateHash = true } = {}) {
     }
     if (id === 'recovery') {
         void refreshSdRescueStatus();
+        void loadPiMoveStatus();
     }
     if (id === 'updates') {
         startHostResourcesPolling();
@@ -22931,6 +23074,9 @@ els.settingsUpdateRun?.addEventListener('click', (e) => runPanelUpdate(e.current
 els.settingsUpdateRollback?.addEventListener('click', (e) => runPanelRollback(e.currentTarget));
 els.settingsPanelRestart?.addEventListener('click', (e) => runPanelRestart(e.currentTarget));
 els.settingsPiReboot?.addEventListener('click', (e) => runPiReboot(e.currentTarget));
+document.getElementById('settings-pi-move-upgrade')?.addEventListener('click', (e) => runPiMoveUpgrade(e.currentTarget));
+document.getElementById('settings-pi-move-shutdown')?.addEventListener('click', (e) => runPiMoveShutdown(e.currentTarget));
+document.getElementById('settings-pi-move-reboot')?.addEventListener('click', (e) => runPiReboot(e.currentTarget));
 document.getElementById('settings-host-wifi-scan')?.addEventListener('click', (e) => scanHostWifi(e.currentTarget));
 document.getElementById('settings-host-wifi-save')?.addEventListener('click', (e) => saveHostWifi(e.currentTarget));
 document.getElementById('settings-host-wifi-open')?.addEventListener('change', (event) => {

@@ -111,4 +111,9 @@
 /data/shelly.json
 /data/http-switches.json
 /data/host-wifi.json
+/data/yarbo-pi-backup.zip
+/data/pi-os-upgrade.json
+/data/pi-os-upgrade.log
+/data/pi-shutdown.log
+/data/pi-shutdown.json
 /data/home-lan-refresh.log

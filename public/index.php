@@ -2611,6 +2611,29 @@ $config = require dirname(__DIR__) . '/config.php';
                                 </div>
                             </div>
                             <p id="settings-sd-rescue-result" class="settings-cloud-result hidden" role="status"></p>
+                            <h3 class="settings-subtitle">Move this SD card</h3>
+                            <p class="hint">Use this on the current Pi before moving the card to another board, such as an 8 GB Pi 5. The card keeps the OS, apps, and settings. Do these in order. You do not need to reinstall.</p>
+                            <p id="settings-pi-move-memory" class="hint" role="status">Checking memory…</p>
+                            <p id="settings-pi-move-host" class="hint" role="status"></p>
+                            <p class="hint"><strong>1. Update the OS</strong> so a newer Pi 5 can boot this card.</p>
+                            <div class="settings-update-actions">
+                                <button type="button" class="btn" id="settings-pi-move-upgrade" disabled>Update OS</button>
+                            </div>
+                            <p id="settings-pi-move-upgrade-status" class="hint" role="status"></p>
+                            <p id="settings-pi-move-reboot-hint" class="hint hidden">The OS update needs a reboot before shutdown. Reboot, wait for this page to come back, then continue.</p>
+                            <div class="settings-update-actions">
+                                <button type="button" class="btn btn-secondary hidden" id="settings-pi-move-reboot">Reboot Pi</button>
+                            </div>
+                            <p class="hint"><strong>2. Back up</strong> anything you would hate to lose. The zip has the panel settings and saved data.</p>
+                            <div class="settings-update-actions">
+                                <a class="btn btn-secondary" id="settings-pi-move-backup" href="/api/pi_move.php?action=backup">Download backup</a>
+                            </div>
+                            <p class="hint"><strong>3. Shut down</strong>, then unplug the power before moving the card.</p>
+                            <div class="settings-update-actions">
+                                <button type="button" class="btn btn-secondary" id="settings-pi-move-shutdown" disabled>Shut down Pi</button>
+                            </div>
+                            <p id="settings-pi-move-result" class="settings-cloud-result hidden" role="status"></p>
+                            <p class="hint"><strong>4. After the new Pi boots</strong>, open this page again. The memory line should show the new board, about 8 GB on an 8 GB Pi 5.</p>
                         </section>
 
                         <section class="settings-section" id="settings-update-section" data-settings-pane="updates">
