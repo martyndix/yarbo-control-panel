@@ -15,7 +15,7 @@ if ($method === 'GET') {
     if ($action === 'backup') {
         $path = $move->backupPath();
         if ($path === null) {
-            json_response(['ok' => false, 'error' => 'Could not build the backup zip'], 500);
+            json_response(['ok' => false, 'error' => $move->backupError()], 500);
         }
         header('Content-Type: application/zip');
         header('Content-Disposition: attachment; filename="yarbo-pi-backup.zip"');

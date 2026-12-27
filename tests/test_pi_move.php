@@ -31,7 +31,8 @@ assert_true(str_contains($html, 'id="settings-pi-move-memory"'), 'recovery shows
 assert_true(str_contains($html, 'id="settings-pi-move-reboot"'), 'recovery can reboot after an OS update');
 assert_true(str_contains($js, 'runPiMoveUpgrade') && str_contains($js, 'runPiMoveShutdown'), 'app.js wires the move buttons');
 assert_true(str_contains($matter, 'os-upgrade') && str_contains($matter, 'pi-shutdown'), 'root helper can upgrade and shut down');
-assert_true(str_contains($change, '## [5.0.271]'), 'changelog 5.0.271');
+assert_true(str_contains($change, '## [5.0.272]'), 'changelog 5.0.272');
+assert_true(str_contains($js, 'downloadPiMoveBackup'), 'backup download stays on the Recovery page');
 $upgradeSh = (string) file_get_contents($root . '/scripts/pi_os_upgrade.sh');
 assert_true(str_contains($upgradeSh, 'apt-get update') && str_contains($upgradeSh, 'full-upgrade'), 'upgrade script runs apt update and full-upgrade');
 assert_true(str_contains($upgradeSh, 'trap on_exit EXIT'), 'upgrade script records a failure');
@@ -55,6 +56,31 @@ assert_true($zip->locateName('data/home.json') !== false, 'backup includes data'
 assert_true($zip->locateName('data/nested/keep.json') !== false, 'backup includes nested data');
 assert_true($zip->locateName('data/skip.log') === false, 'backup skips logs');
 $zip->close();
+
+$python = new ReflectionMethod(YarboPiMove::class, 'writePythonZip');
+$python->setAccessible(true);
+$pythonPath = $tmp . '/data/python-backup.zip';
+assert_true($python->invoke($move, $pythonPath) === true, 'python backup zip created');
+$pythonZip = new ZipArchive();
+assert_true($pythonZip->open($pythonPath) === true, 'python backup zip opens');
+assert_true($pythonZip->locateName('config.php') !== false, 'python backup includes config.php');
+assert_true($pythonZip->locateName('data/home.json') !== false, 'python backup includes data');
+assert_true($pythonZip->locateName('data/skip.log') === false, 'python backup skips logs');
+$pythonZip->close();
+
+if (function_exists('posix_geteuid') && posix_geteuid() !== 0) {
+    $secret = $tmp . '/data/unreadable.json';
+    file_put_contents($secret, "{\"no\":true}\n");
+    chmod($secret, 0000);
+    $again = $move->backupPath();
+    assert_true(is_string($again) && is_file($again), 'backup still builds when one file is unreadable');
+    $skipped = new ZipArchive();
+    assert_true($skipped->open($again) === true, 'backup with skipped file opens');
+    assert_true($skipped->locateName('data/home.json') !== false, 'readable data is still backed up');
+    assert_true($skipped->locateName('data/unreadable.json') === false, 'unreadable file is skipped');
+    $skipped->close();
+    chmod($secret, 0644);
+}
 
 $status = $move->status();
 assert_true(($status['ok'] ?? false) === true, 'status ok');

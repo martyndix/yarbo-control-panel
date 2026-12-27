@@ -3691,6 +3691,31 @@ function startPiMovePolling() {
     }, 3000);
 }
 
+async function downloadPiMoveBackup(event) {
+    event.preventDefault();
+    setPiMoveResult('Preparing backup…');
+    try {
+        const res = await fetch('/api/pi_move.php?action=backup');
+        const type = res.headers.get('content-type') || '';
+        if (!res.ok || type.includes('application/json')) {
+            const data = await parseJsonResponse(res);
+            throw new Error(data.error || 'Could not build the backup zip');
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'yarbo-pi-backup.zip';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        setPiMoveResult('Backup downloaded.', 'success');
+    } catch (err) {
+        setPiMoveResult(err.message || 'Could not build the backup zip', 'error');
+    }
+}
+
 async function runPiMoveUpgrade(button) {
     const confirmed = window.confirm(
         'Update the operating system on this Pi?\n\n'
@@ -23076,6 +23101,7 @@ els.settingsPanelRestart?.addEventListener('click', (e) => runPanelRestart(e.cur
 els.settingsPiReboot?.addEventListener('click', (e) => runPiReboot(e.currentTarget));
 document.getElementById('settings-pi-move-upgrade')?.addEventListener('click', (e) => runPiMoveUpgrade(e.currentTarget));
 document.getElementById('settings-pi-move-shutdown')?.addEventListener('click', (e) => runPiMoveShutdown(e.currentTarget));
+document.getElementById('settings-pi-move-backup')?.addEventListener('click', (e) => downloadPiMoveBackup(e));
 document.getElementById('settings-pi-move-reboot')?.addEventListener('click', (e) => runPiReboot(e.currentTarget));
 document.getElementById('settings-host-wifi-scan')?.addEventListener('click', (e) => scanHostWifi(e.currentTarget));
 document.getElementById('settings-host-wifi-save')?.addEventListener('click', (e) => saveHostWifi(e.currentTarget));

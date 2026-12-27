@@ -9,6 +9,8 @@ namespace Yarbo;
  */
 final class YarboPiMove
 {
+    private string $backupError = '';
+
     public function __construct(private readonly string $projectRoot)
     {
     }
@@ -155,33 +157,119 @@ BASH;
 
     public function backupPath(): ?string
     {
-        if (!class_exists(\ZipArchive::class)) {
-            return null;
-        }
+        $this->backupError = '';
         if (!$this->ensureDataDir()) {
+            $this->backupError = 'Could not create the data directory for the backup.';
+
             return null;
         }
         $path = $this->projectRoot . '/data/yarbo-pi-backup.zip';
+        if (is_file($path)) {
+            @unlink($path);
+        }
+        if (class_exists(\ZipArchive::class) && $this->writeZipArchive($path)) {
+            return $path;
+        }
+        if ($this->writePythonZip($path)) {
+            return $path;
+        }
+        if ($this->backupError === '') {
+            $this->backupError = 'Could not build the backup zip.';
+        }
+
+        return null;
+    }
+
+    public function backupError(): string
+    {
+        return $this->backupError !== '' ? $this->backupError : 'Could not build the backup zip.';
+    }
+
+    private function writeZipArchive(string $path): bool
+    {
         $zip = new \ZipArchive();
         if ($zip->open($path, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
-            return null;
+            $this->backupError = 'Could not create the backup zip.';
+
+            return false;
         }
         $config = $this->projectRoot . '/config.php';
-        if (is_file($config)) {
+        if (is_file($config) && is_readable($config)) {
             $zip->addFile($config, 'config.php');
         }
         $data = $this->projectRoot . '/data';
         if (is_dir($data)) {
             $this->addData($zip, $data, 'data');
         }
-        $zip->close();
+        if ($zip->close() !== true || !is_file($path) || filesize($path) < 1) {
+            @unlink($path);
+            $this->backupError = 'The backup zip could not be finished.';
 
-        return is_file($path) ? $path : null;
+            return false;
+        }
+
+        return true;
+    }
+
+    private function writePythonZip(string $path): bool
+    {
+        $python = '';
+        foreach (['/usr/bin/python3', '/usr/local/bin/python3'] as $candidate) {
+            if (is_executable($candidate)) {
+                $python = $candidate;
+                break;
+            }
+        }
+        if ($python === '') {
+            $this->backupError = 'Could not build the backup zip. Python 3 is not available.';
+
+            return false;
+        }
+        $code = <<<'PY'
+import os, sys, zipfile
+root, dest = sys.argv[1], sys.argv[2]
+skip_names = {"yarbo-pi-backup.zip"}
+def skip(name):
+    return name in skip_names or name.endswith(".log") or name.endswith(".pid")
+with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+    config = os.path.join(root, "config.php")
+    if os.path.isfile(config) and os.access(config, os.R_OK):
+        archive.write(config, "config.php")
+    data = os.path.join(root, "data")
+    if os.path.isdir(data):
+        for dirpath, dirnames, filenames in os.walk(data):
+            dirnames[:] = [name for name in dirnames if not skip(name)]
+            for name in filenames:
+                if skip(name):
+                    continue
+                full = os.path.join(dirpath, name)
+                if not os.path.isfile(full) or not os.access(full, os.R_OK):
+                    continue
+                archive.write(full, os.path.relpath(full, root))
+PY;
+        $cmd = escapeshellarg($python) . ' -c ' . escapeshellarg($code) . ' '
+            . escapeshellarg($this->projectRoot) . ' ' . escapeshellarg($path);
+        $lines = [];
+        $codeExit = 0;
+        exec($cmd . ' 2>&1', $lines, $codeExit);
+        if ($codeExit !== 0 || !is_file($path) || filesize($path) < 1) {
+            @unlink($path);
+            $detail = trim(implode(' ', $lines));
+            $this->backupError = 'Could not build the backup zip.'
+                . ($detail !== '' ? ' ' . $detail : '');
+
+            return false;
+        }
+
+        return true;
     }
 
     private function addData(\ZipArchive $zip, string $dir, string $prefix): void
     {
-        $items = scandir($dir) ?: [];
+        $items = @scandir($dir);
+        if ($items === false) {
+            return;
+        }
         foreach ($items as $name) {
             if ($name === '.' || $name === '..') {
                 continue;
@@ -191,10 +279,13 @@ BASH;
             }
             $full = $dir . '/' . $name;
             $local = $prefix . '/' . $name;
+            if (is_link($full)) {
+                continue;
+            }
             if (is_dir($full)) {
                 $zip->addEmptyDir($local);
                 $this->addData($zip, $full, $local);
-            } elseif (is_file($full)) {
+            } elseif (is_file($full) && is_readable($full)) {
                 $zip->addFile($full, $local);
             }
         }
