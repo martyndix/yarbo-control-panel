@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Flash a PaperMono or Paper Colour from a USB setup kit (firmware.bin + config.json)."""
+"""Flash a PaperMono, Paper Colour or Round from a USB setup kit (firmware.bin + config.json)."""
 
 from __future__ import annotations
 
@@ -508,7 +508,7 @@ def send_config(port: str, cfg: dict) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Flash this USB setup kit onto a PaperMono or Paper Colour.")
+    parser = argparse.ArgumentParser(description="Flash this USB setup kit onto a PaperMono, Paper Colour or Round.")
     parser.add_argument("--port", default="", help="Serial port (optional if only one USB device is present)")
     parser.add_argument("--list-ports", action="store_true", help="List USB serial ports and exit")
     parser.add_argument(
@@ -529,7 +529,8 @@ def main() -> int:
         return 0
 
     cfg = load_config()
-    label = "Paper Colour" if str(cfg.get("kind")) == "papercolor" else "PaperMono"
+    kind = str(cfg.get("kind"))
+    label = {"papercolor": "Paper Colour", "round": "Round"}.get(kind, "PaperMono")
     print(f"{label} kit for {cfg['name']}")
     print(f"Panel URL: {cfg['panel_url']}")
     port = pick_port(args.port.strip() or None)
@@ -538,10 +539,13 @@ def main() -> int:
         send_config(port, cfg)
         print("Done. Keep USB in until the setup screen clears, then ship the tablet to the site Wi-Fi.")
         return 0
-    hold = "~3 s" if str(cfg.get("kind")) == "papercolor" else "~2 s"
-    print(f"Put the tablet in download mode (hold power {hold}), USB-C plugged in.")
+    hold = "~3 s" if kind == "papercolor" else "~2 s"
+    if kind == "round":
+        print("Keep the Round device plugged in by USB-C. If it cannot connect, hold BOOT while plugging in.")
+    else:
+        print(f"Put the tablet in download mode (hold power {hold}), USB-C plugged in.")
     flash_firmware(port)
-    print("Waiting for the tablet to reboot on USB (e-paper is slow) …")
+    print("Waiting for the device to reboot on USB …" if kind == "round" else "Waiting for the tablet to reboot on USB (e-paper is slow) …")
     port = wait_for_usb_reboot(port)
     send_config(port, cfg)
     print("Done. Keep USB in until the setup screen clears, then ship the tablet to the site Wi-Fi.")

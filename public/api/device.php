@@ -138,15 +138,28 @@ if ($method === 'GET' && $action === 'paper_remote') {
 
 if ($method === 'GET' && $action === 'logo') {
     $logoToken = device_token_from_request();
+    $logoKind = isset($_GET['kind']) ? $devices->normalizeKind((string) $_GET['kind']) : null;
     if ($logoToken !== '') {
         $logoDevice = $devices->findByToken($logoToken);
         if ($logoDevice === null) {
             json_response(['ok' => false, 'error' => 'Invalid PaperMono token'], 401);
         }
         device_touch_seen($devices, $logoDevice);
+        $logoKind = $devices->deviceKind($logoDevice);
+    }
+    if ($logoKind === YarboPaperDevice::KIND_ROUND && ($_GET['format'] ?? '') === 'rgb565') {
+        $pixels = $devices->roundLogoPixels();
+        if ($pixels === null) {
+            json_response(['ok' => false, 'error' => 'No logo available'], 404);
+        }
+        header('Content-Type: application/octet-stream');
+        header('Cache-Control: no-store');
+        header('Content-Length: ' . (string) strlen($pixels));
+        echo $pixels;
+        exit;
     }
     $devices->prepareLogoForDevice();
-    $path = $devices->logoPath();
+    $path = $devices->logoPathForKind($logoKind);
     if (!is_file($path)) {
         json_response(['ok' => false, 'error' => 'No logo uploaded'], 404);
     }
@@ -168,7 +181,7 @@ if ($method === 'GET' && $action === 'firmware') {
     if (!$devices->firmwareAvailable($kind)) {
         json_response([
             'ok' => false,
-            'error' => 'Build firmware on the E-paper page first, then press Update. The tablet cannot wait for a compile.',
+            'error' => 'Build firmware on the Companions page first, then press Update. The tablet cannot wait for a compile.',
         ], 503);
     }
     ignore_user_abort(true);
@@ -178,9 +191,7 @@ if ($method === 'GET' && $action === 'firmware') {
     }
     $devices->markOtaServed((string) ($device['id'] ?? ''));
     $version = $devices->firmwareVersionForKind($kind);
-    $filename = $kind === YarboPaperDevice::KIND_COLOR
-        ? 'papercolor-' . $version . '.bin'
-        : 'papermono-' . $version . '.bin';
+    $filename = $devices->firmwareFilename($kind);
     header('Content-Type: application/octet-stream');
     header('Content-Disposition: attachment; filename="' . $filename . '"');
     header('X-PaperMono-Version: ' . $version);
@@ -235,6 +246,13 @@ if ($action === 'ota_cancel') {
 
 if ($action === 'prefs') {
     json_response($devices->savePrefs($input));
+}
+
+if ($action === 'round_prefs') {
+    $roundInput = is_array($input['round_prefs'] ?? null) ? $input['round_prefs'] : $input;
+    unset($roundInput['action'], $roundInput['id']);
+    $saved = $devices->saveRoundPrefs((string) ($input['id'] ?? ''), $roundInput);
+    json_response($saved, ($saved['ok'] ?? false) ? 200 : 400);
 }
 
 if ($action === 'paper_remote') {

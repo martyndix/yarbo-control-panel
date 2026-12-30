@@ -7889,7 +7889,7 @@ function renderHomePaperAssign(data) {
                     <span class="home-paper-tab-preview">${escapeHtml(preview)}</span>
                 </button>`;
             }).join('')
-            : '<p class="hint">No PaperMono paired yet. Flash one in Settings, then assign HOUSE buttons here.</p>';
+            : '<p class="hint">No PaperMono or Round paired yet. Flash one in Settings, then assign HOUSE buttons here.</p>';
     }
     if (!assign) return;
 
@@ -7917,7 +7917,7 @@ function renderHomePaperAssign(data) {
     const copyOptions = papers.filter((p) => p.id !== selected?.id);
     const copyHtml = copyOptions.length
         ? `<label class="home-paper-copy">Copy from
-            <select id="home-paper-copy-from" aria-label="Copy HOUSE buttons from another tablet">
+            <select id="home-paper-copy-from" aria-label="Copy HOUSE buttons from another companion">
                 ${copyOptions.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('')}
             </select>
             <button type="button" class="btn btn-secondary btn-compact" id="home-paper-copy">Copy</button>
@@ -7929,11 +7929,11 @@ function renderHomePaperAssign(data) {
            ${others.length ? `<p class="home-paper-group-label">Lights and plugs</p>${others.map(othersLabel).join('')}` : ''}`;
     assign.innerHTML = `
         <div class="home-paper-selected-head">
-            <p class="home-paper-selected-title"><strong>${escapeHtml(selected?.name || 'PaperMono')}</strong> · ${assigned.length} of ${HOME_PAPER_MAX} HOUSE buttons</p>
+            <p class="home-paper-selected-title"><strong>${escapeHtml(selected?.name || 'Companion')}</strong> · ${assigned.length} of ${HOME_PAPER_MAX} HOUSE buttons</p>
             ${copyHtml}
         </div>
         <div id="home-paper-assigned" class="home-paper-list">${assigned.map((c, i) => homePaperRowHtml(c, i, true)).join('') || '<p class="hint">Tick lights or scenes below. Top of this list is the first HOUSE button.</p>'}</div>
-        <p class="home-paper-available-label">Add to this tablet</p>
+        <p class="home-paper-available-label">Add to this companion</p>
         <input type="search" id="home-paper-filter" class="home-paper-filter" placeholder="Filter lights and scenes" value="${escapeHtml(homePaperFilter)}" autocomplete="off">
         <div id="home-paper-available" class="home-paper-list home-paper-available">${availableHtml}</div>
     `;
@@ -16376,10 +16376,12 @@ function setPaperMonoResult(message, type) {
 
 function paperMonoSelectedKind() {
     const checked = document.querySelector('input[name="papermono-kind"]:checked');
-    return checked?.value === 'papercolor' ? 'papercolor' : 'papermono';
+    const value = checked?.value;
+    return value === 'papercolor' || value === 'round' ? value : 'papermono';
 }
 
 function paperMonoLabel(kind = paperMonoSelectedKind()) {
+    if (kind === 'round') return 'Round';
     return kind === 'papercolor' ? 'Paper Colour' : 'PaperMono';
 }
 
@@ -16394,34 +16396,49 @@ function applyPaperMonoKindUi(dashboard) {
     const nameEl = els.papermonoName;
     if (nameEl) {
         const current = nameEl.value.trim();
-        if (current === '' || current === 'PaperMono' || current === 'Paper Colour') {
+        if (current === '' || current === 'PaperMono' || current === 'Paper Colour' || current === 'Round') {
             nameEl.value = paperMonoDefaultName(kind);
         }
     }
     document.getElementById('papermono-preview-grid')?.classList.toggle('hidden', kind === 'papercolor');
     document.getElementById('papercolor-preview-grid')?.classList.toggle('hidden', kind !== 'papercolor');
     document.getElementById('papermono-color-extra')?.classList.toggle('hidden', kind !== 'papercolor');
+    const isRound = kind === 'round';
+    document.getElementById('round-extra')?.classList.toggle('hidden', !isRound);
+    const roundSettings = document.getElementById('round-settings');
+    roundSettings?.classList.toggle('hidden', !isRound);
+    const roundFold = document.getElementById('round-settings-heading')?.closest('.settings-fold');
+    roundFold?.classList.toggle('hidden', !isRound);
+    if (isRound && roundFold && roundFold.dataset.shown !== '1') setSettingsFoldOpen(roundFold, true);
+    if (roundFold) roundFold.dataset.shown = isRound ? '1' : '0';
+    const shared = document.getElementById('paper-shared-settings');
+    shared?.classList.toggle('hidden', isRound);
+    const sharedTitle = shared?.closest('.settings-fold')?.querySelector('.settings-fold-title');
+    if (sharedTitle) sharedTitle.textContent = isRound ? 'Flash and setup kit' : 'Companion settings';
+    document.getElementById('paper-preview-fold')?.classList.toggle('hidden', isRound);
+    placeRoundTimezone(isRound);
+    if (isRound) syncRoundSettings(dashboard);
     document.querySelectorAll('.papermono-kind-card').forEach((card) => {
         const input = card.querySelector('input[name="papermono-kind"]');
         card.classList.toggle('is-active', input?.value === kind);
     });
     if (els.papermonoFlash) {
-        els.papermonoFlash.textContent = kind === 'papercolor'
-            ? 'Flash Paper Colour firmware & send Wi-Fi'
-            : 'Flash PaperMono firmware & send Wi-Fi';
+        els.papermonoFlash.textContent = `Flash ${label} firmware & send Wi-Fi`;
     }
     if (els.papermonoSetupKit) {
-        els.papermonoSetupKit.textContent = kind === 'papercolor'
-            ? 'Download Paper Colour USB setup kit'
-            : 'Download PaperMono USB setup kit';
+        els.papermonoSetupKit.textContent = `Download ${label} USB setup kit`;
     }
     const kitHint = document.getElementById('papermono-kit-hint');
     if (kitHint) {
         const hold = kind === 'papercolor' ? 'about 3 seconds' : 'about 2 seconds';
         const docs = kind === 'papercolor'
             ? 'https://github.com/martyndix/yarbo-control-panel/blob/main/docs/papercolor.md#set-up-away-from-the-panel'
-            : 'https://github.com/martyndix/yarbo-control-panel/blob/main/docs/papermono.md#set-up-away-from-the-panel';
-        kitHint.innerHTML = `To prepare a ${label} away from this host: enter the <strong>site</strong> 2.4 GHz Wi-Fi and the panel URL the tablet will use (not localhost), then download the USB setup kit. Unzip on a Mac or Windows PC, plug the tablet in (hold power ${hold} for download mode), and run <code>python3 flash.py</code> (or <code>py flash.py</code>). If it flashes then loops <strong>No CFG_OK yet</strong>, leave USB in on the setup screen and run <code>python3 flash.py --wifi-only</code>. The script installs esptool in a local <code>.venv</code> — Homebrew <code>pip install</code> is blocked. The zip contains the Wi-Fi password and pairing token — keep it private. Mac and Windows steps: <a href="${docs}" target="_blank" rel="noopener">docs</a>.`;
+            : isRound
+                ? 'https://github.com/martyndix/yarbo-control-panel/blob/main/docs/round.md#set-up-away-from-the-panel'
+                : 'https://github.com/martyndix/yarbo-control-panel/blob/main/docs/papermono.md#set-up-away-from-the-panel';
+        kitHint.innerHTML = isRound
+            ? `To prepare a Round away from this host: enter the <strong>site</strong> 2.4 GHz Wi-Fi and the panel URL the device will use (not localhost), then download the USB setup kit. Unzip on a Mac or Windows PC, plug the device in, and run <code>python3 flash.py</code> (or <code>py flash.py</code>). If the port is missing, hold BOOT while plugging in USB. The zip contains the Wi-Fi password and pairing token — keep it private. Steps: <a href="${docs}" target="_blank" rel="noopener">docs</a>.`
+            : `To prepare a ${label} away from this host: enter the <strong>site</strong> 2.4 GHz Wi-Fi and the panel URL the tablet will use (not localhost), then download the USB setup kit. Unzip on a Mac or Windows PC, plug the tablet in (hold power ${hold} for download mode), and run <code>python3 flash.py</code> (or <code>py flash.py</code>). If it flashes then loops <strong>No CFG_OK yet</strong>, leave USB in on the setup screen and run <code>python3 flash.py --wifi-only</code>. The script installs esptool in a local <code>.venv</code> — Homebrew <code>pip install</code> is blocked. The zip contains the Wi-Fi password and pairing token — keep it private. Mac and Windows steps: <a href="${docs}" target="_blank" rel="noopener">docs</a>.`;
     }
     if (els.papermonoBuild) {
         els.papermonoBuild.textContent = `Build ${label} firmware`;
@@ -16438,6 +16455,8 @@ function applyPaperMonoKindUi(dashboard) {
                 built = 'built on this host';
             } else if (auto.state === 'failed' && auto.error) {
                 built = `build failed — ${auto.error}`;
+            } else if (isRound && !(dashboard?.devices || []).some((d) => d.kind === 'round')) {
+                built = 'not built yet — click Build Round firmware';
             }
             els.papermonoFwStatus.textContent = `${label} firmware ${fw.version} (${built}).`;
         } else if (dashboard) {
@@ -16449,9 +16468,375 @@ function applyPaperMonoKindUi(dashboard) {
         const extra = kind === 'papercolor'
             ? ' Paper Colour is Spectra 6: A/B change pages, C locks. It is slow — do not expect 15-second redraws.'
             : ' The firmware keeps the SSD1677 healthy: full refresh every 10 partials, no redraw when nothing changed, 15s poll.';
+        if (isRound) {
+            hint.innerHTML = 'Leave this Settings page open. <strong>Flash</strong> builds the Round firmware first if needed, then sends Wi-Fi over USB. If the port list fails, click <strong>Install USB tools</strong>. Later updates go over Wi-Fi from the paired list.';
+            applyPaperPreviewModules();
+            return;
+        }
         hint.innerHTML = `Leave this Settings page open. Missing or stale PaperMono / Paper Colour firmware builds automatically in the background after a panel update (or when this page loads). <strong>Build firmware</strong> still forces a rebuild now. <strong>Flash</strong> also builds first if needed, then sends Wi-Fi over USB. If the port list fails, click <strong>Install USB tools</strong>.${extra} Keep the tablet out of direct sun.`;
     }
     applyPaperPreviewModules();
+}
+
+const ROUND_ACCENTS = { mint: '#3ee0a8', blue: '#4da3ff', purple: '#b48cff', amber: '#ffb84d', coral: '#ff7a6b', white: '#f2f2f2' };
+const ROUND_ALERT_COLORS = { red: '#ff4b4b', green: '#3ddc84', blue: '#4d8dff', yellow: '#ffd43b', cyan: '#35d6e8', magenta: '#e15cff', white: '#f5f5f5' };
+const ROUND_MENU = {
+    robots: ['Robots', '<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 8V5"/><circle cx="9.5" cy="13" r="1"/><circle cx="14.5" cy="13" r="1"/>', 'Yarbo 76%'],
+    note: ['Note', '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>', 'Showing yarbo'],
+    powerwall: ['Power', '<path d="M13 3 6 13h5l-1 8 8-11h-5z"/>', 'Powerwall 64%'],
+    radio: ['Mail', '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="m4 7 8 6 8-6"/>', '1 unread'],
+    device: ['Device', '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>', 'Battery 82%'],
+    house: ['House', '<path d="M3 11 12 4l9 7M6 9v11h12V9"/>', '2 of 5 on'],
+    heat: ['Heat', '<path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/>', 'Lounge 19.5°'],
+    access: ['Access', '<rect x="7" y="3" width="10" height="18" rx="1"/><circle cx="14" cy="12" r=".8"/>', '1 open'],
+};
+const ROUND_ALERTS = [['message', 'Message received'], ['yarbo', 'Yarbo error'], ['lymow', 'Lymow error'], ['powerwall', 'Powerwall error'], ['night_open', 'Night door/window open']];
+const ROUND_ALERT_PAGES = [['none', 'Stay put'], ['lock', 'Lock screen'], ['mail', 'Mail'], ['note', 'Note'], ['yarbo', 'Yarbo'], ['lymow', 'Lymow'], ['powerwall', 'Power'], ['robots', 'Robots'], ['access', 'Access'], ['house', 'House'], ['heat', 'Heat'], ['device', 'Device']];
+let roundLogoUrl = '';
+let roundPrefs = null;
+let roundDeviceId = '';
+let roundDirty = false;
+let roundView = 'lock';
+let roundMenuPick = 0;
+let roundAlertPick = 'yarbo';
+let roundTimezoneHome = null;
+let roundTimezoneDirty = false;
+
+function roundClone(value) {
+    return JSON.parse(JSON.stringify(value || {}));
+}
+
+function placeRoundTimezone(isRound) {
+    const field = document.getElementById('papermono-timezone-field');
+    const slot = document.getElementById('round-timezone-slot');
+    if (!field || !slot) return;
+    if (!roundTimezoneHome) {
+        roundTimezoneHome = document.createComment('timezone');
+        field.parentNode.insertBefore(roundTimezoneHome, field);
+    }
+    if (isRound && field.parentNode !== slot) slot.appendChild(field);
+    if (!isRound && field.parentNode === slot) roundTimezoneHome.parentNode.insertBefore(field, roundTimezoneHome.nextSibling);
+}
+
+function roundDevices(dashboard = paperMonoDashboardCache) {
+    return (dashboard?.devices || []).filter((d) => d.kind === 'round');
+}
+
+function syncRoundSettings(dashboard) {
+    if (!dashboard?.round_defaults) return;
+    const select = document.getElementById('round-device');
+    const devices = roundDevices(dashboard);
+    if (!devices.some((d) => d.id === roundDeviceId)) {
+        roundDeviceId = devices[0]?.id || '';
+        roundDirty = false;
+    }
+    if (select) {
+        const options = devices.length
+            ? devices.map((d) => `<option value="${escapeHtml(d.id)}">${escapeHtml(d.name || 'Round')}</option>`).join('')
+            : '<option value="">No paired Round</option>';
+        if (select.dataset.options !== options) {
+            select.innerHTML = options;
+            select.dataset.options = options;
+        }
+        select.value = roundDeviceId;
+        select.disabled = !devices.length;
+    }
+    document.getElementById('round-device-empty')?.classList.toggle('hidden', devices.length > 0);
+    const save = document.getElementById('round-save');
+    if (save) save.disabled = !roundDeviceId;
+    const device = devices.find((d) => d.id === roundDeviceId);
+    const next = device?.round_prefs || dashboard.round_defaults;
+    if (!roundPrefs || (!roundDirty && JSON.stringify(next) !== JSON.stringify(roundPrefs))) loadRoundPrefs(dashboard);
+}
+
+function loadRoundPrefs(dashboard = paperMonoDashboardCache) {
+    const device = roundDevices(dashboard).find((d) => d.id === roundDeviceId);
+    roundPrefs = roundClone(device?.round_prefs || dashboard?.round_defaults);
+    roundDirty = false;
+    fillRoundForm();
+}
+
+function editRoundDevice(id) {
+    const radio = document.querySelector('input[name="papermono-kind"][value="round"]');
+    if (radio) radio.checked = true;
+    roundDeviceId = id;
+    roundDirty = false;
+    applyPaperMonoKindUi(paperMonoDashboardCache);
+    const settings = document.getElementById('round-settings');
+    openSettingsFoldFor(settings);
+    (settings?.closest('.settings-fold') || settings)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function roundMenuLabel(key) {
+    return String(roundPrefs?.menu_labels?.[key] || ROUND_MENU[key]?.[0] || key);
+}
+
+function fillRoundForm() {
+    const form = document.getElementById('round-form');
+    if (!form || !roundPrefs) return;
+    form.querySelectorAll('[data-round-pref]').forEach((el) => {
+        const key = el.dataset.roundPref;
+        if (key === 'unlock_page') return;
+        if (el.type === 'checkbox') el.checked = Boolean(roundPrefs[key]);
+        else el.value = String(roundPrefs[key] ?? '');
+    });
+    form.querySelectorAll('input[name="round-accent"]').forEach((el) => { el.checked = el.value === roundPrefs.accent; });
+    const replies = document.getElementById('round-quick-replies');
+    if (replies) replies.value = (roundPrefs.quick_replies || []).join('\n');
+    renderRoundMenuList();
+    renderRoundAlerts();
+    renderRoundPreview();
+}
+
+function renderRoundMenuList() {
+    const list = document.getElementById('round-menu-list');
+    if (!list) return;
+    const order = roundPrefs.menu_order || Object.keys(ROUND_MENU);
+    list.innerHTML = order.map((key) => {
+        const name = escapeHtml(ROUND_MENU[key]?.[0] || key);
+        return `<div class="paper-menu-row" data-round-menu="${key}">
+            <span class="paper-menu-reorder">
+                <button type="button" class="home-move-btn" data-round-move="-1" aria-label="Move ${name} up">▲</button>
+                <button type="button" class="home-move-btn" data-round-move="1" aria-label="Move ${name} down">▼</button>
+            </span>
+            <input type="checkbox" data-round-visible="${key}" ${roundPrefs.menu_visible?.[key] !== false ? 'checked' : ''} aria-label="Show ${name}">
+            <label class="settings-field"><span class="label">${name}</span><input type="text" data-round-label="${key}" maxlength="20" value="${escapeHtml(roundPrefs.menu_labels?.[key] || '')}" placeholder="${name}" autocomplete="off"></label>
+        </div>`;
+    }).join('');
+    fillRoundUnlockPage();
+}
+
+function fillRoundUnlockPage() {
+    const select = document.getElementById('round-unlock-page');
+    if (!select) return;
+    const order = roundPrefs.menu_order || Object.keys(ROUND_MENU);
+    const current = roundPrefs.unlock_page === 'board' ? 'note' : (roundPrefs.unlock_page || 'home');
+    select.innerHTML = '<option value="home">Menu</option>' + order.map((key) => `<option value="${key}">${escapeHtml(roundMenuLabel(key))}</option>`).join('');
+    select.value = current;
+}
+
+function renderRoundAlerts() {
+    const root = document.getElementById('round-alerts');
+    if (!root) return;
+    const colors = Object.keys(ROUND_ALERT_COLORS);
+    root.innerHTML = ROUND_ALERTS.map(([key, label]) => {
+        const k = `alert_${key}`;
+        const on = (suffix) => (roundPrefs[k + suffix] ? 'checked' : '');
+        const colorOpts = colors.map((c) => `<option value="${c}" ${roundPrefs[`${k}_color`] === c ? 'selected' : ''}>${c[0].toUpperCase() + c.slice(1)}</option>`).join('');
+        const pageOpts = ROUND_ALERT_PAGES.map(([v, l]) => `<option value="${v}" ${roundPrefs[`${k}_page`] === v ? 'selected' : ''}>${l}</option>`).join('');
+        return `<div class="papermono-alert-row" data-round-alert="${key}">
+            <label class="settings-checkbox"><input type="checkbox" data-round-alert-key="${k}" ${on('')}><span>${label}</span></label>
+            <div class="papermono-alert-opts">
+                <label class="papermono-alert-color"><span class="label">Colour</span><select data-round-alert-key="${k}_color">${colorOpts}</select></label>
+                <label class="settings-checkbox"><input type="checkbox" data-round-alert-key="${k}_flash" ${on('_flash')}><span>Flash</span></label>
+                <label class="settings-checkbox"><input type="checkbox" data-round-alert-key="${k}_light" ${on('_light')}><span>Wake screen</span></label>
+                <label class="papermono-alert-bright"><span class="label">%</span><input type="number" data-round-alert-key="${k}_brightness" min="0" max="100" step="5" value="${Number(roundPrefs[`${k}_brightness`] ?? 100)}"></label>
+                <label class="papermono-alert-page"><span class="label">Screen</span><select data-round-alert-key="${k}_page">${pageOpts}</select></label>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+function setRoundView(view) {
+    roundView = view;
+    document.querySelectorAll('[data-round-view]').forEach((b) => b.classList.toggle('is-active', b.dataset.roundView === view));
+    renderRoundPreview();
+}
+
+function roundIcon(key) {
+    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ROUND_MENU[key]?.[1] || ''}</svg>`;
+}
+
+function roundBoardHtml() {
+    const rows = ['#YARBO 76%', ' MOWING', ' FRONT LAWN'];
+    return `<div class="round-board">${rows.map((row) => row.padEnd(15).split('').map((ch) => (ch === '#' ? '<i class="is-tile"></i>' : `<i>${ch === ' ' ? '' : ch}</i>`)).join('')).join('')}</div>`;
+}
+
+function renderRoundPreview() {
+    const el = document.getElementById('round-preview');
+    if (!el || !roundPrefs) return;
+    const p = roundPrefs;
+    document.querySelectorAll('[data-round-out]').forEach((o) => { o.textContent = `${p[o.dataset.roundOut]}%`; });
+    const accent = ROUND_ACCENTS[p.accent] || ROUND_ACCENTS.mint;
+    el.style.setProperty('--round-accent', accent);
+    el.style.transform = `rotate(${Number(p.rotation) || 0}deg)`;
+    let brightness = Number(p.brightness) || 70;
+    let html = '';
+    let caption = `Screen off after ${p.light_off_s}s · locks after ${p.lock_after_s}s · volume ${p.volume}%`;
+    if (roundView === 'lock') {
+        const now = new Date();
+        const clock = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+        const date = now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+        const showLogo = p.lock_screen !== 'vestaboard';
+        const showBoard = p.lock_screen !== 'logo';
+        const logo = roundLogoUrl
+            ? `<img class="round-logo" src="${escapeHtml(roundLogoUrl)}&kind=round" alt="">`
+            : `<span class="round-logo round-logo--fallback">${roundIcon('house')}</span>`;
+        html = `<svg class="round-ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" class="track" pathLength="100" stroke-dasharray="83 100" transform="rotate(120 50 50)"/><circle cx="50" cy="50" r="48" class="fill" pathLength="100" stroke-dasharray="68 100" transform="rotate(120 50 50)"/></svg>
+            <div class="round-lock ${showLogo && showBoard ? 'is-both' : ''}">
+                <div class="round-lock-top"><b>Wi-Fi</b> 82%</div>
+                <div class="round-clock">${escapeHtml(clock)}</div>
+                <div class="round-dim">${escapeHtml(date)}</div>
+                ${showLogo ? logo : ''}
+                ${showBoard ? roundBoardHtml() : ''}
+                <div class="round-unread">1 new</div>
+            </div>`;
+    } else if (roundView === 'menu') {
+        const items = (p.menu_order || []).filter((k) => p.menu_visible?.[k] !== false);
+        if (!items.length) items.push('device');
+        if (roundMenuPick >= items.length) roundMenuPick = 0;
+        const pick = items[roundMenuPick];
+        html = items.map((key, i) => {
+            const a = (2 * Math.PI * i) / items.length;
+            const x = 50 + 38 * Math.sin(a);
+            const y = 50 - 38 * Math.cos(a);
+            return `<button type="button" class="round-menu-dot ${i === roundMenuPick ? 'is-active' : ''}" data-round-pick="${i}" style="left:${x}%;top:${y}%" aria-label="${escapeHtml(roundMenuLabel(key))}">${roundIcon(key)}</button>`;
+        }).join('') + `<div class="round-center"><span class="round-glyph">${roundIcon(pick)}</span><strong>${escapeHtml(roundMenuLabel(pick))}</strong><span class="round-dim">${escapeHtml(ROUND_MENU[pick]?.[2] || '')}</span></div>`;
+        const unlock = p.unlock_page && p.unlock_page !== 'home' ? roundMenuLabel(p.unlock_page === 'board' ? 'note' : p.unlock_page) : 'Menu';
+        caption = `Unlocking opens ${unlock}`;
+    } else if (roundView === 'mail') {
+        const replies = (p.quick_replies || []).slice(0, 3);
+        html = `<div class="round-title">Send to</div><div class="round-chips"><span class="is-active">All</span><span>Desktop</span></div>
+            <div class="round-rows">${replies.map((r) => `<div>${escapeHtml(r)}</div>`).join('') || '<div class="round-dim">No quick replies</div>'}</div>
+            <div class="round-pill">Type a message</div>`;
+    } else {
+        const k = `alert_${roundAlertPick}`;
+        const color = ROUND_ALERT_COLORS[p[`${k}_color`]] || ROUND_ALERT_COLORS.red;
+        const name = ROUND_ALERTS.find(([key]) => key === roundAlertPick)?.[1] || 'Alert';
+        const page = ROUND_ALERT_PAGES.find(([v]) => v === p[`${k}_page`])?.[1] || 'Stay put';
+        brightness = Number(p[`${k}_brightness`] ?? 100);
+        html = `<div class="round-alert-ring ${p[`${k}_flash`] ? 'is-flashing' : ''}" style="border-color:${color}"></div>
+            <div class="round-center"><span class="round-warn" style="color:${color}">!</span><strong>${escapeHtml(name)}</strong><span style="color:${color}">${p[`${k}_page`] === 'none' ? 'Tap to dismiss' : `Tap to open ${escapeHtml(page)}`}</span></div>`;
+        caption = p[k] ? `${name} alert${p[`${k}_light`] ? ' · wakes the screen' : ''}` : `${name} alert is off`;
+    }
+    el.style.filter = `brightness(${0.35 + 0.65 * Math.min(100, Math.max(0, brightness)) / 100})`;
+    el.innerHTML = html;
+    const cap = document.getElementById('round-preview-caption');
+    if (cap) cap.textContent = caption;
+}
+
+function onRoundInput(event) {
+    const t = event.target;
+    if (!roundPrefs || !t) return;
+    if (t.id === 'papermono-timezone') {
+        roundTimezoneDirty = true;
+        return;
+    }
+    if (t.dataset.roundPref) {
+        const key = t.dataset.roundPref;
+        roundPrefs[key] = t.type === 'checkbox' ? t.checked : (t.type === 'number' || t.type === 'range' || key === 'rotation' ? Number(t.value) : t.value);
+        if (key === 'lock_screen') roundView = 'lock';
+        if (key === 'unlock_page') roundView = 'menu';
+    } else if (t.name === 'round-accent') {
+        roundPrefs.accent = t.value;
+    } else if (t.dataset.roundVisible) {
+        roundPrefs.menu_visible = { ...roundPrefs.menu_visible, [t.dataset.roundVisible]: t.checked };
+        roundView = 'menu';
+    } else if (t.dataset.roundLabel) {
+        roundPrefs.menu_labels = { ...roundPrefs.menu_labels, [t.dataset.roundLabel]: t.value };
+        const items = (roundPrefs.menu_order || []).filter((k) => roundPrefs.menu_visible?.[k] !== false);
+        roundMenuPick = Math.max(0, items.indexOf(t.dataset.roundLabel));
+        fillRoundUnlockPage();
+        roundView = 'menu';
+    } else if (t.dataset.roundAlertKey) {
+        const key = t.dataset.roundAlertKey;
+        roundPrefs[key] = t.type === 'checkbox' ? t.checked : t.type === 'number' ? Number(t.value) : t.value;
+        roundAlertPick = t.closest('[data-round-alert]')?.dataset.roundAlert || roundAlertPick;
+        roundView = 'alert';
+    } else if (t.id === 'round-quick-replies') {
+        roundPrefs.quick_replies = t.value.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 6);
+        roundView = 'mail';
+    } else {
+        return;
+    }
+    roundDirty = true;
+    setRoundView(roundView);
+}
+
+function setRoundResult(message, type) {
+    const el = document.getElementById('round-result');
+    if (!el) return;
+    el.textContent = message;
+    el.className = message ? `settings-cloud-result ${type || ''}`.trim() : 'settings-cloud-result hidden';
+}
+
+async function saveRoundSettings(button) {
+    if (!roundDeviceId || !roundPrefs) return;
+    button.disabled = true;
+    setRoundResult('');
+    try {
+        const res = await fetch('/api/device.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'round_prefs', id: roundDeviceId, round_prefs: roundPrefs }),
+        });
+        const data = await parseJsonResponse(res);
+        if (!data.ok) throw new Error(data.error || 'Could not save Round settings');
+        const device = roundDevices().find((d) => d.id === roundDeviceId);
+        if (device) device.round_prefs = data.round_prefs;
+        const shared = paperMonoPrefsPayload();
+        if (roundTimezoneDirty || (shared.timezone || '') !== (paperMonoDashboardCache?.prefs?.timezone || '')) {
+            const tzRes = await fetch('/api/device.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(shared),
+            });
+            const tz = await parseJsonResponse(tzRes);
+            if (!tz.ok) throw new Error(tz.error || 'Round settings saved, but the timezone was not');
+            if (paperMonoDashboardCache) paperMonoDashboardCache.prefs = tz.prefs;
+            roundTimezoneDirty = false;
+        }
+        await savePaperWebClientName(document.getElementById('papermono-web-name')?.value);
+        loadRoundPrefs();
+        setRoundResult('Round settings saved. The device picks them up on its next poll.', 'success');
+        showToast('Round settings saved', 'success');
+    } catch (err) {
+        setRoundResult(err.message || 'Could not save Round settings', 'error');
+    } finally {
+        button.disabled = !roundDeviceId;
+    }
+}
+
+function bindRoundSettings() {
+    const form = document.getElementById('round-form');
+    if (!form) return;
+    form.addEventListener('input', onRoundInput);
+    form.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && event.target.tagName === 'INPUT') event.preventDefault();
+    });
+    form.addEventListener('click', (event) => {
+        const move = event.target.closest('[data-round-move]');
+        if (!move || !roundPrefs) return;
+        const key = move.closest('[data-round-menu]').dataset.roundMenu;
+        const order = [...roundPrefs.menu_order];
+        const i = order.indexOf(key);
+        const j = i + Number(move.dataset.roundMove);
+        if (i < 0 || j < 0 || j >= order.length) return;
+        [order[i], order[j]] = [order[j], order[i]];
+        roundPrefs.menu_order = order;
+        roundDirty = true;
+        renderRoundMenuList();
+        setRoundView('menu');
+    });
+    document.getElementById('round-device')?.addEventListener('change', (event) => {
+        roundDeviceId = event.target.value;
+        setRoundResult('');
+        loadRoundPrefs();
+    });
+    document.getElementById('round-save')?.addEventListener('click', (event) => saveRoundSettings(event.currentTarget));
+    document.getElementById('round-reset')?.addEventListener('click', () => {
+        roundPrefs = roundClone(paperMonoDashboardCache?.round_defaults);
+        roundDirty = true;
+        fillRoundForm();
+        setRoundResult('Defaults loaded. Save to apply them.');
+    });
+    document.querySelectorAll('[data-round-view]').forEach((b) => b.addEventListener('click', () => setRoundView(b.dataset.roundView)));
+    document.getElementById('round-preview')?.addEventListener('click', (event) => {
+        const pick = event.target.closest('[data-round-pick]');
+        if (!pick) return;
+        roundMenuPick = Number(pick.dataset.roundPick);
+        renderRoundPreview();
+    });
 }
 
 function applyPaperPreviewModules() {
@@ -16484,7 +16869,7 @@ function lockPreviewName(kind) {
     if (paired) return paired;
     if (paperMonoSelectedKind() === kind) {
         const typed = els.papermonoName?.value.trim() || '';
-        if (typed !== '' && typed !== 'PaperMono' && typed !== 'Paper Colour') {
+        if (typed !== '' && typed !== 'PaperMono' && typed !== 'Paper Colour' && typed !== 'Round') {
             return typed;
         }
         if (typed) return typed;
@@ -16530,6 +16915,8 @@ function setPaperLogoResult(message, type) {
 
 function applyPaperLogoPreview(url) {
     const href = url || '';
+    roundLogoUrl = href;
+    if (paperMonoSelectedKind() === 'round') renderRoundPreview();
     document.querySelectorAll('.paper-logo-preview').forEach((el) => {
         if (el.tagName === 'IMG') {
             if (href) el.src = href;
@@ -16836,7 +17223,7 @@ function paperOtaUpdateButton(device) {
     }
     const title = device.ota_available
         ? 'Push firmware over Wi-Fi'
-        : 'Build firmware on the E-paper page first, then press Update';
+        : 'Build firmware on the Companions page first, then press Update';
     return `<button type="button" class="btn btn-compact" data-papermono-ota="${id}" title="${escapeHtml(title)}">Update</button>`;
 }
 
@@ -16923,6 +17310,7 @@ function renderPaperMonoDevices(devices) {
                 </div>
             </div>
             <div class="papermono-device-actions">
+                ${device.kind === 'round' ? `<button type="button" class="btn btn-secondary btn-compact" data-round-edit="${id}">Settings</button>` : ''}
                 ${paperOtaUpdateButton(device)}
                 <button type="button" class="home-manage-toggle" data-papermono-gear="${id}" aria-pressed="false" aria-label="Rename or revoke ${name}" title="Rename or revoke">⚙️</button>
             </div>
@@ -16948,6 +17336,9 @@ function renderPaperMonoDevices(devices) {
     });
     els.papermonoDevices.querySelectorAll('[data-papermono-name]').forEach((input) => {
         input.addEventListener('input', () => refreshPaperLockPreview());
+    });
+    els.papermonoDevices.querySelectorAll('[data-round-edit]').forEach((button) => {
+        button.addEventListener('click', () => editRoundDevice(button.dataset.roundEdit));
     });
     bindPaperOtaButtons(els.papermonoDevices);
     refreshPaperLockPreview();
@@ -17327,7 +17718,7 @@ async function loadPaperMonoDashboard(opts = {}) {
         ensurePaperPowerPoll();
     } catch (err) {
         if (els.papermonoFwStatus) {
-            els.papermonoFwStatus.textContent = err.message || 'Could not load e-paper companion status.';
+            els.papermonoFwStatus.textContent = err.message || 'Could not load companion status.';
         }
     }
     refreshPaperMonoPorts();
@@ -17798,7 +18189,7 @@ function movePaperMenuRow(row, dir) {
 
 function applyPaperMonoTimezone(zone) {
     const sel = els.papermonoTimezone;
-    if (!sel) return;
+    if (!sel || (roundTimezoneDirty && paperMonoSelectedKind() === 'round')) return;
     const value = String(zone || '');
     if (value && ![...sel.options].some((opt) => opt.value === value)) {
         const opt = document.createElement('option');
@@ -23087,6 +23478,7 @@ document.getElementById('paper-menu-list')?.addEventListener('input', (event) =>
     if (!event.target?.closest?.('[data-menu-label]')) return;
     applyPaperAlertPageOptionLabels();
 });
+bindRoundSettings();
 document.querySelectorAll('input[name="papermono-kind"]').forEach((input) => {
     input.addEventListener('change', () => {
         applyPaperMonoKindUi(paperMonoDashboardCache);
@@ -23258,6 +23650,7 @@ initPaperMail();
 initUpdateConfirmModal();
 initSettingsPasswordToggles();
 initSettingsSectionFolds();
+document.getElementById('round-settings-heading')?.closest('.settings-fold')?.classList.toggle('hidden', paperMonoSelectedKind() !== 'round');
 // Do not wait on settings before the first status poll — that left the dashboard
 // on dashes while /api/settings.php finished, even when companions were ready.
 restoreVestaboardPreviewCache();
@@ -24204,7 +24597,7 @@ document.getElementById('home-paper-assign')?.addEventListener('change', async (
     if (input.checked) {
         if (!ids.includes(id) && ids.length >= HOME_PAPER_MAX) {
             input.checked = false;
-            showToast(`PaperMono HOUSE holds ${HOME_PAPER_MAX} buttons`, 'error');
+            showToast(`Companion HOUSE holds ${HOME_PAPER_MAX} buttons`, 'error');
             return;
         }
         if (!ids.includes(id)) ids.push(id);

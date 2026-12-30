@@ -1395,7 +1395,7 @@ final class YarboHome
     {
         $paper = [];
         foreach ((new YarboPaperDevice($this->projectRoot))->publicDevices() as $tablet) {
-            if (($tablet['kind'] ?? '') !== YarboPaperDevice::KIND_MONO) {
+            if (!in_array($tablet['kind'] ?? '', [YarboPaperDevice::KIND_MONO, YarboPaperDevice::KIND_ROUND], true)) {
                 continue;
             }
             $tid = (string) ($tablet['id'] ?? '');

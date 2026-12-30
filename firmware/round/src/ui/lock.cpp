@@ -1,0 +1,72 @@
+#include "ui_internal.h"
+
+namespace roundui {
+
+static void logo(Ui::Impl &u, int cy, int maxH)
+{
+    Model &m = u.m;
+    if (m.logo.empty()) {
+        lv_obj_set_pos(icon(u.body, I_HOUSE, maxH > 64 ? 64 : maxH, u.th.accent), CX - (maxH > 64 ? 32 : maxH / 2), cy - (maxH > 64 ? 32 : maxH / 2));
+        return;
+    }
+    u.logoCopy = m.logo;
+    lv_image_dsc_t &d = u.logoDsc;
+    d = lv_image_dsc_t{};
+    d.header.magic = LV_IMAGE_HEADER_MAGIC;
+    d.header.cf = LV_COLOR_FORMAT_RGB565;
+    d.header.w = m.logoW;
+    d.header.h = m.logoH;
+    d.header.stride = m.logoW * 2;
+    d.data_size = u.logoCopy.size() * 2;
+    d.data = (const uint8_t *) u.logoCopy.data();
+    lv_obj_t *img = lv_image_create(u.body);
+    lv_image_set_src(img, &d);
+    int scale = 256;
+    if (m.logoH > maxH) scale = maxH * 256 / m.logoH;
+    if (m.logoW * scale / 256 > 200) scale = 200 * 256 / m.logoW;
+    lv_image_set_scale(img, scale);
+    lv_obj_set_pos(img, CX - m.logoW / 2, cy - m.logoH / 2);
+}
+
+void buildLock(Ui::Impl &u)
+{
+    Model &m = u.m;
+    Device &d = m.dev;
+    lv_color_t bc = d.battery >= 0 && d.battery <= 15 && !d.charging ? u.th.red : u.th.accent;
+    arc(u.body, 454, 8, d.battery, bc, u.th.surface, 120, 60);
+
+    std::string mode = m.prefs.lockScreen;
+    bool wantBoard = (mode == "vestaboard" || mode == "both") && m.boardOn;
+    bool wantLogo = mode == "logo" || mode == "both" || !wantBoard;
+
+    lv_obj_t *top = clear(u.body, CX - 120, 44, 240, 24);
+    lv_obj_set_flex_flow(top, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(top, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(top, 8, 0);
+    icon(top, I_WIFI, 18, !d.wifiUp ? u.th.red : d.panelUp ? u.th.accent : u.th.amber);
+    if (d.remote) label(top, "Remote", 14, u.th.cyan);
+    label(top, pct(d.battery), 14, u.th.dim);
+    if (d.charging) icon(top, I_BOLT, 16, u.th.amber);
+
+    u.clockLabel = centered(u.body, d.clock, wantBoard && wantLogo ? 72 : 92, 48, u.th.text, 240);
+    centered(u.body, d.date, wantBoard && wantLogo ? 128 : 150, 18, u.th.dim, 240);
+
+    if (wantBoard && wantLogo) {
+        logo(u, 190, 64);
+        boardGrid(u, u.body, 232, 20);
+    } else if (wantBoard) {
+        boardGrid(u, u.body, 200, 24);
+    } else {
+        logo(u, 262, 120);
+    }
+
+    int unread = m.unread();
+    if (unread > 0) {
+        lv_obj_t *b = box(u.body, CX - 70, 360, 140, 34, u.th.surface2, 17);
+        lv_obj_set_pos(icon(b, I_MAIL, 18, u.th.cyan), 16, 8);
+        lv_obj_align(label(b, std::to_string(unread) + " new", 16, u.th.text), LV_ALIGN_LEFT_MID, 44, 0);
+    }
+    box(u.body, CX - 24, 418, 48, 5, u.th.faint, 3);
+}
+
+}  // namespace roundui

@@ -1,0 +1,7 @@
+{
+  "name": "Arduino_GFX",
+  "version": "1.6.4",
+  "license": "BSD-3-Clause",
+  "frameworks": "arduino",
+  "platforms": "espressif32"
+}

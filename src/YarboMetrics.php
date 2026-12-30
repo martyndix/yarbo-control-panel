@@ -105,9 +105,12 @@ final class YarboMetrics
         $paper = new YarboPaperDevice($this->projectRoot);
         $mono = 0;
         $colour = 0;
+        $round = 0;
         foreach ($paper->publicTablets() as $device) {
             if (($device['kind'] ?? '') === YarboPaperDevice::KIND_COLOR) {
                 $colour++;
+            } elseif (($device['kind'] ?? '') === YarboPaperDevice::KIND_ROUND) {
+                $round++;
             } else {
                 $mono++;
             }
@@ -128,6 +131,7 @@ final class YarboMetrics
             'paper' => [
                 'papermono' => $mono,
                 'papercolor' => $colour,
+                'round' => $round,
             ],
             'os' => $os,
         ];

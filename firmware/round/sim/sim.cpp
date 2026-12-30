@@ -1,0 +1,188 @@
+// Desktop renderer for the Round UI. Writes one PPM per screen.
+#include <lvgl.h>
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "model.h"
+#include "ui/ui.h"
+#include "ui/ui_internal.h"
+
+using namespace roundui;
+
+static std::vector<uint16_t> fb(466 * 466);
+static uint32_t clockMs = 1000;
+static int tx = 0, ty = 0;
+static bool tdown = false;
+
+static void flush(lv_display_t *d, const lv_area_t *, uint8_t *) { lv_display_flush_ready(d); }
+static void read(lv_indev_t *, lv_indev_data_t *data)
+{
+    data->point.x = tx;
+    data->point.y = ty;
+    data->state = tdown ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+
+static void pump(Ui &ui, int ms = 100)
+{
+    for (int i = 0; i < ms; i += 20) {
+        clockMs += 20;
+        ui.tick(clockMs);
+        lv_timer_handler();
+    }
+    lv_refr_now(nullptr);
+}
+
+static void save(const std::string &path)
+{
+    FILE *f = fopen(path.c_str(), "wb");
+    fprintf(f, "P6\n466 466\n255\n");
+    for (int y = 0; y < 466; y++) {
+        for (int x = 0; x < 466; x++) {
+            uint16_t v = fb[y * 466 + x];
+            unsigned char px[3] = {(unsigned char) ((v >> 11) << 3), (unsigned char) (((v >> 5) & 63) << 2), (unsigned char) ((v & 31) << 3)};
+            int dx = x - 233, dy = y - 233;
+            if (dx * dx + dy * dy > 233 * 233) px[0] = px[1] = px[2] = 40;
+            fwrite(px, 1, 3, f);
+        }
+    }
+    fclose(f);
+}
+
+static void drag(Ui &ui, int x0, int y0, int x1, int y1)
+{
+    tx = x0; ty = y0; tdown = true; pump(ui, 60);
+    for (int i = 1; i <= 8; i++) { tx = x0 + (x1 - x0) * i / 8; ty = y0 + (y1 - y0) * i / 8; pump(ui, 40); }
+    tdown = false; pump(ui, 100);
+}
+
+static void tap(Ui &ui, int x, int y, int hold = 80)
+{
+    tx = x; ty = y; tdown = true; pump(ui, hold);
+    tdown = false; pump(ui, 100);
+}
+
+static int failures = 0;
+static void check(bool ok, const char *what)
+{
+    printf("%s %s\n", ok ? "ok  " : "FAIL", what);
+    if (!ok) failures++;
+}
+
+int main(int argc, char **argv)
+{
+    std::string out = argc > 1 ? argv[1] : ".";
+    std::ifstream in(argc > 2 ? argv[2] : "sample.json");
+    std::stringstream ss;
+    ss << in.rdbuf();
+    std::string json = ss.str();
+
+    lv_init();
+    lv_tick_set_cb([]() -> uint32_t { return clockMs; });
+    lv_display_t *d = lv_display_create(466, 466);
+    lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
+    lv_display_set_buffers(d, fb.data(), nullptr, fb.size() * 2, LV_DISPLAY_RENDER_MODE_DIRECT);
+    lv_display_set_flush_cb(d, flush);
+    lv_indev_t *indev = lv_indev_create();
+    lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(indev, read);
+    lv_indev_set_long_press_time(indev, 800);
+
+    Model m;
+    applyStatus(m, json.data(), json.size());
+    std::string plans = R"({"ok":true,"plans":[{"id":1,"name":"Front lawn"},{"id":2,"name":"Back garden"},{"id":3,"name":"Driveway"}]})";
+    applyPlans(m, plans.data(), plans.size());
+    m.dev.configured = true;
+    m.dev.wifiUp = m.dev.panelUp = true;
+    m.dev.battery = 82;
+    m.dev.clock = "09:41";
+    m.dev.date = "Wed 30 Dec";
+    m.dev.homeSsid = m.dev.ssid = "HomeNet";
+    m.dev.travelSsid = "Phone";
+    m.dev.linkStatus = "Home network";
+    m.dev.board = "AMOLED 1.75";
+    m.dev.scan = {{"Cafe Guest", true, -52}, {"Phone", false, -60}, {"Hotel", false, -71}};
+
+    std::vector<std::pair<uint32_t, std::string>> sent;
+    Host h;
+    h.post = [&](uint32_t id, const std::string &p) { sent.push_back({id, p}); };
+    Ui ui(m, h);
+    ui.begin();
+    pump(ui);
+    save(out + "/lock.ppm");
+
+    drag(ui, 233, 400, 233, 200);
+    check(ui.screen() == S_MENU, "swipe up unlocks");
+    save(out + "/menu.ppm");
+    drag(ui, 233, 55, 411, 233);
+    check(ui.screen() == S_MENU && ui.impl->menuSel == 2, "menu drag highlights");
+    tap(ui, 233, 55);
+    check(ui.screen() == S_ROBOTS, "menu tap opens");
+    save(out + "/robots.ppm");
+    tap(ui, 233, 120);
+    check(ui.screen() == S_YARBO, "robot row opens Yarbo");
+    save(out + "/yarbo.ppm");
+    drag(ui, 330, 200, 150, 200);
+    check(ui.impl->page == 1, "swipe left pages Yarbo");
+    save(out + "/yarbo_status.ppm");
+    const char *names[] = {"", "", "yarbo_health", "yarbo_plans", "yarbo_lights"};
+    for (int i = 2; i < 5; i++) {
+        ui.open(S_YARBO, i);
+        pump(ui);
+        save(out + "/" + names[i] + ".ppm");
+    }
+    drag(ui, 30, 233, 220, 233);
+    check(ui.screen() == S_ROBOTS, "edge swipe goes back");
+
+    ui.open(S_HOUSE);
+    pump(ui);
+    save(out + "/house.ppm");
+    bool before = m.home[0].on;
+    tap(ui, 233, 120);
+    check(m.home[0].on != before && !sent.empty(), "house toggle is optimistic");
+    ui.commandDone(sent.back().first, false, "Device offline");
+    pump(ui);
+    check(m.home[0].on == before, "failed command rolls back");
+    save(out + "/house_error.ppm");
+    pump(ui, 3000);
+
+    ui.open(S_LYMOW);
+    m.zones[0].on = true;
+    ui.impl->rebuild();
+    pump(ui);
+    save(out + "/lymow.ppm");
+    size_t n = sent.size();
+    tap(ui, 107, 318);
+    check(sent.size() == n, "short tap does not start Lymow");
+    pump(ui, 3000);
+    tap(ui, 107, 318, 1000);
+    check(sent.size() == n + 1 && sent.back().second.find("start") != std::string::npos, "hold starts Lymow");
+
+    ui.impl->robotId = "vac1";
+    ui.impl->msgId = m.inbox[0].id;
+    struct { Screen s; const char *n; } list[] = {
+        {S_ZONES, "zones"}, {S_VACUUM, "vacuum"}, {S_ROOMS, "rooms"}, {S_NOTE, "note"}, {S_POWER, "power"},
+        {S_HEAT, "heat"}, {S_ACCESS, "access"}, {S_MAIL, "mail"}, {S_MAIL_VIEW, "mail_view"},
+        {S_COMPOSE, "compose"}, {S_DEVICE, "device"}, {S_WIFI, "wifi"}};
+    for (auto &s : list) {
+        ui.open(s.s);
+        pump(ui);
+        save(out + "/" + s.n + ".ppm");
+    }
+    ui.impl->keyboard("Message", "On my way", 180, nullptr);
+    pump(ui);
+    save(out + "/keyboard.ppm");
+    ui.open(S_LOCK);
+    ui.showAlert(A_YARBO);
+    pump(ui, 20);
+    save(out + "/alert.ppm");
+    tap(ui, 233, 233);
+    check(ui.screen() == S_YARBO, "alert tap opens target page");
+    ui.togglePower();
+    check(!ui.awake(), "power button sleeps");
+    ui.togglePower();
+    check(ui.awake() && ui.screen() == S_LOCK, "power button wakes to lock");
+    return failures ? 1 : 0;
+}

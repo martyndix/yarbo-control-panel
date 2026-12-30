@@ -18,6 +18,7 @@
 /data/paper-remote.log
 /data/paper-remote-gate.pid
 /data/paper-logo.png
+/data/round-logo.png
 /data/papermono-plans.json
 /data/vestaboard-config.json
 /data/robot-name.json
@@ -98,6 +99,8 @@
 /public/.well-known/appspecific/com.tesla.3p.public-key.pem
 /firmware/papermono/.pio/
 /firmware/papercolor/.pio/
+/firmware/round/.pio/
+/firmware/round/sim/build/
 /.pio-core/
 /scripts/__pycache__/
 **/__pycache__/

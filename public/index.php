@@ -651,7 +651,7 @@ $config = require dirname(__DIR__) . '/config.php';
                 <h2>Home <button type="button" class="info-tip-btn home-intro-hint" data-info-tip="home-intro-tip" aria-expanded="false" aria-controls="home-intro-tip" title="About Home">i</button></h2>
                 <div class="section-header-actions">
                     <button type="button" class="btn btn-secondary btn-compact" id="home-automations-open" aria-controls="home-automations-page" aria-expanded="false">Automations</button>
-                    <button type="button" class="home-manage-toggle" id="home-manage-toggle" aria-pressed="false" aria-label="Show Home settings" title="Rename, reorder, rooms, scenes, backup, PaperMono assignment, hide, and add devices">⚙️</button>
+                    <button type="button" class="home-manage-toggle" id="home-manage-toggle" aria-pressed="false" aria-label="Show Home settings" title="Rename, reorder, rooms, scenes, backup, companion assignment, hide, and add devices">⚙️</button>
                     <button type="button" class="section-drag-handle" draggable="true" aria-label="Drag to reorder" title="Drag to reorder">⋮⋮</button>
                 </div>
             </div>
@@ -901,11 +901,11 @@ $config = require dirname(__DIR__) . '/config.php';
                 </div>
                 <div id="home-scene-members" class="home-scene-members"></div>
             </div>
-            <h3 class="settings-subtitle">PaperMono HOUSE <button type="button" class="info-tip-btn" data-info-tip="home-paper-tip" aria-expanded="false" aria-controls="home-paper-tip" title="About HOUSE buttons">i</button></h3>
+            <h3 class="settings-subtitle">Companion HOUSE <button type="button" class="info-tip-btn" data-info-tip="home-paper-tip" aria-expanded="false" aria-controls="home-paper-tip" title="About HOUSE buttons">i</button></h3>
             <div id="home-paper-tip" class="info-tip-panel" hidden role="region" aria-label="About HOUSE buttons">
-                <p>Each tablet has its own 12 HOUSE buttons. Tap a tablet, then tick lights or scenes. Drag or use ▲/▼ for order. Changes save as you go.</p>
+                <p>Each PaperMono or Round companion has its own 12 HOUSE buttons. Tap a companion, then tick lights or scenes. Drag or use ▲/▼ for order. Changes save as you go.</p>
             </div>
-            <div id="home-paper-tablets" class="home-paper-tablets" role="tablist" aria-label="PaperMono tablets"></div>
+            <div id="home-paper-tablets" class="home-paper-tablets" role="tablist" aria-label="Companions"></div>
             <div id="home-paper-assign" class="home-paper-assign"></div>
             </div>
         </section>
@@ -1116,7 +1116,7 @@ $config = require dirname(__DIR__) . '/config.php';
                         <button type="button" class="settings-nav-btn hidden" data-settings-nav="home">Home</button>
                         <button type="button" class="settings-nav-btn hidden" data-settings-nav="unifi">UniFi</button>
                         <button type="button" class="settings-nav-btn" data-settings-nav="vestaboard">Vestaboard</button>
-                        <button type="button" class="settings-nav-btn" data-settings-nav="papermono">E-paper</button>
+                        <button type="button" class="settings-nav-btn" data-settings-nav="papermono">Companions</button>
                         <button type="button" class="settings-nav-btn is-active" data-settings-nav="appearance">Appearance</button>
                         <button type="button" class="settings-nav-btn" data-settings-nav="recovery">Recovery</button>
                         <button type="button" class="settings-nav-btn" data-settings-nav="updates">Updates</button>
@@ -1723,9 +1723,9 @@ $config = require dirname(__DIR__) . '/config.php';
                         </section>
 
                         <section class="settings-section" id="settings-papermono-section" data-settings-pane="papermono">
-                            <h3 class="settings-subtitle">E-paper companions <span class="settings-beta-badge">Optional</span></h3>
-                            <p class="hint" id="papermono-kind-hint">Choose the tablet you plugged in. That choice is what gets flashed — Paper Colour is a different binary and a different on-screen UI (no touch, A/B/C keys).</p>
-                            <div class="papermono-kind-switch" role="radiogroup" aria-label="E-paper hardware">
+                            <h3 class="settings-subtitle">Companions <span class="settings-beta-badge">Optional</span></h3>
+                            <p class="hint" id="papermono-kind-hint">Choose the device you plugged in. That choice is what gets flashed. Paper Colour is a different binary and a different on-screen UI (no touch, A/B/C keys). Round is the circular AMOLED companion.</p>
+                            <div class="papermono-kind-switch companion-kind-switch" role="radiogroup" aria-label="Companion hardware">
                                 <label class="papermono-kind-card is-active">
                                     <input type="radio" name="papermono-kind" value="papermono" checked>
                                     <span class="papermono-kind-card-title">PaperMono</span>
@@ -1736,8 +1736,14 @@ $config = require dirname(__DIR__) . '/config.php';
                                     <span class="papermono-kind-card-title">Paper Colour</span>
                                     <span class="papermono-kind-card-meta">Spectra 6 · no touch · buttons A / B / C</span>
                                 </label>
+                                <label class="papermono-kind-card">
+                                    <input type="radio" name="papermono-kind" value="round">
+                                    <span class="papermono-kind-card-title">Round</span>
+                                    <span class="papermono-kind-card-meta">1.75″ AMOLED · touch · speaker · Wi-Fi Mail</span>
+                                </label>
                             </div>
                             <p class="hint hidden" id="papermono-color-extra">Paper Colour firmware is <code>0.2.31-colour</code> in <code>firmware/papercolor/</code>. The top line follows the module: <strong>YARBO · COLOUR</strong>, <strong>POWERWALL</strong>, <strong>LYMOW</strong>, or <strong>VESTABOARD</strong>. A/B skip modules that are turned off. Tick <strong>Vestaboard viewer only</strong> (Note must be on) to boot a landscape board that fills the 600×400 panel, with the time above, larger flap letters, and the PaperMono-style battery badge (charging bolt when plugged in) at the bottom-left. If the tablet has an IMU it picks landscape left or right; otherwise A/B (or C) flips it. The two RGB LEDs go <strong>red</strong> when a device on the live Vestaboard is in error, and <strong>blue</strong> for Yarbo rain (red wins). Click <strong>Build firmware</strong> on this page before the first flash (or after a panel update).</p>
+                            <p class="hint hidden" id="round-extra">Round firmware is <code>1.0.0-round</code> in <code>firmware/round/</code> for the Waveshare ESP32-S3-Touch-AMOLED-1.75 and 1.75C. It detects the board at boot. Click <strong>Build Round firmware</strong> before the first flash. After that it rebuilds automatically with panel updates.</p>
                             <p id="papermono-fw-status" class="hint">Firmware: checking…</p>
                             <label class="settings-field">
                                 <span class="label">USB serial port</span>
@@ -1818,7 +1824,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                 <span class="label">Header logo</span>
                                 <input type="file" id="papermono-logo" name="papermono_logo" accept="image/png,image/jpeg,.png,.jpg,.jpeg">
                             </label>
-                            <p class="hint">One PNG or JPEG for both PaperMono and Paper Colour. It sits large in the top-right of every page, and on the lock screen when you choose Logo or Both. Prefer a PNG with a transparent background. Max 2 MB. Re-upload if you already saved a logo, then reflash the tablet.</p>
+                            <p class="hint">One PNG or JPEG for every companion. On e-paper it sits large in the top-right of every page, and on the lock screen when you choose Logo or Both. Round keeps the transparency and shows it on its black lock screen. Prefer a PNG with a transparent background. Max 2 MB. Re-upload if you already saved a logo, then reflash the tablet.</p>
                             <div class="papermono-logo-row">
                                 <img id="papermono-logo-thumb" class="papermono-logo-thumb hidden" alt="Header logo preview">
                                 <button type="button" class="btn btn-secondary" id="papermono-logo-clear">Remove logo</button>
@@ -1831,8 +1837,79 @@ $config = require dirname(__DIR__) . '/config.php';
                                 <input type="text" id="papermono-web-name" maxlength="40" autocomplete="off" spellcheck="false" value="Desktop">
                             </label>
                             <p class="hint">Saved with companion settings, or from Messages next to Settings.</p>
+                            <h4 class="settings-subtitle" id="round-settings-heading">Round settings</h4>
+                            <div id="round-settings" class="round-settings hidden">
+                                <p class="hint">Each Round companion has its own settings. Changes reach the device on its next poll.</p>
+                                <label class="settings-field">
+                                    <span class="label">Device</span>
+                                    <select id="round-device"></select>
+                                </label>
+                                <p class="hint hidden" id="round-device-empty">No Round companion is paired yet. You can try the preview now. Flash or download a setup kit, then save settings for that device.</p>
+                                <div class="round-layout">
+                                    <div class="round-preview-wrap">
+                                        <div class="round-preview-tabs" role="tablist" aria-label="Preview screen">
+                                            <button type="button" class="btn btn-secondary btn-compact is-active" data-round-view="lock">Lock</button>
+                                            <button type="button" class="btn btn-secondary btn-compact" data-round-view="menu">Menu</button>
+                                            <button type="button" class="btn btn-secondary btn-compact" data-round-view="mail">Mail</button>
+                                            <button type="button" class="btn btn-secondary btn-compact" data-round-view="alert">Alert</button>
+                                        </div>
+                                        <div class="round-preview-bezel"><div id="round-preview" class="round-preview" aria-label="Round companion preview"></div></div>
+                                        <p class="hint" id="round-preview-caption"></p>
+                                    </div>
+                                    <div class="round-form" id="round-form">
+                                        <fieldset class="settings-theme-fieldset">
+                                            <legend class="label">Display</legend>
+                                            <div class="round-grid">
+                                                <label class="settings-field"><span class="label">Brightness <output data-round-out="brightness"></output></span><input type="range" data-round-pref="brightness" min="5" max="100" step="5"></label>
+                                                <label class="settings-field"><span class="label">Screen off after (seconds)</span><input type="number" data-round-pref="light_off_s" min="5" max="300" step="5"></label>
+                                                <label class="settings-field"><span class="label">Lock after (seconds)</span><input type="number" data-round-pref="lock_after_s" min="10" max="600" step="5"></label>
+                                                <label class="settings-field"><span class="label">Screen rotation</span>
+                                                    <select data-round-pref="rotation"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select>
+                                                </label>
+                                                <label class="settings-field"><span class="label">Lock screen</span>
+                                                    <select data-round-pref="lock_screen"><option value="logo">Logo</option><option value="vestaboard">Vestaboard</option><option value="both">Logo and Vestaboard</option></select>
+                                                </label>
+                                            </div>
+                                            <div id="round-timezone-slot"></div>
+                                            <label class="settings-checkbox"><input type="checkbox" data-round-pref="lift_to_wake"><span>Lift to wake</span></label>
+                                            <div class="round-accents" role="radiogroup" aria-label="Accent colour">
+                                                <span class="label">Accent colour</span>
+                                                <?php foreach (['mint' => '#3ee0a8', 'blue' => '#4da3ff', 'purple' => '#b48cff', 'amber' => '#ffb84d', 'coral' => '#ff7a6b', 'white' => '#f2f2f2'] as $accentKey => $accentHex): ?>
+                                                <label class="round-accent" title="<?= ucfirst($accentKey) ?>"><input type="radio" name="round-accent" value="<?= $accentKey ?>" aria-label="<?= ucfirst($accentKey) ?>"><span style="background:<?= $accentHex ?>"></span></label>
+                                                <?php endforeach; ?>
+                                            </div>
+                                        </fieldset>
+                                        <fieldset class="settings-theme-fieldset">
+                                            <legend class="label">Menu</legend>
+                                            <label class="settings-field"><span class="label">Open after unlocking</span><select data-round-pref="unlock_page" id="round-unlock-page"></select></label>
+                                            <div id="round-menu-list" class="paper-menu-list"></div>
+                                        </fieldset>
+                                        <fieldset class="settings-theme-fieldset">
+                                            <legend class="label">Sound</legend>
+                                            <label class="settings-field"><span class="label">Volume <output data-round-out="volume"></output></span><input type="range" data-round-pref="volume" min="0" max="100" step="5"></label>
+                                            <label class="settings-checkbox"><input type="checkbox" data-round-pref="touch_clicks"><span>Touch clicks</span></label>
+                                            <label class="settings-checkbox"><input type="checkbox" data-round-pref="quiet_night"><span>Stay quiet during night and quiet hours</span></label>
+                                        </fieldset>
+                                        <fieldset class="settings-theme-fieldset">
+                                            <legend class="label">Alerts</legend>
+                                            <p class="hint">An alert pulses the rim in its colour. Tapping it opens the chosen screen.</p>
+                                            <div id="round-alerts"></div>
+                                        </fieldset>
+                                        <fieldset class="settings-theme-fieldset">
+                                            <legend class="label">Mail</legend>
+                                            <label class="settings-field"><span class="label">Quick replies (one per line, up to 6)</span><textarea id="round-quick-replies" rows="6" spellcheck="false"></textarea></label>
+                                        </fieldset>
+                                        <div class="papermono-actions">
+                                            <button type="button" class="btn" id="round-save">Save Round settings</button>
+                                            <button type="button" class="btn btn-secondary" id="round-reset">Reset to defaults</button>
+                                        </div>
+                                        <p id="round-result" class="settings-cloud-result hidden" role="status"></p>
+                                    </div>
+                                </div>
+                            </div>
                             <h4 class="settings-subtitle">Companion settings</h4>
-                            <p class="hint">These apply to every paired tablet. PaperMono also uses them for pocket lock, frontlight, buzzer, and RGB. Paper Colour uses lock layout and the Vestaboard preview page. Sleep timers and alerts are not set on the glass. Brightness, timezone, and lock layout are written onto the tablet at USB flash, so they still work before it can reach the Pi.</p>
+                            <div id="paper-shared-settings">
+                            <p class="hint">These apply to every paired PaperMono and Paper Colour tablet. PaperMono also uses them for pocket lock, frontlight, buzzer, and RGB. Paper Colour uses lock layout and the Vestaboard preview page. Sleep timers and alerts are not set on the glass. Brightness, timezone, and lock layout are written onto the tablet at USB flash, so they still work before it can reach the Pi.</p>
                             <label class="settings-field">
                                 <span class="label">Lock screen</span>
                                 <select id="papermono-lock-screen">
@@ -1915,7 +1992,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                     <label class="settings-field"><span class="label">Access</span><input type="text" data-menu-label="access" maxlength="20" placeholder="ACCESS" autocomplete="off"></label>
                                 </div>
                             </div>
-                            <label class="settings-field">
+                            <label class="settings-field" id="papermono-timezone-field">
                                 <span class="label">Timezone</span>
                                 <select id="papermono-timezone">
                                     <option value="">Auto (this browser)</option>
@@ -2070,6 +2147,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                 <button type="button" class="btn" id="papermono-prefs-save">Save companion settings</button>
                             </div>
                             <p id="papermono-prefs-result" class="settings-cloud-result hidden" role="status"></p>
+                            </div>
                             <div class="papermono-actions">
                                 <button type="button" class="btn" id="papermono-flash">Flash PaperMono firmware &amp; send Wi-Fi</button>
                                 <button type="button" class="btn btn-secondary" id="papermono-config">Send Wi-Fi only (already flashed)</button>
@@ -2077,7 +2155,7 @@ $config = require dirname(__DIR__) . '/config.php';
                             </div>
                             <p class="hint" id="papermono-flash-hint">Leave this Settings page open. Missing or stale PaperMono / Paper Colour firmware builds automatically in the background after a panel update (and when this page loads). <strong>Build firmware</strong> still forces a rebuild now. If the port list fails, click <strong>Install USB tools</strong>. The first flash is USB. After esptool resets the tablet, USB serial drops and comes back — wait for the setup screen (the helper waits for <code>PAPER_READY</code> before sending Wi-Fi). If Wi-Fi is not acknowledged, keep USB in and click <strong>Send Wi-Fi only</strong> — do not hold the power button. A laptop kit that already flashed can skip a second download-mode pass with <code>python3 flash.py --wifi-only</code>. Later firmware can go over Wi-Fi from the paired list or Settings → Updates. Keep the tablet out of direct sun.</p>
                             <p class="hint" id="papermono-kit-hint">To prepare a tablet away from this host: enter the <strong>site</strong> 2.4 GHz Wi-Fi and the panel URL the tablet will use (not localhost), then <strong>Download USB setup kit</strong>. Unzip on a Mac or Windows PC, plug the tablet in, and run <code>python3 flash.py</code> (or <code>py flash.py</code>). If it flashes then loops <strong>No CFG_OK yet</strong>, leave USB in on the setup screen and run <code>python3 flash.py --wifi-only</code>. The script installs esptool in a local <code>.venv</code> — do not use Homebrew <code>pip install</code>. The zip contains the Wi-Fi password and pairing token — keep it private. Mac and Windows steps: <a href="https://github.com/martyndix/yarbo-control-panel/blob/main/docs/papermono.md#set-up-away-from-the-panel" target="_blank" rel="noopener">docs/papermono.md</a>.</p>
-                            <details class="papermono-preview-fold">
+                            <details class="papermono-preview-fold" id="paper-preview-fold">
                                 <summary>Screen previews</summary>
                                 <p class="hint">Mocks of the current tablet pages. They follow the modules you have switched on.</p>
                             <div class="papermono-preview-grid" id="papermono-preview-grid">
@@ -2522,7 +2600,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                         <text x="20" y="88" font-family="ui-sans-serif, system-ui, sans-serif" font-size="16" fill="#111">setup  ·  BETA</text>
                                         <text x="20" y="150" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" fill="#222">1. Plug USB into the computer</text>
                                         <text x="20" y="174" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" fill="#222">running this Yarbo panel.</text>
-                                        <text x="20" y="214" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" fill="#222">2. Settings → E-paper companions</text>
+                                        <text x="20" y="214" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" fill="#222">2. Settings → Companions</text>
                                         <text x="20" y="238" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" fill="#222">→ choose Paper Colour.</text>
                                         <text x="20" y="278" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" fill="#222">3. Flash Paper Colour firmware</text>
                                         <text x="20" y="302" font-family="ui-sans-serif, system-ui, sans-serif" font-size="15" fill="#222">and send 2.4 GHz Wi-Fi.</text>
@@ -2534,7 +2612,7 @@ $config = require dirname(__DIR__) . '/config.php';
                             </div>
                             </details>
                             <h4 class="settings-subtitle">Paired devices</h4>
-                            <p class="hint">Battery percent and charging update when a tablet polls the panel (about every 15 seconds on PaperMono, 60 on Paper Colour). USB power shows as Charging even at 100%. Tablets need firmware 0.1.98 / 0.2.31-colour. Missing or stale firmware builds automatically in the background after a panel update — wait until the E-paper status says built, then press <strong>Update</strong>. Update stays off below 50% unless the tablet is charging. The tablet only tries an update once per boot; if Updating stops on the same firmware, reboot it. <strong>Online — remote</strong> means the tablet is on travel Wi-Fi (not the flashed home SSID) — even if home polls sometimes use Funnel or a public subdomain. Tap ⚙️ to rename or revoke — revoke asks twice, then for the tablet name.</p>
+                            <p class="hint">Battery percent and charging update when a tablet polls the panel (about every 15 seconds on PaperMono, 60 on Paper Colour, 5 on Round). USB power shows as Charging even at 100%. Tablets need firmware 0.1.98 / 0.2.31-colour. Missing or stale firmware builds automatically in the background after a panel update — wait until the Companions status says built, then press <strong>Update</strong>. Update stays off below 50% unless the tablet is charging. The tablet only tries an update once per boot; if Updating stops on the same firmware, reboot it. <strong>Online — remote</strong> means the tablet is on travel Wi-Fi (not the flashed home SSID) — even if home polls sometimes use Funnel or a public subdomain. Tap ⚙️ to rename or revoke — revoke asks twice, then for the tablet name.</p>
                             <div id="papermono-devices" class="papermono-device-list"><p class="hint">None yet.</p></div>
                         </section>
 
@@ -2748,8 +2826,8 @@ $config = require dirname(__DIR__) . '/config.php';
                             <p class="hint">Restart panel reloads the Pi service (MQTT agent, Matter). It does not reboot the whole Pi. <strong>Reboot Pi</strong> power-cycles the Raspberry Pi (full OS reboot) — wait about a minute, then reload. HTTPS on port <strong>8443</strong> (mic / Announcement Record) starts with the panel and is watched so it comes back if the proxy dies — <strong>Start HTTPS</strong> forces a refresh. Self-signed: accept the Safari warning once. Paper tablets keep using HTTP :8080.</p>
                             <p id="settings-https-status" class="hint" role="status">Checking HTTPS…</p>
                             <pre id="settings-https-log" class="settings-https-log hidden" aria-live="polite"></pre>
-                            <h3 class="settings-subtitle">E-paper firmware</h3>
-                            <p class="hint">First flash is USB. After that, queue a Wi-Fi update for an online tablet. Firmware builds automatically when the panel updates (or when E-paper Settings loads) — Update will not compile during the download, so wait until the binary is ready. The tablet shows <strong>UPDATING</strong>, stays on Wi-Fi, then reboots. It only tries once per boot; reboot if it stays on the old version. PaperMono beeps and lights green. Update is disabled below 50% unless the tablet is charging.</p>
+                            <h3 class="settings-subtitle">Companion firmware</h3>
+                            <p class="hint">First flash is USB. After that, queue a Wi-Fi update for an online tablet. Firmware builds automatically when the panel updates (or when Companions Settings loads) — Update will not compile during the download, so wait until the binary is ready. The tablet shows <strong>UPDATING</strong>, stays on Wi-Fi, then reboots. It only tries once per boot; reboot if it stays on the old version. PaperMono beeps and lights green. Update is disabled below 50% unless the tablet is charging.</p>
                             <div id="settings-paper-ota-list" class="papermono-device-list"></div>
                             <p id="settings-paper-ota-result" class="settings-cloud-result hidden" role="status"></p>
                             <div class="settings-update-actions">
