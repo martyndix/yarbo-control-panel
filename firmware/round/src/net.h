@@ -1,0 +1,40 @@
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "model.h"
+
+namespace net {
+
+enum class EventKind { Status, Plans, Logo, Command, Scan, Link, OtaStart, OtaFailed };
+
+struct Event {
+    EventKind kind = EventKind::Link;
+    uint32_t id = 0;
+    bool ok = false;
+    std::string body;
+    std::string error;
+    std::vector<roundui::WifiHit> scan;
+    bool wifiUp = false, remote = false, panelUp = false, configured = false;
+    std::string ssid, homeSsid, travelSsid, linkStatus, name;
+};
+
+void begin();
+void post(uint32_t id, const std::string &payload);
+void loadPlans(bool refresh);
+void scanWifi();
+void joinTravel(const std::string &ssid, const std::string &pass);
+void clearTravel();
+void setAwake(bool awake);
+void setPower(int battery, bool charging);
+bool next(Event &out);
+void pollSerial();
+void announceReady();
+bool configured();
+std::string cachedStatus();
+std::string cachedLogo();
+std::string deviceName();
+
+}  // namespace net

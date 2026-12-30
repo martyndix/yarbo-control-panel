@@ -1,0 +1,631 @@
+#include "net.h"
+
+#include <Arduino.h>
+#include <ArduinoJson.h>
+#include <Preferences.h>
+#include <SPIFFS.h>
+#include <deque>
+
+#include "paper_net.h"
+#include "version.h"
+
+String panelUrl, remoteUrl, token, wifiSsid, guestSsid;
+bool usingRemote = false;
+
+namespace net {
+
+namespace {
+
+String wifiPass, guestPass, devName = "Round", logoHash;
+Preferences prefs;
+bool fsOk = false;
+
+enum class JobKind { Post, Plans, Scan, Join, Clear, Config };
+struct Job {
+    JobKind kind;
+    uint32_t id = 0;
+    std::string a, b;
+    bool flag = false;
+};
+
+SemaphoreHandle_t lock;
+std::deque<Job> jobs;
+std::deque<Event> events;
+volatile bool awake = true;
+volatile int batt = -1;
+volatile bool chg = false;
+volatile bool isConfigured = false;
+std::string bootStatus, bootLogo, bootName;
+
+int tryStage = 0, lastOk = 0;
+bool homeAbsent = false, everUp = false, panelUp = false, otaTried = false;
+uint32_t tryAt = 0, lostAt = 0, homeLook = 0, lastPoll = 0, lastCache = 0;
+volatile bool pollNow = true;
+String linkStatus;
+std::string lastLinkKey;
+
+void emit(Event &&e)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    events.push_back(std::move(e));
+    xSemaphoreGive(lock);
+}
+
+void queue(Job &&j)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    jobs.push_back(std::move(j));
+    xSemaphoreGive(lock);
+}
+
+bool takeJob(Job &j)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    bool have = !jobs.empty();
+    if (have) {
+        j = std::move(jobs.front());
+        jobs.pop_front();
+    }
+    xSemaphoreGive(lock);
+    return have;
+}
+
+std::string s(const String &v) { return std::string(v.c_str(), v.length()); }
+
+void saveConfig()
+{
+    prefs.begin("round", false);
+    prefs.putString("ssid", wifiSsid);
+    prefs.putString("pass", wifiPass);
+    prefs.putString("gssid", guestSsid);
+    prefs.putString("gpass", guestPass);
+    prefs.putString("url", panelUrl);
+    prefs.putString("remurl", remoteUrl);
+    prefs.putString("token", token);
+    prefs.putString("name", devName);
+    prefs.putString("logo", logoHash);
+    prefs.end();
+    isConfigured = wifiSsid.length() && token.length();
+}
+
+void loadConfig()
+{
+    prefs.begin("round", true);
+    wifiSsid = prefs.getString("ssid", "");
+    wifiPass = prefs.getString("pass", "");
+    guestSsid = prefs.getString("gssid", "");
+    guestPass = prefs.getString("gpass", "");
+    panelUrl = prefs.getString("url", "");
+    remoteUrl = prefs.getString("remurl", "");
+    token = prefs.getString("token", "");
+    devName = prefs.getString("name", "Round");
+    logoHash = prefs.getString("logo", "");
+    prefs.end();
+    isConfigured = wifiSsid.length() && token.length();
+}
+
+std::string readFile(const char *path)
+{
+    std::string out;
+    if (!fsOk || !SPIFFS.exists(path)) return out;
+    File f = SPIFFS.open(path, FILE_READ);
+    if (!f) return out;
+    out.resize(f.size());
+    if (!out.empty()) f.read((uint8_t *) &out[0], out.size());
+    f.close();
+    return out;
+}
+
+void writeFile(const char *path, const std::string &data)
+{
+    if (!fsOk) return;
+    File f = SPIFFS.open("/tmp", FILE_WRITE);
+    if (!f) return;
+    size_t n = f.write((const uint8_t *) data.data(), data.size());
+    f.close();
+    if (n != data.size()) {
+        SPIFFS.remove("/tmp");
+        return;
+    }
+    SPIFFS.remove(path);
+    SPIFFS.rename("/tmp", path);
+}
+
+void publishLink(bool force = false)
+{
+    bool up = WiFi.status() == WL_CONNECTED;
+    std::string ssid = up ? s(WiFi.SSID()) : "";
+    std::string key = std::to_string(up) + std::to_string(usingRemote) + std::to_string(panelUp) +
+                      std::to_string(isConfigured) + ssid + "|" + s(wifiSsid) + "|" + s(guestSsid) + "|" + s(linkStatus);
+    if (!force && key == lastLinkKey) return;
+    lastLinkKey = key;
+    Event e;
+    e.kind = EventKind::Link;
+    e.wifiUp = up;
+    e.remote = up && usingRemote;
+    e.panelUp = up && panelUp;
+    e.configured = isConfigured;
+    e.ssid = ssid;
+    e.homeSsid = s(wifiSsid);
+    e.travelSsid = s(guestSsid);
+    e.linkStatus = roundui::asciiFold(s(linkStatus));
+    e.name = s(devName);
+    emit(std::move(e));
+}
+
+void wifiBegin(const String &ssid, const String &pass)
+{
+    if (!ssid.length()) return;
+    WiFi.persistent(false);
+    WiFi.setAutoReconnect(true);
+    WiFi.mode(WIFI_STA);
+    wl_status_t st = WiFi.status();
+    if (st == WL_CONNECTED || st == WL_CONNECT_FAILED || st == WL_CONNECTION_LOST) {
+        WiFi.disconnect(false, false);
+        delay(40);
+    }
+    WiFi.begin(ssid.c_str(), pass.c_str());
+}
+
+void startGuest()
+{
+    if (!guestSsid.length()) {
+        tryStage = 0;
+        return;
+    }
+    tryStage = 2;
+    tryAt = millis();
+    linkStatus = "Joining " + guestSsid;
+    wifiBegin(guestSsid, guestPass);
+}
+
+void startHome()
+{
+    if (!wifiSsid.length()) {
+        startGuest();
+        return;
+    }
+    tryStage = 1;
+    tryAt = millis();
+    linkStatus = "Joining " + wifiSsid;
+    wifiBegin(wifiSsid, wifiPass);
+}
+
+void retryLast()
+{
+    if ((lastOk == 2 || homeAbsent) && guestSsid.length()) startGuest();
+    else startHome();
+}
+
+void wifiService()
+{
+    uint32_t now = millis();
+    if (WiFi.status() == WL_CONNECTED) {
+        if (tryStage != 0 || !everUp) {
+            linkStatus = "Connected";
+            pollNow = true;
+        }
+        tryStage = 0;
+        lostAt = 0;
+        everUp = true;
+        String ssid = WiFi.SSID();
+        if (ssid == wifiSsid) {
+            lastOk = 1;
+            homeAbsent = false;
+        } else if (guestSsid.length() && ssid == guestSsid) {
+            lastOk = 2;
+            if (wifiSsid.length() && now - homeLook > 300000UL) {
+                homeLook = now;
+                int n = WiFi.scanNetworks(false, false);
+                bool found = false;
+                for (int i = 0; i < n; i++) found = found || WiFi.SSID(i) == wifiSsid;
+                WiFi.scanDelete();
+                if (found) startHome();
+                else if (WiFi.status() != WL_CONNECTED) startGuest();
+            }
+        }
+        return;
+    }
+    panelUp = false;
+    if (!wifiSsid.length() && !guestSsid.length()) return;
+    if (!lostAt) lostAt = now;
+    if (tryStage == 0) {
+        if (everUp && now - lostAt < 2000) return;
+        retryLast();
+        return;
+    }
+    wl_status_t st = WiFi.status();
+    bool failed = st == WL_NO_SSID_AVAIL || st == WL_CONNECT_FAILED;
+    if (now - tryAt < (failed ? 4000u : 12000u)) return;
+    if (tryStage == 1) {
+        if (st == WL_NO_SSID_AVAIL) homeAbsent = true;
+        if (guestSsid.length()) {
+            startGuest();
+            return;
+        }
+    } else if (tryStage == 2 && wifiSsid.length()) {
+        if (homeAbsent && now - homeLook < 300000UL) {
+            startGuest();
+            return;
+        }
+        homeLook = now;
+        startHome();
+        return;
+    }
+    retryLast();
+    if (st == WL_NO_SSID_AVAIL) linkStatus = "Wi-Fi not found (2.4 GHz only)";
+    else if (st == WL_CONNECT_FAILED) linkStatus = "Wi-Fi join failed";
+}
+
+bool ready()
+{
+    return WiFi.status() == WL_CONNECTED && (panelUrl.length() || remoteUrl.length()) && token.length();
+}
+
+String apiPath(const char *action)
+{
+    String url = String("/api/device.php?action=") + action + "&fw=" ROUND_FW_VERSION;
+    if (batt >= 0) url += "&batt=" + String(constrain((int) batt, 0, 100));
+    url += chg ? "&chg=1" : "&chg=0";
+    return url;
+}
+
+std::string readBody(HTTPClient &http, size_t cap, uint32_t budget)
+{
+    std::string out;
+    int len = http.getSize();
+    if (len > (int) cap) return out;
+    if (len > 0) out.reserve(len);
+    WiFiClient *stream = http.getStreamPtr();
+    uint8_t buf[1024];
+    uint32_t start = millis();
+    while ((len < 0 || out.size() < (size_t) len) && millis() - start < budget && out.size() < cap) {
+        int avail = stream->available();
+        if (avail <= 0) {
+            if (!http.connected()) break;
+            delay(5);
+            continue;
+        }
+        int n = stream->readBytes(buf, min(avail, (int) sizeof buf));
+        if (n <= 0) break;
+        out.append((const char *) buf, n);
+    }
+    if (len > 0 && out.size() != (size_t) len) out.clear();
+    return out;
+}
+
+void syncLogo(const String &hash)
+{
+    if (!hash.length()) {
+        if (logoHash.length()) {
+            logoHash = "";
+            if (fsOk) SPIFFS.remove("/logo");
+            saveConfig();
+            Event e;
+            e.kind = EventKind::Logo;
+            emit(std::move(e));
+        }
+        return;
+    }
+    if (hash == logoHash && fsOk && SPIFFS.exists("/logo")) return;
+    HTTPClient http;
+    int code = paperNetGet(http, "/api/device.php?action=logo&format=rgb565", 20000);
+    std::string data = code == 200 ? readBody(http, 128 * 1024, 20000) : std::string();
+    http.end();
+    if (data.size() < 8 || data.compare(0, 4, "RLG1") != 0) return;
+    writeFile("/logo", data);
+    logoHash = hash;
+    saveConfig();
+    Event e;
+    e.kind = EventKind::Logo;
+    e.ok = true;
+    e.body = std::move(data);
+    emit(std::move(e));
+}
+
+void runOta()
+{
+    Event e;
+    e.kind = EventKind::OtaStart;
+    emit(std::move(e));
+    WiFi.setSleep(false);
+    delay(1500);
+    if (!paperNetOta("/api/device.php?action=firmware&token=" + token)) {
+        Event f;
+        f.kind = EventKind::OtaFailed;
+        emit(std::move(f));
+    }
+}
+
+void pollStatus()
+{
+    lastPoll = millis();
+    pollNow = false;
+    if (!ready()) return;
+    HTTPClient http;
+    int code = paperNetGet(http, apiPath("compact"), 20000);
+    String body = code > 0 ? http.getString() : String();
+    http.end();
+    if (code != 200) {
+        panelUp = false;
+        linkStatus = code > 0 ? "Panel HTTP " + String(code) : String("Panel unreachable");
+        return;
+    }
+    JsonDocument filter;
+    for (const char *k : {"ok", "ota_pending", "firmware_latest", "remote_url", "logo_hash", "device_name", "device_id"}) {
+        filter[k] = true;
+    }
+    JsonDocument doc;
+    if (deserializeJson(doc, body, DeserializationOption::Filter(filter)) || !doc["ok"]) {
+        panelUp = false;
+        linkStatus = "Bad status from panel";
+        return;
+    }
+    panelUp = true;
+    linkStatus = usingRemote ? "Remote" : "Home network";
+    if (doc["ota_pending"] | false) {
+        String latest = doc["firmware_latest"] | "";
+        if (latest.length() && latest != ROUND_FW_VERSION && !otaTried) {
+            otaTried = true;
+            runOta();
+        }
+        if (doc["device_id"].isNull()) return;
+    }
+    bool changed = false;
+    String ru = doc["remote_url"] | "";
+    paperNetNormalize(ru);
+    if (ru.length() && ru != remoteUrl && !(remoteUrl.indexOf(".ts.net") >= 0 && ru.indexOf(".ts.net") < 0)) {
+        remoteUrl = ru;
+        changed = true;
+    }
+    String name = doc["device_name"] | "";
+    if (name.length() && name != devName) {
+        devName = name;
+        changed = true;
+    }
+    if (changed) saveConfig();
+    std::string data = s(body);
+    if (!lastCache || millis() - lastCache > 300000UL) {
+        lastCache = millis();
+        writeFile("/status", data);
+    }
+    Event e;
+    e.kind = EventKind::Status;
+    e.ok = true;
+    e.body = std::move(data);
+    emit(std::move(e));
+    if (!doc["logo_hash"].isNull()) syncLogo(String(doc["logo_hash"] | ""));
+}
+
+void doPost(const Job &j)
+{
+    Event e;
+    e.kind = EventKind::Command;
+    e.id = j.id;
+    if (!ready()) {
+        e.error = "No connection";
+        emit(std::move(e));
+        return;
+    }
+    JsonDocument doc;
+    deserializeJson(doc, j.a);
+    doc["token"] = token;
+    String payload;
+    serializeJson(doc, payload);
+    HTTPClient http;
+    int code = paperNetPost(http, "/api/device.php", payload, 20000);
+    String body = code > 0 ? http.getString() : String();
+    http.end();
+    JsonDocument res;
+    deserializeJson(res, body);
+    e.ok = code == 200 && (res["ok"] | false);
+    if (!e.ok) {
+        const char *err = res["error"] | "";
+        e.error = err[0] ? roundui::asciiFold(err) : code > 0 ? "Panel HTTP " + std::to_string(code) : "Panel unreachable";
+    }
+    emit(std::move(e));
+    pollNow = true;
+}
+
+void doPlans(bool refresh)
+{
+    Event e;
+    e.kind = EventKind::Plans;
+    if (ready()) {
+        HTTPClient http;
+        String url = apiPath("plans");
+        if (refresh) url += "&refresh=1";
+        int code = paperNetGet(http, url, 20000);
+        if (code == 200) {
+            e.body = s(http.getString());
+            e.ok = true;
+        }
+        http.end();
+    }
+    emit(std::move(e));
+}
+
+void doScan()
+{
+    bool restore = WiFi.status() == WL_CONNECTED;
+    String prev = restore ? String(WiFi.SSID()) : String();
+    tryStage = 0;
+    WiFi.mode(WIFI_STA);
+    WiFi.scanDelete();
+    WiFi.disconnect(false, false);
+    uint32_t t0 = millis();
+    while (WiFi.status() == WL_CONNECTED && millis() - t0 < 2000) delay(20);
+    delay(300);
+    Event e;
+    e.kind = EventKind::Scan;
+    for (int attempt = 0; attempt < 2 && e.scan.empty(); attempt++) {
+        int n = WiFi.scanNetworks(false, false, false, 400);
+        for (int i = 0; i < n && e.scan.size() < 16; i++) {
+            String ssid = WiFi.SSID(i);
+            if (!ssid.length() || ssid == wifiSsid) continue;
+            std::string id = s(ssid);
+            bool dup = false;
+            for (const auto &h : e.scan) dup = dup || h.ssid == id;
+            if (dup) continue;
+            e.scan.push_back({id, WiFi.encryptionType(i) == WIFI_AUTH_OPEN, (int) WiFi.RSSI(i)});
+        }
+        WiFi.scanDelete();
+        if (e.scan.empty()) delay(400);
+    }
+    if (restore && prev == wifiSsid) startHome();
+    else if (restore && prev == guestSsid) startGuest();
+    e.ok = true;
+    emit(std::move(e));
+}
+
+void applyConfig(const std::string &json)
+{
+    JsonDocument doc;
+    if (deserializeJson(doc, json)) {
+        Serial.println("CFG_ERR");
+        return;
+    }
+    if (!doc["ssid"].isNull()) {
+        String next = doc["ssid"] | "";
+        next.trim();
+        if (next.length()) {
+            wifiSsid = next;
+            wifiPass = doc["password"] | wifiPass;
+        }
+    }
+    panelUrl = doc["panel_url"] | panelUrl;
+    if (!doc["remote_url"].isNull()) remoteUrl = doc["remote_url"] | remoteUrl;
+    String nextToken = doc["token"] | token;
+    if (nextToken != token && fsOk) SPIFFS.remove("/status");
+    token = nextToken;
+    devName = doc["name"] | devName;
+    paperNetNormalize(panelUrl);
+    paperNetNormalize(remoteUrl);
+    saveConfig();
+    Serial.println("CFG_OK");
+    Serial.flush();
+    homeAbsent = false;
+    usingRemote = false;
+    if (wifiSsid.length()) startHome();
+    pollNow = true;
+    publishLink(true);
+}
+
+void task(void *)
+{
+    WiFi.persistent(false);
+    WiFi.mode(WIFI_STA);
+    if (wifiSsid.length()) startHome();
+    publishLink(true);
+    for (;;) {
+        Job j;
+        while (takeJob(j)) {
+            switch (j.kind) {
+            case JobKind::Post: doPost(j); break;
+            case JobKind::Plans: doPlans(j.flag); break;
+            case JobKind::Scan: doScan(); break;
+            case JobKind::Config: applyConfig(j.a); break;
+            case JobKind::Join:
+                guestSsid = j.a.c_str();
+                guestPass = j.b.c_str();
+                saveConfig();
+                if (WiFi.status() != WL_CONNECTED || WiFi.SSID() != wifiSsid) {
+                    homeAbsent = true;
+                    homeLook = millis();
+                    lastOk = 2;
+                    startGuest();
+                }
+                break;
+            case JobKind::Clear: {
+                bool onGuest = guestSsid.length() && WiFi.SSID() == guestSsid;
+                guestSsid = "";
+                guestPass = "";
+                homeAbsent = false;
+                saveConfig();
+                if (onGuest) startHome();
+                break;
+            }
+            }
+            publishLink();
+        }
+        wifiService();
+        uint32_t every = awake ? ROUND_POLL_MS : ROUND_SLEEP_POLL_MS;
+        if (ready() && (pollNow || millis() - lastPoll >= every)) pollStatus();
+        publishLink();
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+}
+
+}  // namespace
+
+void begin()
+{
+    lock = xSemaphoreCreateMutex();
+    loadConfig();
+    fsOk = SPIFFS.begin(true);
+    bootStatus = readFile("/status");
+    bootLogo = logoHash.length() ? readFile("/logo") : std::string();
+    bootName = s(devName);
+    xTaskCreatePinnedToCore(task, "net", 16384, nullptr, 1, nullptr, 0);
+}
+
+void post(uint32_t id, const std::string &payload) { Job j{JobKind::Post}; j.id = id; j.a = payload; queue(std::move(j)); }
+void loadPlans(bool refresh) { Job j{JobKind::Plans}; j.flag = refresh; queue(std::move(j)); }
+void scanWifi() { queue(Job{JobKind::Scan}); }
+void joinTravel(const std::string &ssid, const std::string &pass) { Job j{JobKind::Join}; j.a = ssid; j.b = pass; queue(std::move(j)); }
+void clearTravel() { queue(Job{JobKind::Clear}); }
+
+void setAwake(bool on)
+{
+    if (on && !awake) pollNow = true;
+    awake = on;
+}
+
+void setPower(int battery, bool charging)
+{
+    batt = battery;
+    chg = charging;
+}
+
+bool next(Event &out)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    bool have = !events.empty();
+    if (have) {
+        out = std::move(events.front());
+        events.pop_front();
+    }
+    xSemaphoreGive(lock);
+    return have;
+}
+
+void pollSerial()
+{
+    static std::string line;
+    while (Serial.available()) {
+        char c = (char) Serial.read();
+        if (c == '\n') {
+            if (line.compare(0, 4, "CFG:") == 0) {
+                Job j{JobKind::Config};
+                j.a = line.substr(4);
+                queue(std::move(j));
+            }
+            line.clear();
+        } else if (c != '\r' && line.size() < 3000) {
+            line += c;
+        }
+    }
+}
+
+void announceReady()
+{
+    Serial.println("PAPER_READY");
+    Serial.flush();
+}
+
+bool configured() { return isConfigured; }
+std::string cachedStatus() { return bootStatus; }
+std::string cachedLogo() { return bootLogo; }
+std::string deviceName() { return bootName; }
+
+}  // namespace net

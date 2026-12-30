@@ -1,0 +1,275 @@
+{
+ "ok": true,
+ "device_id": "r1",
+ "device_name": "Kitchen",
+ "yarbo_ok": true,
+ "battery": 76,
+ "charging_label": "No",
+ "state": "active",
+ "status_label": "Mowing Front lawn",
+ "head_type_name": "Lawn Mower",
+ "robot_name": "Yarbo",
+ "error_label": "Blade motor blocked",
+ "heading": 184,
+ "rain_label": "Dry",
+ "rain_detected": false,
+ "connection_type": "Wi-Fi",
+ "connection_status": "Connected",
+ "wifi_network": "HomeNet",
+ "wifi_signal": "-58 dBm",
+ "wifi_security": "WPA2",
+ "battery_temp": "31\u00b0C",
+ "wireless_charge": "Off",
+ "rtk_status": "Fixed",
+ "rtcm_age": "1s",
+ "route_priority": "Wi-Fi",
+ "rain_sensor": "On",
+ "net_module": "OK",
+ "plan_activity": "Mowing Front lawn",
+ "vestaboard_enabled": true,
+ "vestaboard_live": "yarbo",
+ "vestaboard_codes": [
+  [
+   66,
+   25,
+   1,
+   18,
+   2,
+   15,
+   0,
+   33,
+   32,
+   54,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  [
+   0,
+   13,
+   15,
+   23,
+   9,
+   14,
+   7,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ],
+  [
+   0,
+   6,
+   18,
+   15,
+   14,
+   20,
+   0,
+   12,
+   1,
+   23,
+   14,
+   0,
+   0,
+   0,
+   0
+  ]
+ ],
+ "yarbo_enabled": true,
+ "powerwall_enabled": true,
+ "lymow_enabled": true,
+ "home_enabled": true,
+ "home_items": [
+  {
+   "id": "l1",
+   "name": "Kitchen spots",
+   "kind": "light",
+   "on": true
+  },
+  {
+   "id": "l2",
+   "name": "Hall lamp",
+   "kind": "light",
+   "on": false
+  },
+  {
+   "id": "s1",
+   "name": "Evening",
+   "kind": "scene",
+   "on": false
+  },
+  {
+   "id": "d1",
+   "name": "Front door",
+   "kind": "door",
+   "on": false
+  },
+  {
+   "id": "l3",
+   "name": "Garden",
+   "kind": "light",
+   "on": true
+  }
+ ],
+ "robot_items": [
+  {
+   "id": "yarbo",
+   "kind": "yarbo",
+   "name": "Yarbo"
+  },
+  {
+   "id": "lymow",
+   "kind": "lymow",
+   "name": "Lymow"
+  },
+  {
+   "id": "vac1",
+   "kind": "vacuum",
+   "name": "Roomba",
+   "room": "Hall",
+   "status": "Docked",
+   "vacuum_clean": "vacuum",
+   "can_mop": true,
+   "can_vacuum_mop": true,
+   "can_pause": true,
+   "areas": [
+    {
+     "id": 1,
+     "name": "Kitchen"
+    },
+    {
+     "id": 2,
+     "name": "Lounge"
+    },
+    {
+     "id": 3,
+     "name": "Hall"
+    }
+   ],
+   "selected_areas": [
+    1,
+    3
+   ]
+  }
+ ],
+ "access_items": [
+  {
+   "id": "a1",
+   "name": "Front door",
+   "role": "door",
+   "on": false,
+   "unlock": true,
+   "changed": "08:12"
+  },
+  {
+   "id": "a2",
+   "name": "Kitchen window",
+   "role": "window",
+   "on": true,
+   "unlock": false,
+   "changed": "09:30"
+  },
+  {
+   "id": "a3",
+   "name": "Back door",
+   "role": "door",
+   "on": false,
+   "unlock": false,
+   "changed": "Yesterday"
+  },
+  {
+   "id": "a4",
+   "name": "Office window",
+   "role": "window",
+   "on": false,
+   "changed": "07:55"
+  }
+ ],
+ "heat_items": [
+  {
+   "id": "h1",
+   "name": "Lounge",
+   "on": true,
+   "temp": 19.5,
+   "set": 21,
+   "min": 5,
+   "max": 30
+  },
+  {
+   "id": "h2",
+   "name": "Office",
+   "on": false,
+   "temp": 18,
+   "set": 20,
+   "min": 5,
+   "max": 30
+  }
+ ],
+ "powerwall_pct": 64,
+ "powerwall_solar": "3.2 kW",
+ "powerwall_load": "1.1 kW",
+ "powerwall_grid": "Export 0.8 kW",
+ "powerwall_battery": "Charge 1.3 kW",
+ "lymow_battery": 91,
+ "lymow_state": "Docked",
+ "lymow_charging": "Yes",
+ "lymow_name": "Lymow",
+ "lymow_work_status": 1,
+ "lymow_zones": [
+  {
+   "hash_id": "z1",
+   "name": "Front",
+   "enabled": true
+  },
+  {
+   "hash_id": "z2",
+   "name": "Side",
+   "enabled": true
+  },
+  {
+   "hash_id": "z3",
+   "name": "Orchard",
+   "enabled": false
+  }
+ ],
+ "paper_peers": [
+  {
+   "id": "web",
+   "name": "Panel"
+  },
+  {
+   "id": "p2",
+   "name": "Office"
+  }
+ ],
+ "paper_messages": [
+  {
+   "id": "m1",
+   "from": "r1",
+   "from_name": "Kitchen",
+   "to_name": "ALL",
+   "text": "Dinner at 7",
+   "at_local": "09:10",
+   "read_label": "Read by Office",
+   "mine": true,
+   "unread": false
+  },
+  {
+   "id": "m2",
+   "from": "p2",
+   "from_name": "Office",
+   "to_name": "Kitchen",
+   "text": "Can you let the dog out?",
+   "at_local": "09:35",
+   "read_label": "",
+   "mine": false,
+   "unread": true
+  }
+ ]
+}

@@ -1,0 +1,38 @@
+#include "../version.h"
+#include "ui_internal.h"
+
+namespace roundui {
+
+void buildDevice(Ui::Impl &u)
+{
+    Device &d = u.m.dev;
+    Ui::Impl *p = &u;
+    title(u, u.m.deviceName);
+    lv_obj_t *l = scrollList(u, 76, SZ);
+    kv(u, l, "Battery", pct(d.battery) + (d.charging ? " charging" : ""));
+    kv(u, l, "Clock", d.clock + (d.date.empty() ? "" : "  " + d.date));
+    kv(u, l, "Connection", d.linkStatus.empty() ? "Offline" : d.linkStatus);
+    kv(u, l, "Home Wi-Fi", d.homeSsid.empty() ? "Not set" : asciiFold(d.homeSsid));
+    row(u, l, I_WIFI, "Travel Wi-Fi", d.travelSsid.empty() ? "Scan and join" : asciiFold(d.travelSsid), "",
+        !d.travelSsid.empty() && d.ssid == d.travelSsid, u.th.accent, [p]() {
+            p->m.dev.scanning = true;
+            p->m.dev.scan.clear();
+            if (p->host.scanWifi) p->host.scanWifi();
+            p->go(S_WIFI);
+        });
+    if (!d.travelSsid.empty()) {
+        row(u, l, I_CLOSE, "Clear travel Wi-Fi", "", "", false, u.th.accent, [p]() {
+            if (p->host.clearTravel) p->host.clearTravel();
+            p->m.dev.travelSsid.clear();
+            p->toast("Travel Wi-Fi cleared");
+            p->refresh();
+        });
+    }
+    kv(u, l, "Firmware", ROUND_FW_VERSION);
+    kv(u, l, "Board", d.board);
+    row(u, l, I_POWER, "Power off", "Hold to shut down", "", true, u.th.red, nullptr, [p]() {
+        if (p->host.powerOff) p->host.powerOff();
+    });
+}
+
+}  // namespace roundui
