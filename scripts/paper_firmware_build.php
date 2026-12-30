@@ -25,10 +25,10 @@ use Yarbo\YarboPaperDevice;
 $once = in_array('--once', $argv, true) || !in_array('--loop', $argv, true);
 $paper = new YarboPaperDevice($root);
 
-function paper_firmware_build_tick(YarboPaperDevice $paper): int
+function paper_firmware_build_tick(YarboPaperDevice $paper, ?string $forceKind = null): int
 {
     try {
-        $result = $paper->runAutoBuild();
+        $result = $paper->runAutoBuild($forceKind);
         if (!($result['ok'] ?? false)) {
             $err = (string) ($result['error'] ?? 'build failed');
             fwrite(STDERR, 'paper_firmware_build: ' . $err . "\n");
@@ -47,8 +47,15 @@ function paper_firmware_build_tick(YarboPaperDevice $paper): int
     }
 }
 
+$forceKind = null;
+foreach ($argv as $arg) {
+    if (is_string($arg) && str_starts_with($arg, '--force=')) {
+        $forceKind = substr($arg, 8);
+    }
+}
+
 if ($once) {
-    exit(paper_firmware_build_tick($paper));
+    exit(paper_firmware_build_tick($paper, $forceKind));
 }
 
 $startedAt = time();

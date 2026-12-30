@@ -367,6 +367,9 @@ if ($action === 'setup_kit') {
 }
 
 if ($action === 'build_firmware') {
+    if (!empty($input['background'])) {
+        json_response($devices->queueFirmwareBuild($input['kind'] ?? null));
+    }
     set_time_limit(1200);
     json_response($devices->buildFirmware($input['kind'] ?? null, true));
 }

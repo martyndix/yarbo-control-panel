@@ -33,7 +33,9 @@ if ($method === 'GET') {
 
     if ($action === 'host') {
         // Short CPU sample (~120ms) for Settings → Updates host meters.
-        json_response($hostResources->snapshot(120));
+        $snapshot = $hostResources->snapshot(120);
+        $snapshot['headroom'] = (new \Yarbo\YarboHeadroom($projectRoot))->publicView((int) $snapshot['cores']);
+        json_response($snapshot);
     }
 
     // Badge / page-load status must not stop camera (or risk radio) ffmpeg.

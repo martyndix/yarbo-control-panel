@@ -3410,6 +3410,10 @@ function applyHostResources(host) {
         els.hostResourcesDetail.textContent = host?.detail || 'Could not read CPU/RAM on this host.';
         els.hostResourcesDetail.dataset.level = level;
     }
+    const headroom = document.getElementById('host-resources-headroom');
+    if (headroom && host?.headroom?.summary) {
+        headroom.textContent = host.headroom.summary;
+    }
 }
 
 async function loadHostResources({ silent = false } = {}) {
@@ -17828,27 +17832,67 @@ async function installPaperMonoUsbTools(button) {
     }
 }
 
+async function fetchPaperDashboard() {
+    const res = await fetchWithTimeout('/api/device.php?action=dashboard', { cache: 'no-store' }, 15000);
+    return parseJsonResponse(res);
+}
+
+// Builds run in the background at low priority; follow them until this kind is ready.
+async function waitForPaperFirmware(kind, { force = false } = {}) {
+    const label = paperMonoLabel(kind);
+    if (!force) {
+        const current = await fetchPaperDashboard();
+        const fw = current?.firmware?.[kind];
+        if (!fw) return false;
+        const building = current?.auto_build?.running && (current.auto_build.kinds || []).includes(kind);
+        if (fw.built && !fw.needs_build && !building) return false;
+    }
+    const res = await fetch('/api/device.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'build_firmware', kind, background: true }),
+    });
+    const started = await parseJsonResponse(res);
+    if (!started.ok) throw new Error(started.error || 'Could not build firmware');
+    setPaperMonoResult(`Building ${label} firmware in the background at low priority. This can take a while the first time…`);
+    const deadline = Date.now() + 4 * 3600 * 1000;
+    let shown = '';
+    while (Date.now() < deadline) {
+        await sleep(4000);
+        let data;
+        try {
+            data = await fetchPaperDashboard();
+        } catch (_err) {
+            continue;
+        }
+        const auto = data?.auto_build || {};
+        const fw = data?.firmware?.[kind];
+        if (auto.running) {
+            const text = auto.message || `Building ${label} firmware…`;
+            if (text !== shown && els.papermonoResult) {
+                shown = text;
+                els.papermonoResult.textContent = `${text} You can leave this page while it builds.`;
+            }
+            continue;
+        }
+        if (auto.state === 'failed' || !fw?.built || (fw.needs_build && auto.state !== 'done')) {
+            const extra = typeof auto.log === 'string' && auto.log.trim() !== '' ? `\n${auto.log.trim().slice(-600)}` : '';
+            throw new Error((auto.error || `Could not build ${label} firmware.`) + extra);
+        }
+        paperMonoDashboardCache = data;
+        applyPaperMonoKindUi(data);
+        return true;
+    }
+    throw new Error(`${label} firmware is still building. Check back later.`);
+}
+
 async function buildPaperMonoFirmware(button) {
     const kind = paperMonoSelectedKind();
     const label = paperMonoLabel(kind);
     setPaperMonoUsbBusy(true);
-    setPaperMonoResult(`Building ${label} firmware on this host. First time can take several minutes (PlatformIO and the ESP32 toolchain)…`);
     try {
-        const res = await fetch('/api/device.php', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'build_firmware', kind }),
-        });
-        const data = await parseJsonResponse(res);
-        if (!data.ok) {
-            const extra = typeof data.log === 'string' && data.log.trim() !== ''
-                ? `\n${data.log.trim().slice(-600)}`
-                : '';
-            throw new Error((data.error || 'Could not build firmware') + extra);
-        }
-        paperMonoDashboardCache = data;
-        applyPaperMonoKindUi(data);
-        setPaperMonoResult(data.message || `${label} firmware is built.`, 'success');
+        await waitForPaperFirmware(kind, { force: true });
+        setPaperMonoResult(`${label} firmware is built. You can flash it over USB.`, 'success');
         showToast(`${label} firmware built`, 'success');
     } catch (err) {
         setPaperMonoResult(err.message || 'Could not build firmware', 'error');
@@ -17879,6 +17923,11 @@ async function runPaperMonoUsb(action, button) {
             : 'Sending Wi-Fi and panel URL over USB…',
     );
     try {
+        let builtFirst = false;
+        if (action === 'flash') {
+            builtFirst = await waitForPaperFirmware(payload.kind);
+            if (builtFirst) setPaperMonoResult(`Flashing ${label} over USB and sending Wi-Fi. Leave this page open…`);
+        }
         const res = await fetch('/api/device.php', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -17894,7 +17943,7 @@ async function runPaperMonoUsb(action, button) {
         const tokenHint = data.device?.token
             ? `\nPaired as ${data.device.name || label}. Keep that cable in until the setup screen clears.`
             : '';
-        const builtHint = action === 'flash' && data.built
+        const builtHint = action === 'flash' && (data.built || builtFirst)
             ? ' Firmware was built first, then flashed.'
             : '';
         setPaperMonoResult(
@@ -17966,6 +18015,9 @@ async function downloadPaperSetupKit() {
     setPaperMonoUsbBusy(true);
     setPaperMonoResult(`Building if needed, then packing a ${label} USB setup kit. Leave this page open…`);
     try {
+        if (await waitForPaperFirmware(payload.kind)) {
+            setPaperMonoResult(`Packing a ${label} USB setup kit…`);
+        }
         const res = await fetch('/api/device.php', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -19804,7 +19856,7 @@ async function runPanelUpdate(button) {
             const to = data.remote_commit_short || targetCommit || 'latest';
             setUpdateResult(`Update started (${from} → ${to}). Waiting for panel to restart…`, 'success');
             showToast('Update started', 'success');
-            await waitForPanelRestart(180000, data.remote_commit_short || targetCommit || null);
+            await waitForPanelRestart(600000, data.remote_commit_short || targetCommit || null);
             return;
         }
 
@@ -19825,7 +19877,7 @@ async function runPanelUpdate(button) {
         if (isUpdateNetworkError(err) || isTimeoutError(err)) {
             setUpdateResult('Update may be in progress — waiting for panel to restart…', 'success');
             try {
-                await waitForPanelRestart(180000, targetCommit);
+                await waitForPanelRestart(600000, targetCommit);
                 return;
             } catch (waitErr) {
                 setUpdateResult(waitErr.message || 'Update status unknown', 'error');

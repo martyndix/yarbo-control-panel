@@ -9,6 +9,16 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.276] - 2026-12-30
+
+### Changed
+- Panel updates and companion firmware builds now leave headroom for the house. They run on at most half of the CPU cores at low priority and slow down while the rest of the machine is busy. A firmware build pauses when free RAM runs low and stops if RAM stays critically low. Settings → Updates → Host resources shows what is being limited.
+- Automatic firmware builds wait until a panel update has finished and the panel has had three minutes to settle. **Build firmware**, **Flash** and the USB setup kit build in the background, one build at a time.
+- The Pi OS update in Recovery runs on half of the CPU cores at low priority.
+
+### Fixed
+- A firmware build requested from Settings now starts straight away.
+
 ## [5.0.275] - 2026-12-30
 
 ### Added

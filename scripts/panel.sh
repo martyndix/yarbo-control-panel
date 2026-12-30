@@ -164,6 +164,8 @@ VESTABOARD_PID=$!
 
 echo "==> Starting PaperMono / Paper Colour firmware auto-build"
 mkdir -p "${ROOT}/data"
+# Automatic builds wait a few minutes after this so the house services start first.
+touch "${ROOT}/data/panel-started" 2>/dev/null || true
 (
   while true; do
     set +e

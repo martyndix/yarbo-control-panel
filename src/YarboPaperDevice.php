@@ -207,15 +207,21 @@ final class YarboPaperDevice
     {
         $status = $this->readAutoBuildStatus();
         $running = $this->autoBuildRunning();
+        $message = isset($status['message']) && is_string($status['message'])
+            ? $status['message']
+            : null;
+        $job = $running ? (new YarboHeadroom($this->projectRoot))->job('build') : null;
+        if ($job !== null && ($job['state'] ?? '') !== 'running') {
+            $message = YarboHeadroom::describe($job);
+        }
 
         return [
             'running' => $running,
             'state' => $running
                 ? 'running'
                 : (string) ($status['state'] ?? 'idle'),
-            'message' => isset($status['message']) && is_string($status['message'])
-                ? $status['message']
-                : null,
+            'message' => $message,
+            'log' => isset($status['log']) && is_string($status['log']) ? $status['log'] : null,
             'kinds' => isset($status['kinds']) && is_array($status['kinds'])
                 ? array_values(array_filter($status['kinds'], 'is_string'))
                 : [],
@@ -329,7 +335,7 @@ final class YarboPaperDevice
      *
      * @return array<string, mixed>
      */
-    public function runAutoBuild(): array
+    public function runAutoBuild(?string $forceKind = null): array
     {
         if (!$this->acquireAutoBuildLock()) {
             return [
@@ -340,7 +346,8 @@ final class YarboPaperDevice
             ];
         }
 
-        $kinds = $this->staleAutoBuildKinds();
+        $forced = $forceKind !== null && $forceKind !== '';
+        $kinds = $forced ? [$this->normalizeKind($forceKind)] : $this->staleAutoBuildKinds();
         if ($kinds === []) {
             $this->writeAutoBuildStatus([
                 'state' => 'idle',
@@ -361,6 +368,7 @@ final class YarboPaperDevice
         $built = [];
         $logs = [];
         try {
+            $this->waitForHouseToSettle($kinds, $forced);
             foreach ($kinds as $kind) {
                 $label = $this->kindLabel($kind);
                 $this->writeAutoBuildStatus([
@@ -370,7 +378,7 @@ final class YarboPaperDevice
                     'current' => $kind,
                     'error' => null,
                 ]);
-                $result = $this->buildFirmware($kind, false);
+                $result = $this->buildFirmware($kind, $forced);
                 $logs[$kind] = $this->tailLog((string) ($result['log'] ?? ''), 600);
                 if (!($result['ok'] ?? false)) {
                     $error = (string) ($result['error'] ?? ('Could not build ' . $label . ' firmware.'));
@@ -398,7 +406,7 @@ final class YarboPaperDevice
             $labels = array_map([$this, 'kindLabel'], $built !== [] ? $built : $kinds);
             $message = $built === []
                 ? 'Companion firmware binaries are current.'
-                : implode(' and ', $labels) . ' firmware built automatically.';
+                : implode(' and ', $labels) . ($forced ? ' firmware is built.' : ' firmware built automatically.');
             $this->writeAutoBuildStatus([
                 'state' => 'done',
                 'message' => $message,
@@ -415,8 +423,99 @@ final class YarboPaperDevice
                 'auto_build' => $this->autoBuildPublic(),
             ];
         } finally {
+            @unlink($this->projectRoot . '/data/firmware-build-now');
             $this->releaseAutoBuildLock();
         }
+    }
+
+    /**
+     * Hold a build back while an update runs, and for a few minutes after the
+     * panel starts so Matter, cameras and automations come up first.
+     *
+     * @param list<string> $kinds
+     */
+    private function waitForHouseToSettle(array $kinds, bool $forced): void
+    {
+        $headroom = new YarboHeadroom($this->projectRoot);
+        $deadline = time() + 1800;
+        $shown = '';
+        while (time() < $deadline) {
+            clearstatcache();
+            $message = '';
+            if ($headroom->updateRunning()) {
+                $message = 'Firmware build will start when the panel update finishes.';
+            } elseif (!$forced && $headroom->settleRemaining() > 0 && !is_file($this->projectRoot . '/data/firmware-build-now')) {
+                $message = 'Firmware build will start in a few minutes, once the panel has settled.';
+            }
+            if ($message === '') {
+                @unlink($this->projectRoot . '/data/firmware-build-now');
+
+                return;
+            }
+            if ($message !== $shown) {
+                $shown = $message;
+                $this->writeAutoBuildStatus([
+                    'state' => 'running',
+                    'message' => $message,
+                    'kinds' => $kinds,
+                    'error' => null,
+                ]);
+            }
+            @touch($this->autoBuildLockPath());
+            sleep(5);
+        }
+    }
+
+    /**
+     * Build one kind in the background, so a slow build is not tied to a web request.
+     *
+     * @return array<string, mixed>
+     */
+    public function queueFirmwareBuild(?string $kind): array
+    {
+        $kind = $this->normalizeKind($kind);
+        if (!isset(self::HARDWARE[$kind])) {
+            return ['ok' => false, 'error' => 'This companion has no firmware to build.'];
+        }
+        $label = $this->kindLabel($kind);
+        if ($this->autoBuildRunning()) {
+            $status = $this->readAutoBuildStatus();
+            $kinds = is_array($status['kinds'] ?? null) ? $status['kinds'] : [];
+            if (in_array($kind, $kinds, true)) {
+                @touch($this->projectRoot . '/data/firmware-build-now');
+
+                return [
+                    'ok' => true,
+                    'queued' => false,
+                    'running' => true,
+                    'message' => $label . ' firmware is already building in the background.',
+                ] + $this->dashboard();
+            }
+
+            return [
+                'ok' => false,
+                'error' => 'Another firmware build is already running. Try again when it finishes.',
+            ];
+        }
+        $this->writeAutoBuildStatus([
+            'state' => 'queued',
+            'message' => 'Queued ' . $label . ' firmware build.',
+            'kinds' => [$kind],
+            'error' => null,
+        ]);
+        if (!$this->spawnAutoBuildProcess($kind)) {
+            $error = 'Could not start the ' . $label . ' firmware build.';
+            $this->writeAutoBuildStatus(['state' => 'failed', 'message' => $error, 'kinds' => [$kind], 'error' => $error]);
+
+            return ['ok' => false, 'error' => $error];
+        }
+
+        return [
+            'ok' => true,
+            'queued' => true,
+            'running' => true,
+            'message' => 'Building ' . $label . ' firmware in the background…',
+        ] + $this->dashboard();
     }
 
     public function logoPath(): string
@@ -2982,6 +3081,36 @@ final class YarboPaperDevice
     {
         $kind = $this->normalizeKind($kind);
         $label = $this->kindLabel($kind);
+        $dataDir = $this->projectRoot . '/data';
+        if (!is_dir($dataDir)) {
+            @mkdir($dataDir, 0755, true);
+        }
+        // One compile at a time, so two builds never share the machine.
+        $slot = @fopen($dataDir . '/firmware-build.flock', 'c');
+        if ($slot !== false && !flock($slot, LOCK_EX | LOCK_NB)) {
+            fclose($slot);
+
+            return [
+                'ok' => false,
+                'kind' => $kind,
+                'error' => 'Another firmware build is already running. Try again when it finishes.',
+            ];
+        }
+        try {
+            return $this->compileFirmware($kind, $label, $force);
+        } finally {
+            if ($slot !== false) {
+                flock($slot, LOCK_UN);
+                fclose($slot);
+            }
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function compileFirmware(string $kind, string $label, bool $force): array
+    {
         $venv = $this->ensureProjectVenv();
         if (!($venv['ok'] ?? false)) {
             return $venv;
@@ -3007,7 +3136,12 @@ final class YarboPaperDevice
         if ($env !== null) {
             $cmd = [$this->pioBin(), 'run', '-e', $env, '-d', $dir];
         }
-        $result = $this->runProcess($cmd, $kind === self::KIND_ROUND ? 1150.0 : 900.0, $this->pioEnv());
+        $result = $this->runLimited(
+            $cmd,
+            $kind === self::KIND_ROUND ? 3600 : 2700,
+            $label . ' firmware build',
+            true
+        );
         $log = (string) ($result['log'] ?? '');
         if (!($result['ok'] ?? false) || !$this->firmwareAvailable($kind) || !$this->firmwareFlashAvailable($kind)) {
             $detail = trim((string) ($result['error'] ?? ''));
@@ -3100,14 +3234,21 @@ final class YarboPaperDevice
 
     private function acquireAutoBuildLock(): bool
     {
-        if ($this->autoBuildRunning()) {
+        $lock = $this->autoBuildLockPath();
+        // A queued status without a lock file is the request this process answers.
+        if (is_file($lock) && $this->autoBuildRunning()) {
             return false;
         }
-        $dir = dirname($this->autoBuildLockPath());
+        $dir = dirname($lock);
         if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) {
             return false;
         }
-        @file_put_contents($this->autoBuildLockPath(), (string) getmypid() . "\n");
+        $handle = @fopen($lock, 'x');
+        if ($handle === false) {
+            return false;
+        }
+        fwrite($handle, (string) getmypid() . "\n");
+        fclose($handle);
 
         return true;
     }
@@ -3120,7 +3261,7 @@ final class YarboPaperDevice
         }
     }
 
-    private function spawnAutoBuildProcess(): bool
+    private function spawnAutoBuildProcess(?string $forceKind = null): bool
     {
         $script = $this->projectRoot . '/scripts/paper_firmware_build.php';
         if (!is_file($script)) {
@@ -3129,10 +3270,11 @@ final class YarboPaperDevice
         $php = PHP_BINARY !== '' ? PHP_BINARY : 'php';
         $log = $this->projectRoot . '/data/paper-firmware-build.log';
         $command = sprintf(
-            'cd %s && %s %s --once >> %s 2>&1 < /dev/null &',
+            'cd %s && %s %s --once%s >> %s 2>&1 < /dev/null &',
             escapeshellarg($this->projectRoot),
             escapeshellarg($php),
             escapeshellarg($script),
+            $forceKind !== null ? ' ' . escapeshellarg('--force=' . $forceKind) : '',
             escapeshellarg($log)
         );
         $descriptorSpec = [
@@ -3772,10 +3914,11 @@ final class YarboPaperDevice
         if (is_file($this->projectRoot . '/.venv/bin/pio')) {
             return ['ok' => true];
         }
-        $result = $this->runProcess(
+        $result = $this->runLimited(
             [$this->pythonBin(), '-m', 'pip', 'install', '--disable-pip-version-check', 'platformio'],
-            180.0,
-            $this->pioEnv()
+            600,
+            'PlatformIO install',
+            false
         );
         if (!($result['ok'] ?? false) || !is_file($this->projectRoot . '/.venv/bin/pio')) {
             return [
@@ -3814,13 +3957,37 @@ final class YarboPaperDevice
     }
 
     /**
+     * Run a build step under scripts/headroom.py so the house keeps spare CPU and RAM.
+     *
+     * @param list<string> $cmd
+     * @return array<string, mixed>
+     */
+    private function runLimited(array $cmd, int $timeout, string $label, bool $pioJobs): array
+    {
+        $headroom = new YarboHeadroom($this->projectRoot);
+        if (!is_file($headroom->scriptPath())) {
+            return $this->runProcess($cmd, (float) $timeout, $this->pioEnv());
+        }
+        $wrapped = $headroom->wrapBuild($this->pythonBin(), $cmd, $label, $timeout, $pioJobs);
+        $result = $this->runProcess($wrapped, $timeout * 3.0 + 300.0, $this->pioEnv());
+        $code = (int) ($result['code'] ?? 0);
+        if ($code === YarboHeadroom::EXIT_TIMEOUT) {
+            $result['error'] = 'Timed out after ' . $timeout . 's.';
+        } elseif ($code === YarboHeadroom::EXIT_MEMORY) {
+            $result['error'] = 'Stopped to keep RAM free for the house. It will try again later.';
+        }
+
+        return $result;
+    }
+
+    /**
      * @param list<string> $cmd
      * @param array<string, string> $env
      * @return array<string, mixed>
      */
     private function runProcess(array $cmd, float $timeout, array $env = []): array
     {
-        $escaped = implode(' ', array_map('escapeshellarg', $cmd));
+        $escaped = 'exec ' . implode(' ', array_map('escapeshellarg', $cmd));
         $spec = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
         $fullEnv = $env + $_ENV;
         $proc = proc_open($escaped, $spec, $pipes, $this->projectRoot, $fullEnv !== [] ? $fullEnv : null);
@@ -3834,17 +4001,27 @@ final class YarboPaperDevice
         $stderr = '';
         $deadline = microtime(true) + $timeout;
         $timedOut = false;
+        $exitCode = null;
         while (true) {
             $stdout .= (string) stream_get_contents($pipes[1]);
             $stderr .= (string) stream_get_contents($pipes[2]);
+            if (strlen($stdout) > 262144) {
+                $stdout = substr($stdout, -131072);
+            }
+            if (strlen($stderr) > 262144) {
+                $stderr = substr($stderr, -131072);
+            }
             $status = proc_get_status($proc);
             if (empty($status['running'])) {
+                $exitCode = (int) ($status['exitcode'] ?? -1);
                 break;
             }
             if (microtime(true) > $deadline) {
                 $timedOut = true;
                 proc_terminate($proc, 15);
-                usleep(200000);
+                for ($i = 0; $i < 40 && !empty(proc_get_status($proc)['running']); $i++) {
+                    usleep(200000);
+                }
                 proc_terminate($proc, 9);
                 break;
             }
@@ -3855,6 +4032,9 @@ final class YarboPaperDevice
         fclose($pipes[1]);
         fclose($pipes[2]);
         $code = proc_close($proc);
+        if ($exitCode !== null && $exitCode >= 0) {
+            $code = $exitCode;
+        }
         $log = trim($stdout . "\n" . $stderr);
         if ($timedOut) {
             return [
@@ -3867,6 +4047,7 @@ final class YarboPaperDevice
             return [
                 'ok' => false,
                 'error' => 'Command failed (exit ' . $code . ').',
+                'code' => $code,
                 'log' => $log,
             ];
         }
