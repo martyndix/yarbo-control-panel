@@ -2737,6 +2737,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                 </div>
                             </div>
                             <p id="host-resources-detail" class="hint" role="status">Checking host resources…</p>
+                            <p id="host-resources-headroom" class="hint" role="status">Updates and firmware builds use at most half of the CPU cores at low priority and slow down while the house is busy.</p>
                             <h3 class="settings-subtitle hidden" id="settings-host-wifi-title">Pi network</h3>
                             <p class="hint hidden" id="settings-host-wifi-intro">Shown only on a Raspberry Pi with Wi-Fi. Ethernet is used first. While a cable is connected, Wi-Fi stays off so the Pi does not take two addresses.</p>
                             <p id="settings-host-wifi-status" class="hint hidden" role="status">Checking the Pi network…</p>
@@ -2828,7 +2829,7 @@ $config = require dirname(__DIR__) . '/config.php';
                             <p id="settings-https-status" class="hint" role="status">Checking HTTPS…</p>
                             <pre id="settings-https-log" class="settings-https-log hidden" aria-live="polite"></pre>
                             <h3 class="settings-subtitle">Companion firmware</h3>
-                            <p class="hint">First flash is USB. After that, queue a Wi-Fi update for an online tablet. Firmware builds automatically when the panel updates (or when Companions Settings loads) — Update will not compile during the download, so wait until the binary is ready. The tablet shows <strong>UPDATING</strong>, stays on Wi-Fi, then reboots. It only tries once per boot; reboot if it stays on the old version. PaperMono beeps and lights green. Update is disabled below 50% unless the tablet is charging.</p>
+                            <p class="hint">First flash is USB. After that, queue a Wi-Fi update for an online tablet. Firmware builds automatically a few minutes after the panel updates, at low priority so the house keeps running — Update will not compile during the download, so wait until the binary is ready. The tablet shows <strong>UPDATING</strong>, stays on Wi-Fi, then reboots. It only tries once per boot; reboot if it stays on the old version. PaperMono beeps and lights green. Update is disabled below 50% unless the tablet is charging.</p>
                             <div id="settings-paper-ota-list" class="papermono-device-list"></div>
                             <p id="settings-paper-ota-result" class="settings-cloud-result hidden" role="status"></p>
                             <div class="settings-update-actions">

@@ -37,6 +37,14 @@ for arg in "$@"; do
   esac
 done
 
+# Keep the update on half of the CPU cores at low priority so the house keeps running.
+if ! $CHECK_ONLY && [[ "${EUID}" -ne 0 && "${YARBO_HEADROOM:-}" != "1" && -f "${ROOT}/scripts/headroom.py" ]] \
+  && command -v python3 >/dev/null 2>&1; then
+  export YARBO_HEADROOM=1
+  exec python3 "${ROOT}/scripts/headroom.py" --profile update --root "${ROOT}" --label "Panel update" \
+    -- bash "${ROOT}/scripts/update.sh" "$@"
+fi
+
 # Trim fat AirPlay logs / stuck player state before git work so a stalled Pi can update.
 if [[ -f "${ROOT}/scripts/panel_recover_speed.sh" ]]; then
   bash "${ROOT}/scripts/panel_recover_speed.sh" >/dev/null 2>&1 || true

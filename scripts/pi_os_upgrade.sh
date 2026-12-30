@@ -26,6 +26,14 @@ if [[ "$(id -u)" -ne 0 ]]; then
   exit 1
 fi
 
+# Leave CPU for the house while apt works: half of the cores, low priority.
+cores="$(nproc 2>/dev/null || echo 1)"
+if (( cores > 1 )) && command -v taskset >/dev/null 2>&1; then
+  taskset -cp "$(( cores - cores / 2 ))-$(( cores - 1 ))" $$ >/dev/null 2>&1 || true
+fi
+renice -n 15 -p $$ >/dev/null 2>&1 || true
+ionice -c2 -n7 -p $$ >/dev/null 2>&1 || true
+
 finished=0
 on_exit() {
   local code=$?
