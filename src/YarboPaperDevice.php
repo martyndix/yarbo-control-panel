@@ -44,6 +44,7 @@ final class YarboPaperDevice
     public const FIRMWARE_RELATIVE_ROUND = 'firmware/round/.pio/build/round/firmware.bin';
     public const FIRMWARE_FACTORY_RELATIVE_ROUND = 'firmware/round/.pio/build/round/firmware-factory.bin';
     public const AUTO_BUILD_LOCK_MAX_S = 2400;
+    public const AUTO_BUILD_RETRY_S = 1800;
 
     /**
      * One row per hardware companion. auto_build 'when_used' only compiles in the
@@ -222,6 +223,8 @@ final class YarboPaperDevice
                 : (string) ($status['state'] ?? 'idle'),
             'message' => $message,
             'log' => isset($status['log']) && is_string($status['log']) ? $status['log'] : null,
+            'current' => $running && isset($status['current']) && is_string($status['current']) ? $status['current'] : null,
+            'failures' => !$running && isset($status['failures']) && is_array($status['failures']) ? $status['failures'] : [],
             'kinds' => isset($status['kinds']) && is_array($status['kinds'])
                 ? array_values(array_filter($status['kinds'], 'is_string'))
                 : [],
@@ -293,6 +296,25 @@ final class YarboPaperDevice
             ] + $this->dashboard();
         }
 
+        $previous = $this->readAutoBuildStatus();
+        if (($previous['state'] ?? '') === 'failed' && is_array($previous['failures'] ?? null)) {
+            $failedAt = (int) strtotime((string) ($previous['updated_at'] ?? ''));
+            $waiting = time() - $failedAt < self::AUTO_BUILD_RETRY_S;
+            foreach ($needed as $kind) {
+                if (!isset($previous['failures'][$kind]) || $this->firmwareSourceMtime($kind) > $failedAt) {
+                    $waiting = false;
+                }
+            }
+            if ($waiting) {
+                return [
+                    'ok' => true,
+                    'queued' => false,
+                    'needed' => true,
+                    'message' => 'Waiting before retrying a failed firmware build.',
+                ] + $this->dashboard();
+            }
+        }
+
         $this->writeAutoBuildStatus([
             'state' => 'queued',
             'message' => 'Queued automatic firmware build for '
@@ -348,6 +370,27 @@ final class YarboPaperDevice
 
         $forced = $forceKind !== null && $forceKind !== '';
         $kinds = $forced ? [$this->normalizeKind($forceKind)] : $this->staleAutoBuildKinds();
+        $previous = $this->readAutoBuildStatus();
+        if (!$forced && $kinds !== [] && ($previous['state'] ?? '') === 'failed' && is_array($previous['failures'] ?? null)) {
+            $failedAt = (int) strtotime((string) ($previous['updated_at'] ?? ''));
+            if (time() - $failedAt < self::AUTO_BUILD_RETRY_S) {
+                $retry = array_values(array_filter(
+                    $kinds,
+                    fn (string $kind): bool => !isset($previous['failures'][$kind]) || $this->firmwareSourceMtime($kind) > $failedAt
+                ));
+                if ($retry === []) {
+                    $this->releaseAutoBuildLock();
+
+                    return [
+                        'ok' => true,
+                        'skipped' => true,
+                        'message' => 'Waiting before retrying a failed firmware build.',
+                        'auto_build' => $this->autoBuildPublic(),
+                    ];
+                }
+                $kinds = $retry;
+            }
+        }
         if ($kinds === []) {
             $this->writeAutoBuildStatus([
                 'state' => 'idle',
@@ -367,6 +410,7 @@ final class YarboPaperDevice
 
         $built = [];
         $logs = [];
+        $failures = [];
         try {
             $this->waitForHouseToSettle($kinds, $forced);
             foreach ($kinds as $kind) {
@@ -381,27 +425,37 @@ final class YarboPaperDevice
                 $result = $this->buildFirmware($kind, $forced);
                 $logs[$kind] = $this->tailLog((string) ($result['log'] ?? ''), 600);
                 if (!($result['ok'] ?? false)) {
-                    $error = (string) ($result['error'] ?? ('Could not build ' . $label . ' firmware.'));
-                    $this->writeAutoBuildStatus([
-                        'state' => 'failed',
-                        'message' => $error,
-                        'kinds' => $kinds,
-                        'built' => $built,
-                        'error' => $error,
-                        'log' => $logs[$kind],
-                    ]);
-
-                    return [
-                        'ok' => false,
-                        'error' => $error,
-                        'built' => $built,
-                        'auto_build' => $this->autoBuildPublic(),
+                    // Keep going so one broken build does not hold back the other companions.
+                    $failures[$kind] = [
+                        'error' => (string) ($result['error'] ?? ('Could not build ' . $label . ' firmware.')),
                         'log' => $logs[$kind],
                     ];
+                    continue;
                 }
                 if (empty($result['skipped'])) {
                     $built[] = $kind;
                 }
+            }
+            if ($failures !== []) {
+                $first = reset($failures);
+                $error = implode(' ', array_column($failures, 'error'));
+                $this->writeAutoBuildStatus([
+                    'state' => 'failed',
+                    'message' => $error,
+                    'kinds' => $kinds,
+                    'built' => $built,
+                    'error' => $error,
+                    'log' => $first['log'],
+                    'failures' => $failures,
+                ]);
+
+                return [
+                    'ok' => false,
+                    'error' => $error,
+                    'built' => $built,
+                    'auto_build' => $this->autoBuildPublic(),
+                    'log' => $first['log'],
+                ];
             }
             $labels = array_map([$this, 'kindLabel'], $built !== [] ? $built : $kinds);
             $message = $built === []
@@ -3304,12 +3358,16 @@ final class YarboPaperDevice
         if (!$this->firmwareAvailable($kind) || !$this->firmwareFlashAvailable($kind)) {
             return true;
         }
-        $binMtime = (int) filemtime($this->firmwarePath($kind));
+        return $this->firmwareSourceMtime($kind) > (int) filemtime($this->firmwarePath($kind));
+    }
+
+    private function firmwareSourceMtime(?string $kind): int
+    {
         $dir = $this->firmwareDir($kind);
-        $watch = [$dir . '/platformio.ini', $dir . '/src'];
-        foreach ($watch as $path) {
-            if (is_file($path) && filemtime($path) > $binMtime) {
-                return true;
+        $latest = 0;
+        foreach ([$dir . '/platformio.ini', $dir . '/src'] as $path) {
+            if (is_file($path)) {
+                $latest = max($latest, (int) filemtime($path));
             }
             if (!is_dir($path)) {
                 continue;
@@ -3318,13 +3376,13 @@ final class YarboPaperDevice
                 new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS)
             );
             foreach ($iterator as $file) {
-                if ($file->isFile() && $file->getMTime() > $binMtime) {
-                    return true;
+                if ($file->isFile()) {
+                    $latest = max($latest, (int) $file->getMTime());
                 }
             }
         }
 
-        return false;
+        return $latest;
     }
 
     /**

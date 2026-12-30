@@ -9,6 +9,13 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.277] - 2026-12-30
+
+### Fixed
+- PaperMono and Paper Colour firmware builds no longer fail with `esptool merge_bin failed` when USB tools are not installed. Builds use the esptool that comes with the ESP32 toolchain and recreate a missing USB factory image.
+- One failed firmware build no longer stops the other companions from building. A failed automatic build waits 30 minutes before it tries again.
+- The Companions firmware status shows the progress and errors of the selected companion only.
+
 ## [5.0.276] - 2026-12-30
 
 ### Changed
