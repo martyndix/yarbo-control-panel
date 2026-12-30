@@ -25,6 +25,7 @@ struct Event {
 
 void begin();
 void post(uint32_t id, const std::string &payload);
+void announce(uint32_t id);
 void loadPlans(bool refresh);
 void scanWifi();
 void joinTravel(const std::string &ssid, const std::string &pass);

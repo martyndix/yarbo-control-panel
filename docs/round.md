@@ -8,7 +8,7 @@ Firmware for the **Waveshare ESP32-S3-Touch-AMOLED-1.75** and the cased **1.75C*
 | **Screen** | 466×466 CO5300 AMOLED, CST9217 touch |
 | **Power** | AXP2101 battery management |
 | **Motion** | QMI8658, used for lift to wake |
-| **Sound** | ES8311 speaker |
+| **Sound** | ES8311 speaker and microphone |
 | **Network** | 2.4 GHz Wi-Fi. There is no LoRa radio, so Mail uses Wi-Fi only. |
 
 One firmware image supports both revisions. At boot it looks for the original board's TCA9554 expander and PCF85063 clock chip. If neither answers, it uses the 1.75C pins for display reset, touch reset and the audio clock. The 16 MB partition layout fits both boards.
@@ -87,7 +87,7 @@ Commands show on screen straight away. If the panel rejects one, the screen goes
 | **Heat** | Swipe between heaters, set the temperature with the dial or −/+, and switch Heat/Off |
 | **Access** | Doors and windows with last-change times, open items first, and hold-to-unlock |
 | **Mail** | Inbox, messages with read receipts, reply and compose to All or one device, quick replies and a keyboard |
-| **Device** | Battery, clock, Home Wi-Fi, Travel Wi-Fi scan, join and clear, and power off |
+| **Device** | Battery, clock, Home Wi-Fi, Travel Wi-Fi scan, join and clear, Announce, and power off |
 | **Alerts** | A coloured pulse around the rim with an optional sound. Tap to open the chosen screen |
 
 ## Network
@@ -101,6 +101,8 @@ Each paired Round device appears in the Radio Player speaker list. Tick it to pl
 The panel converts the audio to 22.05 kHz mono PCM, and the device fetches it in short pieces from `GET /api/device.php?action=audio`. The device checks for new audio about every 1.5 seconds on the home network and every 4 seconds over remote access, including while the screen is off. Announcements always play from the beginning, and any radio they interrupted resumes afterwards.
 
 The Radio Player volume slider sets the loudness. The Sound settings for the device cover alerts and touch sounds. While audio plays, the lock screen and the Device screen show what is playing. Tap that to open the Now Playing screen, where **Stop here** stops audio on that device and leaves other speakers playing.
+
+Round firmware `1.3.0-round` can also send an announcement. Open **Announce** from Device or Radio, hold the button, and speak for up to 20 seconds. The device uploads the recording to `POST /api/device.php?action=announce`. The panel plays it on the speakers already chosen in the Radio Player. If none are chosen, it plays on every available speaker. A radio station that was playing resumes afterwards. This also works over remote access.
 
 ## Development
 

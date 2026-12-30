@@ -22,7 +22,7 @@ String wifiPass, guestPass, devName = "Round", logoHash;
 Preferences prefs;
 bool fsOk = false;
 
-enum class JobKind { Post, Plans, Scan, Join, Clear, Config };
+enum class JobKind { Post, Announce, Plans, Scan, Join, Clear, Config };
 struct Job {
     JobKind kind;
     uint32_t id = 0;
@@ -428,6 +428,80 @@ void pollStatus()
     if (!doc["logo_hash"].isNull()) syncLogo(String(doc["logo_hash"] | ""));
 }
 
+void put32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t) v;
+    p[1] = (uint8_t) (v >> 8);
+    p[2] = (uint8_t) (v >> 16);
+    p[3] = (uint8_t) (v >> 24);
+}
+
+void put16(uint8_t *p, uint16_t v)
+{
+    p[0] = (uint8_t) v;
+    p[1] = (uint8_t) (v >> 8);
+}
+
+void doAnnounce(const Job &j)
+{
+    Event e;
+    e.kind = EventKind::Command;
+    e.id = j.id;
+    board::micStop();
+    size_t samples = board::micSamples();
+    const int16_t *pcm = board::micPcm();
+    if (!pcm || samples < (size_t) ROUND_AUDIO_RATE * 2 / 5) {
+        board::micDiscard();
+        e.error = "Hold longer to talk";
+        emit(std::move(e));
+        return;
+    }
+    if (!ready()) {
+        board::micDiscard();
+        e.error = "No connection";
+        emit(std::move(e));
+        return;
+    }
+    size_t bytes = samples * 2;
+    size_t total = 44 + bytes;
+    uint8_t *wav = (uint8_t *) heap_caps_malloc(total, MALLOC_CAP_SPIRAM);
+    if (!wav) {
+        board::micDiscard();
+        e.error = "Not enough memory";
+        emit(std::move(e));
+        return;
+    }
+    memcpy(wav, "RIFF", 4);
+    put32(wav + 4, (uint32_t) (36 + bytes));
+    memcpy(wav + 8, "WAVEfmt ", 8);
+    put32(wav + 16, 16);
+    put16(wav + 20, 1);
+    put16(wav + 22, 1);
+    put32(wav + 24, ROUND_AUDIO_RATE);
+    put32(wav + 28, ROUND_AUDIO_RATE * 2);
+    put16(wav + 32, 2);
+    put16(wav + 34, 16);
+    memcpy(wav + 36, "data", 4);
+    put32(wav + 40, (uint32_t) bytes);
+    memcpy(wav + 44, pcm, bytes);
+    board::micDiscard();
+
+    HTTPClient http;
+    int code = paperNetPostBytes(http, apiPath("announce"), wav, total, "audio/wav", 45000);
+    String body = code > 0 ? http.getString() : String();
+    http.end();
+    heap_caps_free(wav);
+    JsonDocument res;
+    deserializeJson(res, body);
+    e.ok = code == 200 && (res["ok"] | false);
+    if (!e.ok) {
+        const char *err = res["error"] | "";
+        e.error = err[0] ? roundui::asciiFold(err) : code > 0 ? "Panel HTTP " + std::to_string(code) : "Panel unreachable";
+    }
+    emit(std::move(e));
+    pollNow = true;
+}
+
 void doPost(const Job &j)
 {
     Event e;
@@ -720,6 +794,7 @@ void task(void *)
         while (takeJob(j)) {
             switch (j.kind) {
             case JobKind::Post: doPost(j); break;
+            case JobKind::Announce: doAnnounce(j); break;
             case JobKind::Plans: doPlans(j.flag); break;
             case JobKind::Scan: doScan(); break;
             case JobKind::Config: applyConfig(j.a); break;
@@ -771,6 +846,7 @@ void begin()
 void muteRadio() { radioMuted = true; }
 
 void post(uint32_t id, const std::string &payload) { Job j{JobKind::Post}; j.id = id; j.a = payload; queue(std::move(j)); }
+void announce(uint32_t id) { Job j{JobKind::Announce}; j.id = id; queue(std::move(j)); }
 void loadPlans(bool refresh) { Job j{JobKind::Plans}; j.flag = refresh; queue(std::move(j)); }
 void scanWifi() { queue(Job{JobKind::Scan}); }
 void joinTravel(const std::string &ssid, const std::string &pass) { Job j{JobKind::Join}; j.a = ssid; j.b = pass; queue(std::move(j)); }

@@ -20,7 +20,7 @@ final class YarboPaperRemote
     public const GET_ACTIONS = ['compact', 'plans', 'firmware', 'logo', 'audio'];
 
     /** @var list<string> */
-    public const POST_ACTIONS = ['command', 'paper_message', 'paper_read'];
+    public const POST_ACTIONS = ['command', 'paper_message', 'paper_read', 'announce'];
 
     public function __construct(private readonly string $projectRoot)
     {

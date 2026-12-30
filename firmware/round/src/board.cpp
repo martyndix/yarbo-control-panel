@@ -138,12 +138,66 @@ void tone(float hz, int ms, float amp)
     }
 }
 
+/* Microphone capture. The audio task clocks I2S and stores mono PCM while the UI holds the button. */
+constexpr size_t MIC_CAP = (size_t) RATE * 20;
+int16_t *micBuf = nullptr;
+volatile size_t micCount = 0;
+volatile int micPeak = 0;
+volatile bool micWant = false;
+volatile bool micBusy = false;
+
+void captureMic()
+{
+    static int16_t stereo[256 * 2];
+    micBusy = true;
+    micCount = 0;
+    micPeak = 0;
+    digitalWrite(PIN_PA, LOW);
+    streamStop();
+    /* Drop the first blocks so the ADC settles and stale DMA data is gone. */
+    for (int i = 0; i < 4; i++) {
+        memset(stereo, 0, sizeof stereo);
+        size_t written = 0, got = 0;
+        i2s_write(I2S_NUM_0, stereo, sizeof stereo, &written, portMAX_DELAY);
+        i2s_read(I2S_NUM_0, stereo, sizeof stereo, &got, pdMS_TO_TICKS(40));
+    }
+    while (micWant && micCount < MIC_CAP) {
+        memset(stereo, 0, sizeof stereo);
+        size_t written = 0, got = 0;
+        i2s_write(I2S_NUM_0, stereo, sizeof stereo, &written, portMAX_DELAY);
+        if (i2s_read(I2S_NUM_0, stereo, sizeof stereo, &got, pdMS_TO_TICKS(40)) != ESP_OK) continue;
+        int frames = (int) (got / 4);
+        int peak = 0;
+        size_t at = micCount;
+        for (int i = 0; i < frames && at < MIC_CAP; i++) {
+            int16_t left = stereo[i * 2];
+            int16_t right = stereo[i * 2 + 1];
+            int16_t sample = abs(left) >= abs(right) ? left : right;
+            micBuf[at++] = sample;
+            int mag = sample < 0 ? -sample : sample;
+            if (mag > peak) peak = mag;
+        }
+        micCount = at;
+        micPeak = peak;
+    }
+    micWant = false;
+    micBusy = false;
+}
+
 void audioTask(void *)
 {
     static int16_t buf[512 * 2];
     SoundReq req;
     bool amp = false;
     for (;;) {
+        if (micWant) {
+            if (amp) {
+                digitalWrite(PIN_PA, LOW);
+                amp = false;
+            }
+            captureMic();
+            continue;
+        }
         bool live = streaming();
         if (xQueueReceive(soundQueue, &req, live ? 0 : pdMS_TO_TICKS(20)) == pdTRUE) {
             float level = req.volume / 100.0f;
@@ -186,7 +240,7 @@ void audioBegin()
     digitalWrite(PIN_PA, LOW);
     if (!probe(ES8311_ADDRESS_0)) return;
     i2s_config_t cfg = {};
-    cfg.mode = (i2s_mode_t) (I2S_MODE_MASTER | I2S_MODE_TX);
+    cfg.mode = (i2s_mode_t) (I2S_MODE_MASTER | I2S_MODE_TX | I2S_MODE_RX);
     cfg.sample_rate = RATE;
     cfg.bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT;
     cfg.channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT;
@@ -203,7 +257,7 @@ void audioBegin()
     pins.bck_io_num = PIN_BCLK;
     pins.ws_io_num = PIN_WS;
     pins.data_out_num = PIN_DOUT;
-    pins.data_in_num = I2S_PIN_NO_CHANGE;
+    pins.data_in_num = PIN_DIN;
     i2s_set_pin(I2S_NUM_0, &pins);
     codec = es8311_create(0, ES8311_ADDRESS_0);
     es8311_clock_config_t clk = {};
@@ -216,11 +270,13 @@ void audioBegin()
     }
     es8311_sample_frequency_config(codec, clk.mclk_frequency, clk.sample_frequency);
     es8311_microphone_config(codec, false);
+    es8311_microphone_gain_set(codec, ES8311_MIC_GAIN_30DB);
     es8311_voice_volume_set(codec, 85, nullptr);
     streamRing = (int16_t *) heap_caps_malloc(STREAM_CAP * 2, MALLOC_CAP_SPIRAM);
     if (streamRing) streamLock = xSemaphoreCreateMutex();
+    micBuf = (int16_t *) heap_caps_malloc(MIC_CAP * 2, MALLOC_CAP_SPIRAM);
     soundQueue = xQueueCreate(4, sizeof(SoundReq));
-    xTaskCreatePinnedToCore(audioTask, "audio", 4096, nullptr, 3, nullptr, 0);
+    xTaskCreatePinnedToCore(audioTask, "audio", 6144, nullptr, 3, nullptr, 0);
 }
 
 uint8_t bcd2(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
@@ -480,6 +536,48 @@ void streamStop()
     streamHead = streamCount = 0;
     xSemaphoreGive(streamLock);
 }
+
+bool micAvailable() { return micBuf != nullptr && codec != nullptr; }
+
+bool micStart()
+{
+    if (!micAvailable() || micWant || micBusy) return false;
+    streamStop();
+    micCount = 0;
+    micPeak = 0;
+    micWant = true;
+    return true;
+}
+
+void micStop()
+{
+    micWant = false;
+    uint32_t start = millis();
+    while (micBusy && millis() - start < 500) delay(5);
+}
+
+void micDiscard()
+{
+    micStop();
+    micCount = 0;
+    micPeak = 0;
+}
+
+bool micRecording() { return micWant || micBusy; }
+
+int micLevel()
+{
+    int peak = micPeak;
+    if (peak <= 0) return 0;
+    int pct = peak * 100 / 12000;
+    return pct > 100 ? 100 : pct;
+}
+
+uint32_t micMs() { return (uint32_t) (micCount * 1000 / RATE); }
+
+size_t micSamples() { return micCount; }
+
+const int16_t *micPcm() { return micBuf; }
 
 long rtcRead()
 {

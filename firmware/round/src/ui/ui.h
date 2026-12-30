@@ -21,12 +21,19 @@ struct Host {
     std::function<void(int pct)> brightness;
     std::function<void(bool on)> display;
     std::function<void()> muteRadio;
+    std::function<bool()> micStart;
+    std::function<void()> micStop;
+    std::function<void()> micDiscard;
+    std::function<bool()> micRecording;
+    std::function<int()> micLevel;
+    std::function<uint32_t()> micMs;
+    std::function<void(uint32_t id)> sendAnnounce;
 };
 
 enum Screen {
     S_SETUP, S_LOCK, S_MENU, S_ROBOTS, S_YARBO, S_LYMOW, S_VACUUM, S_NOTE, S_POWER,
     S_HOUSE, S_HEAT, S_ACCESS, S_MAIL, S_MAIL_VIEW, S_COMPOSE, S_KEYBOARD, S_DEVICE,
-    S_WIFI, S_UPDATE, S_ZONES, S_ROOMS, S_RADIO
+    S_WIFI, S_UPDATE, S_ZONES, S_ROOMS, S_RADIO, S_ANNOUNCE
 };
 
 class Ui {

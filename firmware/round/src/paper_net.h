@@ -171,6 +171,38 @@ inline int paperNetPost(HTTPClient &http, const String &pathQuery, const String 
     return -1;
 }
 
+inline int paperNetPostBytes(HTTPClient &http, const String &pathQuery, const uint8_t *payload, size_t size, const char *contentType, int remoteMs = 12000)
+{
+    int lanMs = remoteMs;
+    if (paperNetLanReachable() && paperNetBeginBase(http, panelUrl, pathQuery, lanMs)) {
+        http.addHeader("Content-Type", contentType);
+        paperNetAddIdentityHeaders(http);
+        int code = http.POST(const_cast<uint8_t *>(payload), size);
+        if (code == 200) {
+            usingRemote = false;
+            return code;
+        }
+        if (code >= 400 && code < 500) {
+            usingRemote = false;
+            return code;
+        }
+        http.end();
+        paperNetPlain.stop();
+    }
+    if (remoteUrl.length() && remoteUrl != panelUrl) {
+        if (paperNetBeginBase(http, remoteUrl, pathQuery, remoteMs)) {
+            http.addHeader("Content-Type", contentType);
+            paperNetAddIdentityHeaders(http);
+            int code = http.POST(const_cast<uint8_t *>(payload), size);
+            if (code == 200) {
+                usingRemote = true;
+            }
+            return code;
+        }
+    }
+    return -1;
+}
+
 inline bool paperNetOta(const String &pathQuery)
 {
     HTTPUpdate updater(300000);

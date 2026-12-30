@@ -58,6 +58,7 @@ $o = 'round:' . $old['id'];
 
 assert_true(YarboHomepod::filterProtectIds([$k, 'cam1']) === ['cam1'], 'Round ids are not Protect cameras');
 assert_true(in_array('audio', YarboPaperRemote::GET_ACTIONS, true), 'audio works through remote access');
+assert_true(in_array('announce', YarboPaperRemote::POST_ACTIONS, true), 'announce works through remote access');
 assert_true(YarboRoundAudio::firmwareSupportsAudio(YarboPaperDevice::FIRMWARE_VERSION_ROUND), 'current firmware plays audio');
 $version = (string) file_get_contents($repo . '/firmware/round/src/version.h');
 assert_true(str_contains($version, 'ROUND_AUDIO_RATE ' . YarboRoundAudio::RATE), 'firmware sample rate matches panel');
@@ -71,6 +72,9 @@ $rows = array_values(array_filter($radio->dashboardSlice()['speakers'], static f
 assert_true(count($rows) === 3, 'only Round companions are speakers');
 assert_true($rows[0]['native_id'] === $k && $rows[0]['name'] === 'Kitchen' && $rows[0]['audio_ready'], 'Round speaker row');
 assert_true($rows[2]['audio_ready'] === false, 'old firmware is flagged');
+
+$short = $radio->playRoundAnnounce('RIFF');
+assert_true(($short['ok'] ?? true) === false, 'short clip is rejected');
 
 $ffmpeg = $unifi->ffmpegPath();
 if ($ffmpeg === '' || trim((string) shell_exec('command -v python3')) === '') {
@@ -144,6 +148,14 @@ assert_true(abs(($clipPos + strlen($b['pcm'])) / YarboRoundAudio::BYTES_PER_SECO
 $after = round_frame($radio->roundAudioFrame($kitchen['id'], $clipSession, $clipPos + strlen($b['pcm']), true));
 assert_true(($after['flags'] & YarboRoundAudio::FLAG_ACTIVE) && !($after['flags'] & YarboRoundAudio::FLAG_CLIP), 'radio resumes after announcement');
 assert_true($radio->status()['station_id'] === 'custom', 'status shows resumed radio');
+
+$spokenPath = $root . '/data/spoken.wav';
+exec(escapeshellarg($ffmpeg) . ' -loglevel error -f lavfi -i sine=frequency=660:duration=1 ' . escapeshellarg($spokenPath));
+$spoken = (string) file_get_contents($spokenPath);
+$sent = $radio->playRoundAnnounce($spoken, 'Kitchen');
+assert_true(($sent['ok'] ?? false) === true && ($sent['radio']['station_id'] ?? '') === 'announce', 'Round microphone clip plays: ' . json_encode($sent));
+assert_true(($sent['radio']['station_name'] ?? '') === 'Kitchen', 'announcement is named after the device');
+$radio->stop();
 
 $radio->stopRoundDevice($kitchen['id']);
 assert_true(!$radio->status()['playing'], 'stopping the last Round stops radio');

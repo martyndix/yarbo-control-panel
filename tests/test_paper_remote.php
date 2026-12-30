@@ -132,6 +132,18 @@ if (!($cmd['ok'] ?? false)) {
     exit(1);
 }
 
+$announce = $remote->allowRemoteRequest(
+    'POST',
+    '/api/device.php',
+    ['action' => 'announce'],
+    ['X-PaperMono-Token' => 'aabbccddeeff00112233445566778899'],
+    'RIFF'
+);
+if (!($announce['ok'] ?? false)) {
+    fwrite(STDERR, 'announce should be allowed ' . json_encode($announce) . "\n");
+    exit(1);
+}
+
 $index = $remote->allowRemoteRequest(
     'GET',
     '/',

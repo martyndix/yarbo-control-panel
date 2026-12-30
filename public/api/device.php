@@ -121,6 +121,26 @@ if ($method === 'GET' && $action === 'compact') {
     json_response($devices->compactStatus($devices->deviceKind($device), $device));
 }
 
+if ($method === 'POST' && $action === 'announce') {
+    $device = $devices->findByToken(device_token_from_request());
+    if ($device === null || $devices->deviceKind($device) !== YarboPaperDevice::KIND_ROUND) {
+        json_response(['ok' => false, 'error' => 'Invalid Round token'], 401);
+    }
+    device_touch_seen($devices, $device, true);
+    set_time_limit(60);
+    $wav = file_get_contents('php://input', false, null, 0, 3_000_001);
+    if ($wav === false || $wav === '') {
+        json_response(['ok' => false, 'error' => 'Recording upload missing'], 400);
+    }
+    if (strlen($wav) > 3_000_000) {
+        json_response(['ok' => false, 'error' => 'Recording must be under 3 MB'], 400);
+    }
+    $root = dirname(__DIR__, 2);
+    $radio = new \Yarbo\YarboUnifiRadio($root, new \Yarbo\YarboUnifi($root));
+    $result = $radio->playRoundAnnounce($wav, (string) ($device['name'] ?? 'Round'));
+    json_response($result, ($result['ok'] ?? false) ? 200 : 400);
+}
+
 if ($method === 'GET' && $action === 'audio') {
     $device = $devices->findByToken(device_token_from_request());
     if ($device === null || $devices->deviceKind($device) !== YarboPaperDevice::KIND_ROUND) {
