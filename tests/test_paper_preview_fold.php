@@ -9,7 +9,7 @@ if ($html === false) {
 }
 
 $needles = [
-    '<details class="papermono-preview-fold">',
+    '<details class="papermono-preview-fold" id="paper-preview-fold">',
     '<summary>Screen previews</summary>',
     'HOUSE — same tile shape as the unlock menu; long names wrap',
     'MAIL — inbox with time stamps, read receipts, and WRITE',
@@ -30,7 +30,7 @@ if (str_contains($html, $needles[6])) {
     exit(1);
 }
 
-$open = substr_count($html, '<details class="papermono-preview-fold">');
+$open = substr_count($html, '<details class="papermono-preview-fold" id="paper-preview-fold">');
 if ($open !== 1) {
     fwrite(STDERR, "expected one preview fold, got {$open}\n");
     exit(1);

@@ -1,0 +1,191 @@
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/../vendor/autoload.php';
+
+use Yarbo\YarboHome;
+use Yarbo\YarboMetrics;
+use Yarbo\YarboPaperDevice;
+
+function assert_true(bool $ok, string $message): void
+{
+    if (!$ok) {
+        fwrite(STDERR, $message . "\n");
+        exit(1);
+    }
+}
+
+/** RGBA PNG: left half fully transparent, right half opaque red. */
+function round_test_png(int $w, int $h): string
+{
+    $chunk = static fn (string $type, string $data): string => pack('N', strlen($data)) . $type . $data . pack('N', crc32($type . $data));
+    $rows = '';
+    for ($y = 0; $y < $h; $y++) {
+        $rows .= "\0";
+        for ($x = 0; $x < $w; $x++) {
+            $rows .= $x < intdiv($w, 2) ? "\xFF\xFF\xFF\x00" : "\xFF\x00\x00\xFF";
+        }
+    }
+
+    return "\x89PNG\r\n\x1a\n"
+        . $chunk('IHDR', pack('NNCCCCC', $w, $h, 8, 6, 0, 0, 0))
+        . $chunk('IDAT', gzcompress($rows))
+        . $chunk('IEND', '');
+}
+
+$repo = dirname(__DIR__);
+$root = sys_get_temp_dir() . '/yarbo-round-' . bin2hex(random_bytes(3));
+mkdir($root . '/data', 0775, true);
+$paper = new YarboPaperDevice($root);
+
+// Kind
+assert_true($paper->normalizeKind('round') === 'round', 'round kind');
+assert_true($paper->normalizeKind('Round AMOLED') === 'round', 'round alias');
+assert_true($paper->normalizeKind('papercolor') === 'papercolor', 'colour kind unchanged');
+assert_true($paper->normalizeKind('') === 'papermono', 'mono default unchanged');
+assert_true($paper->kindLabel('round') === 'Round', 'round label');
+assert_true($paper->isHardwareKind('round'), 'round is hardware');
+assert_true(!$paper->isHardwareKind('web'), 'web is not hardware');
+assert_true($paper->deviceKind(['id' => 'x', 'kind' => 'papermono', 'fw_reported' => '1.0.0-round']) === 'round', 'kind from firmware');
+assert_true($paper->firmwareVersionForKind('round') === '1.0.0-round', 'round version');
+$version = (string) file_get_contents($repo . '/firmware/round/src/version.h');
+assert_true(str_contains($version, '"' . YarboPaperDevice::FIRMWARE_VERSION_ROUND . '"'), 'firmware version matches panel');
+$ini = (string) file_get_contents($repo . '/firmware/round/platformio.ini');
+$monoIni = (string) file_get_contents($repo . '/firmware/papermono/platformio.ini');
+preg_match('/^platform\s*=\s*(.+)$/m', $monoIni, $monoPlatform);
+assert_true(str_contains($ini, '[env:round]'), 'round env');
+assert_true(str_contains($ini, trim($monoPlatform[1] ?? 'missing')), 'same PlatformIO platform as PaperMono');
+
+$dash = $paper->dashboard();
+assert_true(($dash['firmware']['round']['version'] ?? '') === '1.0.0-round', 'dashboard round firmware');
+assert_true(isset($dash['round_defaults']['accent']), 'dashboard round defaults');
+assert_true(!in_array('round', $paper->staleAutoBuildKinds(), true), 'unused round is not auto-built');
+
+// Per-device settings
+$a = $paper->register(['kind' => 'round', 'name' => 'Kitchen']);
+$b = $paper->register(['kind' => 'round']);
+$mono = $paper->register(['kind' => 'papermono', 'name' => 'Hall']);
+assert_true($b['name'] === 'Round', 'default round name');
+assert_true(isset($a['round_prefs']) && !isset($mono['round_prefs']), 'round prefs only on round');
+assert_true(in_array('round', $paper->staleAutoBuildKinds(), true), 'paired round is auto-built');
+
+$paper->savePrefs(['timezone' => 'Europe/London', 'brightness' => 40, 'menu_labels' => ['robots' => 'BOTS']]);
+$saved = $paper->saveRoundPrefs($a['id'], [
+    'brightness' => 1,
+    'accent' => 'purple',
+    'rotation' => 90,
+    'volume' => 250,
+    'lift_to_wake' => false,
+    'touch_clicks' => true,
+    'quiet_night' => false,
+    'lock_screen' => 'logo',
+    'unlock_page' => 'radio',
+    'light_off_s' => 45,
+    'lock_after_s' => 120,
+    'menu_order' => ['radio', 'robots'],
+    'menu_labels' => ['radio' => 'Inbox', 'robots' => ''],
+    'menu_visible' => ['heat' => false],
+    'alert_yarbo_color' => 'green',
+    'alert_yarbo_page' => 'yarbo',
+    'quick_replies' => "Hi\n\nYes\nNo\nOne\nTwo\nThree\nFour",
+]);
+assert_true(($saved['ok'] ?? false) === true, 'save round prefs');
+$p = $saved['round_prefs'];
+assert_true($p['brightness'] === 5, 'brightness floor');
+assert_true($p['accent'] === 'purple' && $p['rotation'] === 90, 'accent and rotation');
+assert_true($p['volume'] === 100, 'volume clamp');
+assert_true($p['lift_to_wake'] === false && $p['touch_clicks'] === true && $p['quiet_night'] === false, 'toggles');
+assert_true($p['menu_order'][0] === 'radio' && count($p['menu_order']) === 8, 'menu order');
+assert_true($p['menu_labels']['radio'] === 'Inbox' && $p['menu_labels']['robots'] === 'Robots', 'menu labels');
+assert_true($p['menu_visible']['heat'] === false, 'menu visibility');
+assert_true($p['unlock_page'] === 'radio', 'unlock page');
+assert_true($p['alert_yarbo_color'] === 'green' && $p['alert_yarbo_page'] === 'yarbo', 'alerts');
+assert_true($p['quick_replies'] === ['Hi', 'Yes', 'No', 'One', 'Two', 'Three'], 'quick replies');
+
+$bad = $paper->normalizeRoundPrefs(['accent' => 'plaid', 'rotation' => 45]);
+assert_true($bad['accent'] === 'mint' && $bad['rotation'] === 0, 'invalid values fall back');
+assert_true(($paper->saveRoundPrefs($mono['id'], ['accent' => 'blue'])['ok'] ?? true) === false, 'mono rejects round prefs');
+assert_true(($paper->saveRoundPrefs('nope', [])['ok'] ?? true) === false, 'unknown device rejected');
+
+$compact = new ReflectionMethod(YarboPaperDevice::class, 'companionCompact');
+$compact->setAccessible(true);
+$forA = $compact->invoke($paper, null, false, $paper->findByToken($a['token']));
+$forB = $compact->invoke($paper, null, false, $paper->findByToken($b['token']));
+$forMono = $compact->invoke($paper, null, false, $paper->findByToken($mono['token']));
+assert_true($forA['accent'] === 'purple' && $forA['quick_replies'][0] === 'Hi', 'device A gets its settings');
+assert_true($forA['light_off_s'] === 45 && $forA['lock_after_s'] === 120 && $forA['lock_screen'] === 'logo', 'device A display');
+assert_true($forA['timezone'] === 'Europe/London', 'shared timezone');
+assert_true(isset($forA['clock_epoch'], $forA['clock_offset']), 'clock fields');
+assert_true($forB['accent'] === 'mint' && $forB['brightness'] === 70, 'device B keeps defaults');
+assert_true($forMono['brightness'] === 40 && $forMono['menu_labels']['robots'] === 'BOTS', 'mono keeps shared settings');
+assert_true(!isset($forMono['accent']), 'mono compact unchanged');
+
+// OTA
+assert_true(str_ends_with($paper->firmwarePath('round'), 'firmware/round/.pio/build/round/firmware.bin'), 'round binary path');
+assert_true($paper->firmwareFilename('round') === 'round-1.0.0-round.bin', 'round OTA filename');
+foreach ([YarboPaperDevice::FIRMWARE_RELATIVE, YarboPaperDevice::FIRMWARE_FACTORY_RELATIVE] as $rel) {
+    @mkdir(dirname($root . '/' . $rel), 0775, true);
+    file_put_contents($root . '/' . $rel, str_repeat('M', 2048));
+}
+$paper->touch($a['id'], '0.9.0-round', 90, true, false);
+$blocked = $paper->requestOta($a['id']);
+assert_true(($blocked['ok'] ?? true) === false && str_contains($blocked['error'], 'Round'), 'round OTA needs round binary');
+foreach ([YarboPaperDevice::FIRMWARE_RELATIVE_ROUND, YarboPaperDevice::FIRMWARE_FACTORY_RELATIVE_ROUND] as $rel) {
+    @mkdir(dirname($root . '/' . $rel), 0775, true);
+    file_put_contents($root . '/' . $rel, str_repeat('R', 2048));
+}
+$queued = $paper->requestOta($a['id']);
+assert_true(($queued['ok'] ?? false) === true, 'round OTA queued: ' . json_encode($queued));
+$ota = $paper->compactStatus('round', $paper->findByToken($a['token']));
+assert_true(($ota['ota_pending'] ?? false) === true && $ota['firmware_latest'] === '1.0.0-round', 'round OTA compact');
+$paper->touch($a['id'], '1.0.0-round', 90, true, false);
+assert_true(empty($paper->findByToken($a['token'])['ota_pending']), 'round OTA completes');
+assert_true($paper->roundPrefsFor($paper->findByToken($a['token']))['accent'] === 'purple', 'settings survive OTA');
+
+// Logo
+assert_true($paper->roundLogoPixels() === null, 'no logo yet');
+$png = round_test_png(320, 320);
+assert_true(($paper->saveLogoBytes($png)['ok'] ?? false) === true, 'logo saved');
+assert_true(is_file($paper->roundLogoPath()), 'transparent round logo kept');
+assert_true($paper->logoPathForKind('round') === $paper->roundLogoPath(), 'round logo path');
+assert_true($paper->logoPathForKind('papermono') === $paper->logoPath(), 'mono logo path');
+$pixels = $paper->roundLogoPixels();
+assert_true(is_string($pixels) && str_starts_with($pixels, 'RLG1'), 'rgb565 header');
+$size = unpack('vw/vh', substr($pixels, 4, 4));
+assert_true($size['w'] === 160 && $size['h'] === 160, 'logo scaled to 160');
+assert_true(strlen($pixels) === 8 + 160 * 160 * 2, 'rgb565 length');
+$at = static fn (int $x, int $y): int => unpack('v', substr($pixels, 8 + ($y * 160 + $x) * 2, 2))[1];
+assert_true($at(10, 80) === 0, 'transparent pixels become black');
+assert_true($at(150, 80) === 0xF800, 'opaque pixels keep colour');
+$withLogo = $compact->invoke($paper, null, false, $paper->findByToken($a['token']));
+assert_true($withLogo['logo_hash'] === $paper->logoHashForKind('round') && $withLogo['logo_set'] === true, 'round logo hash');
+unlink($paper->roundLogoPath());
+assert_true($paper->logoPathForKind('round') === $paper->logoPath(), 'older uploads fall back');
+$paper->saveLogoBytes($png);
+$paper->clearLogo();
+assert_true(!is_file($paper->roundLogoPath()) && !is_file($paper->logoPath()), 'clear removes both logos');
+
+// HOUSE picker and metrics
+$home = new YarboHome($root);
+$list = new ReflectionMethod(YarboHome::class, 'paperDeviceList');
+$list->setAccessible(true);
+$ids = array_column($list->invoke($home, []), 'id');
+assert_true(in_array($a['id'], $ids, true) && in_array($mono['id'], $ids, true), 'HOUSE picker lists round');
+$metrics = (new YarboMetrics($root))->payload();
+assert_true(($metrics['paper']['round'] ?? 0) === 2 && $metrics['paper']['papermono'] === 1, 'metrics count round');
+
+// Wiring
+$api = (string) file_get_contents($repo . '/public/api/device.php');
+$index = (string) file_get_contents($repo . '/public/index.php');
+$js = (string) file_get_contents($repo . '/public/assets/app.js');
+assert_true(str_contains($api, "\$action === 'round_prefs'"), 'round_prefs API');
+assert_true(str_contains($api, 'firmwareFilename($kind)'), 'OTA filename from kind');
+assert_true(str_contains($index, 'value="round"') && str_contains($index, 'id="round-preview"'), 'round admin markup');
+assert_true(str_contains($index, 'Companion HOUSE') && !str_contains($index, 'E-paper companions'), 'renamed sections');
+assert_true(str_contains($js, "action: 'round_prefs'"), 'admin saves round prefs');
+assert_true(str_contains((string) file_get_contents($repo . '/scripts/papermono_flash.py'), 'KIND_ROUND'), 'flasher supports round');
+assert_true(str_contains((string) file_get_contents($repo . '/scripts/paper_setup_kit.py'), '"round"'), 'setup kit supports round');
+assert_true(str_contains((string) file_get_contents($repo . '/scripts/paper_firmware_build.php'), 'firmware/round'), 'auto-build watches round');
+
+echo "test_round_companion.php ok\n";

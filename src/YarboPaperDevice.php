@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Yarbo;
 
 require_once __DIR__ . '/YarboPaperRemote.php';
+require_once __DIR__ . '/YarboPngPixels.php';
 
 /**
  * Paper companion devices: pairing tokens, compact status, USB flash.
@@ -562,8 +563,14 @@ final class YarboPaperDevice
     public function roundLogoPixels(): ?string
     {
         $path = $this->logoPathForKind(self::KIND_ROUND);
-        if (!is_file($path) || !function_exists('imagecreatefrompng')) {
+        if (!is_file($path)) {
             return null;
+        }
+        if (!function_exists('imagecreatefrompng')) {
+            $raw = file_get_contents($path);
+            $decoded = is_string($raw) ? YarboPngPixels::rgb565($raw, self::ROUND_LOGO_EDGE) : null;
+
+            return $decoded === null ? null : 'RLG1' . pack('vv', $decoded['w'], $decoded['h']) . $decoded['pixels'];
         }
         $img = @imagecreatefrompng($path);
         if ($img === false) {
