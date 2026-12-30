@@ -19,7 +19,7 @@ constexpr int CX = 233;
 enum Icon {
     I_ROBOT, I_GRID, I_BOLT, I_MAIL, I_GEAR, I_HOUSE, I_FLAME, I_DOOR, I_WINDOW, I_LOCK, I_BULB,
     I_SPARK, I_SUN, I_PYLON, I_WIFI, I_BATTERY, I_PLAY, I_PAUSE, I_STOP, I_HOME, I_PLUS, I_MINUS,
-    I_PENCIL, I_WARN, I_CHECK, I_CLOSE, I_VACUUM, I_POWER, I_REFRESH, I_BACK, I_SEND, I_RAIN
+    I_PENCIL, I_WARN, I_CHECK, I_CLOSE, I_VACUUM, I_POWER, I_REFRESH, I_BACK, I_SEND, I_RAIN, I_SPEAKER
 };
 
 struct Theme {
@@ -84,6 +84,7 @@ struct Ui::Impl {
     bool kbShift = false, kbSym = false;
     bool menuDrag = false;
     bool mapsAsked = false;
+    Screen radioReturn = S_MENU;
     uint32_t sleepAt = 0;
     lv_image_dsc_t logoDsc{};
     std::vector<uint16_t> logoCopy;
@@ -162,6 +163,7 @@ void buildCompose(Ui::Impl &u);
 void buildKeyboard(Ui::Impl &u);
 void buildDevice(Ui::Impl &u);
 void buildWifi(Ui::Impl &u);
+void buildRadio(Ui::Impl &u);
 void buildAlert(Ui::Impl &u);
 
 }  // namespace roundui

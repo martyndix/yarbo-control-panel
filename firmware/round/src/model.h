@@ -78,6 +78,9 @@ struct Device {
     std::string clock = "--:--", date;
     std::vector<WifiHit> scan;
     bool scanning = false;
+    bool radioOn = false, radioAnnounce = false;
+    std::string radioName;
+    int radioVolume = 0;
 };
 
 struct Model {

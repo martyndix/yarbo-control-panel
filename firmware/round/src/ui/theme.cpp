@@ -151,7 +151,7 @@ lv_obj_t *arc(lv_obj_t *parent, int size, int width, int value, lv_color_t color
     return a;
 }
 
-static lv_image_dsc_t iconDsc[32];
+static lv_image_dsc_t iconDsc[33];
 
 lv_obj_t *icon(lv_obj_t *parent, Icon i, int size, lv_color_t color)
 {

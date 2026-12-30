@@ -109,6 +109,10 @@ if (is_file($stateFile)) {
       @posix_kill($pid, 9);
     }
   }
+  $roundPid = (int) ($state["round_session"]["pid"] ?? 0);
+  if ($roundPid > 1 && function_exists("posix_kill") && str_contains((string) @file_get_contents("/proc/" . $roundPid . "/cmdline"), "round_audio.py")) {
+    @posix_kill($roundPid, 15);
+  }
   // Keep volume + last ticked targets so the checklist stays as the user left it.
   $targets = is_array($state["targets"] ?? null) ? $state["targets"] : [];
   $volume = isset($state["volume"]) ? (int) $state["volume"] : 60;

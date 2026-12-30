@@ -20,7 +20,7 @@ namespace {
 
 constexpr int PIN_SDA = 15, PIN_SCL = 14, PIN_TP_INT = 11, PIN_BOOT = 0;
 constexpr int PIN_BCLK = 9, PIN_WS = 45, PIN_DOUT = 8, PIN_DIN = 10, PIN_PA = 46;
-constexpr int RATE = 16000;
+constexpr int RATE = ROUND_AUDIO_RATE;
 
 bool isC = false;
 int pinLcdRst = 39, pinTpRst = 40, pinMclk = 42;
@@ -65,6 +65,55 @@ bool writeRegs(uint8_t addr, uint8_t reg, const uint8_t *in, size_t n)
     return Wire.endTransmission() == 0;
 }
 
+/* Streamed radio audio. The network task fills the ring and the audio task drains it. */
+SemaphoreHandle_t streamLock = nullptr;
+int16_t *streamRing = nullptr;
+constexpr size_t STREAM_CAP = RATE * 8;
+size_t streamHead = 0, streamCount = 0;
+bool streamOpen = false, streamEnded = false, streamRunning = false;
+size_t streamPrebuffer = RATE;
+int streamVolume = 60;
+float streamGain = 0;
+
+/* Mix one block of streamed audio into a stereo buffer. */
+bool mixStream(int16_t *buf, int n)
+{
+    if (!streamLock) return false;
+    xSemaphoreTake(streamLock, portMAX_DELAY);
+    if (!streamOpen) {
+        xSemaphoreGive(streamLock);
+        return false;
+    }
+    if (!streamRunning && (streamCount >= streamPrebuffer || (streamEnded && streamCount > 0))) {
+        streamRunning = true;
+        streamGain = 0;
+    }
+    if (streamRunning) {
+        float target = streamVolume / 100.0f;
+        int take = (int) min((size_t) n, streamCount);
+        for (int i = 0; i < take; i++) {
+            streamGain += (target - streamGain) * 0.002f;
+            int v = (int) (streamRing[streamHead] * streamGain) + buf[i * 2];
+            v = constrain(v, -32768, 32767);
+            buf[i * 2] = buf[i * 2 + 1] = (int16_t) v;
+            streamHead = (streamHead + 1) % STREAM_CAP;
+        }
+        streamCount -= take;
+        if (streamCount == 0) streamRunning = false;
+    }
+    xSemaphoreGive(streamLock);
+    return true;
+}
+
+bool streaming()
+{
+    if (!streamLock) return false;
+    xSemaphoreTake(streamLock, portMAX_DELAY);
+    bool on = streamOpen;
+    xSemaphoreGive(streamLock);
+    return on;
+}
+
 void tone(float hz, int ms, float amp)
 {
     static int16_t buf[256 * 2];
@@ -75,13 +124,14 @@ void tone(float hz, int ms, float amp)
         for (int i = 0; i < n; i++) {
             int t = done + i;
             float env = 1.0f;
-            int fade = min(160, total / 4);
+            int fade = min(220, total / 4);
             if (t < fade) env = (float) t / fade;
             else if (total - t < fade) env = (float) (total - t) / fade;
             int16_t v = hz <= 0 ? 0 : (int16_t) (sinf(2.0f * PI * hz * t / RATE) * 12000.0f * amp * env);
             buf[i * 2] = v;
             buf[i * 2 + 1] = v;
         }
+        mixStream(buf, n);
         size_t written = 0;
         i2s_write(I2S_NUM_0, buf, n * 4, &written, portMAX_DELAY);
         done += n;
@@ -90,22 +140,43 @@ void tone(float hz, int ms, float amp)
 
 void audioTask(void *)
 {
+    static int16_t buf[512 * 2];
     SoundReq req;
+    bool amp = false;
     for (;;) {
-        if (xQueueReceive(soundQueue, &req, portMAX_DELAY) != pdTRUE) continue;
-        float amp = req.volume / 100.0f;
-        digitalWrite(PIN_PA, HIGH);
-        vTaskDelay(pdMS_TO_TICKS(10));
-        switch (req.kind) {
-        case SND_CLICK: tone(1800, 12, amp * 0.4f); break;
-        case SND_MESSAGE: tone(880, 90, amp); tone(1320, 140, amp); break;
-        case SND_ALERT:
-            for (int i = 0; i < 3; i++) { tone(1100, 140, amp); tone(0, 80, 0); }
-            break;
-        case SND_UPDATE: tone(660, 100, amp); tone(990, 100, amp); tone(1320, 160, amp); break;
+        bool live = streaming();
+        if (xQueueReceive(soundQueue, &req, live ? 0 : pdMS_TO_TICKS(20)) == pdTRUE) {
+            float level = req.volume / 100.0f;
+            if (!amp) {
+                digitalWrite(PIN_PA, HIGH);
+                amp = true;
+                vTaskDelay(pdMS_TO_TICKS(10));
+            }
+            switch (req.kind) {
+            case SND_CLICK: tone(1800, 12, level * 0.4f); break;
+            case SND_MESSAGE: tone(880, 90, level); tone(1320, 140, level); break;
+            case SND_ALERT:
+                for (int i = 0; i < 3; i++) { tone(1100, 140, level); tone(0, 80, 0); }
+                break;
+            case SND_UPDATE: tone(660, 100, level); tone(990, 100, level); tone(1320, 160, level); break;
+            }
+            tone(0, 60, 0);
+            continue;
         }
-        tone(0, 60, 0);
-        if (uxQueueMessagesWaiting(soundQueue) == 0) digitalWrite(PIN_PA, LOW);
+        if (live) {
+            if (!amp) {
+                digitalWrite(PIN_PA, HIGH);
+                amp = true;
+                vTaskDelay(pdMS_TO_TICKS(10));
+            }
+            memset(buf, 0, sizeof buf);
+            mixStream(buf, 512);
+            size_t written = 0;
+            i2s_write(I2S_NUM_0, buf, sizeof buf, &written, portMAX_DELAY);
+        } else if (amp) {
+            digitalWrite(PIN_PA, LOW);
+            amp = false;
+        }
     }
 }
 
@@ -121,7 +192,7 @@ void audioBegin()
     cfg.channel_format = I2S_CHANNEL_FMT_RIGHT_LEFT;
     cfg.communication_format = I2S_COMM_FORMAT_STAND_I2S;
     cfg.intr_alloc_flags = ESP_INTR_FLAG_LEVEL1;
-    cfg.dma_buf_count = 6;
+    cfg.dma_buf_count = 8;
     cfg.dma_buf_len = 256;
     cfg.use_apll = false;
     cfg.tx_desc_auto_clear = true;
@@ -146,8 +217,10 @@ void audioBegin()
     es8311_sample_frequency_config(codec, clk.mclk_frequency, clk.sample_frequency);
     es8311_microphone_config(codec, false);
     es8311_voice_volume_set(codec, 85, nullptr);
+    streamRing = (int16_t *) heap_caps_malloc(STREAM_CAP * 2, MALLOC_CAP_SPIRAM);
+    if (streamRing) streamLock = xSemaphoreCreateMutex();
     soundQueue = xQueueCreate(4, sizeof(SoundReq));
-    xTaskCreatePinnedToCore(audioTask, "audio", 4096, nullptr, 2, nullptr, 0);
+    xTaskCreatePinnedToCore(audioTask, "audio", 4096, nullptr, 3, nullptr, 0);
 }
 
 uint8_t bcd2(uint8_t v) { return (v >> 4) * 10 + (v & 0x0F); }
@@ -344,6 +417,68 @@ void sound(Sound s, int volume)
     if (!soundQueue || volume <= 0) return;
     SoundReq req{(uint8_t) s, (uint8_t) constrain(volume, 0, 100)};
     xQueueSend(soundQueue, &req, 0);
+}
+
+bool streamAvailable() { return streamLock != nullptr; }
+
+void streamBegin(bool clip, int volume)
+{
+    if (!streamLock) return;
+    xSemaphoreTake(streamLock, portMAX_DELAY);
+    streamHead = streamCount = 0;
+    streamOpen = true;
+    streamEnded = streamRunning = false;
+    streamPrebuffer = clip ? RATE / 2 : RATE;
+    streamVolume = constrain(volume, 0, 100);
+    xSemaphoreGive(streamLock);
+}
+
+void streamWrite(const uint8_t *pcm, size_t bytes)
+{
+    if (!streamLock) return;
+    xSemaphoreTake(streamLock, portMAX_DELAY);
+    size_t n = min(bytes / 2, STREAM_CAP - streamCount);
+    size_t at = (streamHead + streamCount) % STREAM_CAP;
+    for (size_t i = 0; i < n; i++) {
+        streamRing[at] = (int16_t) (pcm[i * 2] | (pcm[i * 2 + 1] << 8));
+        at = (at + 1) % STREAM_CAP;
+    }
+    streamCount += n;
+    xSemaphoreGive(streamLock);
+}
+
+size_t streamBuffered()
+{
+    if (!streamLock) return 0;
+    xSemaphoreTake(streamLock, portMAX_DELAY);
+    size_t n = streamCount;
+    xSemaphoreGive(streamLock);
+    return n;
+}
+
+void streamSetVolume(int volume)
+{
+    if (!streamLock) return;
+    xSemaphoreTake(streamLock, portMAX_DELAY);
+    streamVolume = constrain(volume, 0, 100);
+    xSemaphoreGive(streamLock);
+}
+
+void streamEnd()
+{
+    if (!streamLock) return;
+    xSemaphoreTake(streamLock, portMAX_DELAY);
+    streamEnded = true;
+    xSemaphoreGive(streamLock);
+}
+
+void streamStop()
+{
+    if (!streamLock) return;
+    xSemaphoreTake(streamLock, portMAX_DELAY);
+    streamOpen = streamRunning = streamEnded = false;
+    streamHead = streamCount = 0;
+    xSemaphoreGive(streamLock);
 }
 
 long rtcRead()

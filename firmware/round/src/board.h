@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace board {
@@ -20,6 +21,13 @@ bool backPressed();
 bool lifted();
 void powerOff();
 void sound(Sound s, int volume);
+bool streamAvailable();
+void streamBegin(bool clip, int volume);
+void streamWrite(const uint8_t *pcm, size_t bytes);
+size_t streamBuffered();
+void streamSetVolume(int volume);
+void streamEnd();
+void streamStop();
 long rtcRead();
 void rtcWrite(long epoch);
 

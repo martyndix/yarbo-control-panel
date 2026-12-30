@@ -9,6 +9,12 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.274] - 2026-12-30
+
+### Added
+- Round companions can be ticked as speakers in the Radio Player. They play radio, AirPlay and audio announcements, and the Radio Player volume slider sets their loudness. The Radio Player also appears when a Round device is paired and UniFi is off.
+- Round firmware `1.1.0-round` shows what is playing on the lock screen and Device screen, with a **Stop here** button that stops audio on that device.
+
 ## [5.0.273] - 2026-12-30
 
 ### Added

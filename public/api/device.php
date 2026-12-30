@@ -121,6 +121,28 @@ if ($method === 'GET' && $action === 'compact') {
     json_response($devices->compactStatus($devices->deviceKind($device), $device));
 }
 
+if ($method === 'GET' && $action === 'audio') {
+    $device = $devices->findByToken(device_token_from_request());
+    if ($device === null || $devices->deviceKind($device) !== YarboPaperDevice::KIND_ROUND) {
+        json_response(['ok' => false, 'error' => 'Invalid Round token'], 401);
+    }
+    set_time_limit(20);
+    $root = dirname(__DIR__, 2);
+    $radio = new \Yarbo\YarboUnifiRadio($root, new \Yarbo\YarboUnifi($root));
+    $frame = $radio->roundAudioFrame(
+        (string) ($device['id'] ?? ''),
+        (int) ($_GET['session'] ?? 0),
+        (int) ($_GET['pos'] ?? 0),
+        !empty($_GET['done']),
+        !empty($_GET['peek']),
+    );
+    header('Content-Type: application/octet-stream');
+    header('Cache-Control: no-store');
+    header('Content-Length: ' . (string) strlen($frame));
+    echo $frame;
+    exit;
+}
+
 if ($method === 'GET' && $action === 'plans') {
     $device = $devices->findByToken(device_token_from_request());
     if ($device === null) {
@@ -383,6 +405,15 @@ if ($action === 'command') {
         \Yarbo\YarboPaperRemote::requestHomeWifi($_GET)
     );
         $cmd = (string) ($input['command'] ?? '');
+    if ($cmd === 'radio_stop') {
+        if ($devices->deviceKind($device) !== YarboPaperDevice::KIND_ROUND) {
+            json_response(['ok' => false, 'error' => 'Radio is only available on Round devices'], 400);
+        }
+        device_json_ack_continue(['ok' => true, 'command' => $cmd]);
+        $root = dirname(__DIR__, 2);
+        (new \Yarbo\YarboUnifiRadio($root, new \Yarbo\YarboUnifi($root)))->stopRoundDevice((string) ($device['id'] ?? ''));
+        exit;
+    }
     if ($cmd === 'home_toggle' || $cmd === 'home_scene') {
         $homeId = (string) ($input['home_id'] ?? $input['id'] ?? '');
         if ($homeId === '') {

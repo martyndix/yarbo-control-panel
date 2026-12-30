@@ -97,7 +97,7 @@ final class YarboHomepod
         $out = [];
         foreach ($targets as $id) {
             $id = trim((string) $id);
-            if ($id === '' || self::isHomepodTargetId($id)) {
+            if ($id === '' || self::isHomepodTargetId($id) || YarboRoundAudio::isRoundId($id)) {
                 continue;
             }
             $out[] = $id;

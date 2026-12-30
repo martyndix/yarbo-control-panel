@@ -138,6 +138,9 @@ static void handle(net::Event &e)
         if (was != d.configured) ui->open(d.configured ? S_LOCK : S_SETUP);
         break;
     }
+    case net::EventKind::Radio:
+        ui->radioChanged(e.ok, e.name, e.announce, e.volume);
+        break;
     case net::EventKind::OtaStart:
         d.updating = true;
         ui->wake();
@@ -200,6 +203,7 @@ void setup()
     h.joinTravel = [](const std::string &s, const std::string &p) { net::joinTravel(s, p); };
     h.clearTravel = []() { net::clearTravel(); };
     h.powerOff = []() { board::powerOff(); };
+    h.muteRadio = []() { net::muteRadio(); };
     h.tone = [](Tone t) { board::sound((board::Sound) t, model.prefs.volume); };
     h.brightness = [](int pct) { board::setBrightness(pct); };
     h.display = [](bool on) {

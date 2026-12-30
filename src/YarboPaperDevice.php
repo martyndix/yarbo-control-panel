@@ -22,7 +22,7 @@ final class YarboPaperDevice
     public const FIRMWARE_VERSION = '0.1.98';
     public const MENU_LABEL_MAX = 20;
     public const FIRMWARE_VERSION_COLOR = '0.2.31-colour';
-    public const FIRMWARE_VERSION_ROUND = '1.0.0-round';
+    public const FIRMWARE_VERSION_ROUND = '1.1.0-round';
     public const ROUND_LOGO_EDGE = 160;
     public const ROUND_QUICK_REPLIES_MAX = 6;
     public const ROUND_QUICK_REPLY_CHARS = 60;
@@ -686,6 +686,33 @@ final class YarboPaperDevice
             if (is_array($device)) {
                 $out[] = $this->publicDevice($device);
             }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Paired Round companions that can act as Radio Player speakers.
+     *
+     * @return list<array{id: string, name: string, online: bool, fw_reported: string}>
+     */
+    public function roundSpeakers(): array
+    {
+        $out = [];
+        foreach ($this->load()['devices'] as $device) {
+            if (!is_array($device) || $this->deviceKind($device) !== self::KIND_ROUND) {
+                continue;
+            }
+            $id = (string) ($device['id'] ?? '');
+            if ($id === '') {
+                continue;
+            }
+            $out[] = [
+                'id' => $id,
+                'name' => (string) ($device['name'] ?? $this->kindLabel(self::KIND_ROUND)),
+                'online' => $this->deviceIsOnline($device),
+                'fw_reported' => (string) ($device['fw_reported'] ?? ''),
+            ];
         }
 
         return $out;

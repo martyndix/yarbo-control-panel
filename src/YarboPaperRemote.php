@@ -17,7 +17,7 @@ final class YarboPaperRemote
     public const NET_HEADER = 'X-Yarbo-Paper-Net';
 
     /** @var list<string> */
-    public const GET_ACTIONS = ['compact', 'plans', 'firmware', 'logo'];
+    public const GET_ACTIONS = ['compact', 'plans', 'firmware', 'logo', 'audio'];
 
     /** @var list<string> */
     public const POST_ACTIONS = ['command', 'paper_message', 'paper_read'];

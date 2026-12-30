@@ -184,5 +184,32 @@ int main(int argc, char **argv)
     check(!ui.awake(), "power button sleeps");
     ui.togglePower();
     check(ui.awake() && ui.screen() == S_LOCK, "power button wakes to lock");
+    ui.radioChanged(true, "Classic FM", false, 60);
+    pump(ui);
+    save(out + "/lock_radio.ppm");
+    drag(ui, 233, 377, 233, 200);
+    check(ui.screen() == S_MENU, "swipe from radio chip unlocks");
+    ui.open(S_DEVICE);
+    pump(ui);
+    save(out + "/device_radio.ppm");
+    ui.open(S_LOCK);
+    pump(ui);
+    tap(ui, 233, 377);
+    check(ui.screen() == S_RADIO, "lock chip opens radio");
+    save(out + "/radio.ppm");
+    n = sent.size();
+    tap(ui, 233, 318);
+    check(sent.size() == n + 1 && sent.back().second.find("radio_stop") != std::string::npos && ui.screen() == S_LOCK,
+          "stop here returns to lock");
+    pump(ui, 3000);
+    ui.radioChanged(true, "Announcement", true, 80);
+    pump(ui);
+    save(out + "/lock_announce.ppm");
+    pump(ui, 3000);
+    tap(ui, 233, 377);
+    save(out + "/announce.ppm");
+    ui.radioChanged(false, "", false, 0);
+    pump(ui);
+    check(ui.screen() == S_LOCK, "finished announcement leaves radio screen");
     return failures ? 1 : 0;
 }

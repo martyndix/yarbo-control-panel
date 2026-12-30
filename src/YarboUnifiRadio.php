@@ -9,6 +9,9 @@ namespace Yarbo;
  */
 final class YarboUnifiRadio
 {
+    /** Seconds a Round device gets to fetch and finish an announcement. */
+    private const ROUND_CLIP_GRACE = 12;
+
     /** Prevent status() → play() → stop() → status() from re-entering resume. */
     private bool $resumingRadio = false;
 
@@ -115,6 +118,8 @@ final class YarboUnifiRadio
             }
         }
         $homepodAlive = $homepodTargets !== [];
+        $roundActive = $this->activeRoundTargets($state);
+        $roundAlive = $roundActive !== [];
 
         // AirPlay fan-out blocks on an empty FIFO forever — never treat it as Playing
         // unless a real client session is active (play-begins hook / TCP watcher).
@@ -159,11 +164,21 @@ final class YarboUnifiRadio
             $state['ends_at'] = $endsAt;
             $this->writeState($state);
         }
+        if ($isAnnounce && $roundAlive && $endsAt <= 0) {
+            $startedAt = (int) ($state['started_at'] ?? 0);
+            $clipSeconds = (float) ($state['round_session']['seconds'] ?? 30);
+            $endsAt = ($startedAt > 0 ? $startedAt : time()) + (int) ceil($clipSeconds) + self::ROUND_CLIP_GRACE;
+            $state['ends_at'] = $endsAt;
+            $this->writeState($state);
+        }
+        if ($isAnnounce && $roundAlive && $alive === [] && $this->roundClipFinished($state, $roundActive, $homepodAlive)) {
+            $endsAt = time();
+        }
         $announceTimedOut = $isAnnounce && $endsAt > 0 && time() >= $endsAt;
         // Finite clips (Announcement) must return to Idle when ffmpeg exits or ends_at passes.
         // HomePod-only radio stays Playing while homepod_targets is set (no local ffmpeg pid).
         $markedPlaying = !empty($state['playing']);
-        $trackedGone = $alive === [] && !$homepodAlive && $markedPlaying;
+        $trackedGone = $alive === [] && !$homepodAlive && !$roundAlive && $markedPlaying;
         // Safari (and other phones) reload the panel often; that kicks several status()
         // polls at once. status() must not kill radio — only Stop / Speakers-off /
         // announce timeout / AirPlay client-gone may. A false-negative pid check plus
@@ -203,6 +218,13 @@ final class YarboUnifiRadio
                 YarboHomepod::fromEnv($this->projectRoot)->stop($homepodTargets);
                 $this->stopHomepodBridgeHttp();
             }
+            if (!empty($state['round_session'])) {
+                $this->roundAudio()->stop();
+            }
+            $state['round_targets'] = [];
+            $state['round_session'] = null;
+            $roundActive = [];
+            $roundAlive = false;
             $wasAnnounce = $isAnnounce;
             $resume = is_array($state['resume_after'] ?? null) ? $state['resume_after'] : null;
             $state['playing'] = false;
@@ -242,8 +264,8 @@ final class YarboUnifiRadio
             $alive = [];
         } elseif (count($alive) !== count($state['streams'])) {
             $state['streams'] = $alive;
-            $state['playing'] = $alive !== [] || $homepodAlive;
-            if ($alive === [] && !$homepodAlive) {
+            $state['playing'] = $alive !== [] || $homepodAlive || $roundAlive;
+            if ($alive === [] && !$homepodAlive && !$roundAlive) {
                 $state['ends_at'] = null;
             }
             $this->writeState($state);
@@ -288,12 +310,13 @@ final class YarboUnifiRadio
         }
 
         return [
-            'playing' => (!empty($state['playing']) && $alive !== []) || $homepodActive !== [],
+            'playing' => (!empty($state['playing']) && ($alive !== [] || $roundActive !== [])) || $homepodActive !== [],
             'station_id' => isset($state['station_id']) ? (string) $state['station_id'] : null,
             'station_name' => isset($state['station_name']) ? (string) $state['station_name'] : null,
             'targets' => $targets,
-            'active_targets' => array_values(array_unique(array_merge($aliveIds, $homepodActive))),
+            'active_targets' => array_values(array_unique(array_merge($aliveIds, $homepodActive, $roundActive))),
             'homepod_targets' => $homepodActive,
+            'round_targets' => $roundActive,
             'volume' => max(0, min(100, (int) ($state['volume'] ?? 60))),
             'error' => isset($state['error']) && is_string($state['error']) && $state['error'] !== ''
                 ? $state['error']
@@ -677,7 +700,10 @@ final class YarboUnifiRadio
                 'sampling_rate' => (int) ($session['sampling_rate'] ?? 22050),
             ];
         }
-        if ($sessions === [] && $homepodIds === []) {
+        $roundCheck = $this->roundAudio()->usable($targets);
+        $roundIds = $roundCheck['ids'];
+        $errors = array_merge($errors, $roundCheck['errors']);
+        if ($sessions === [] && $homepodIds === [] && $roundIds === []) {
             return [
                 'ok' => false,
                 'error' => $errors !== [] ? implode('; ', $errors) : 'No speakers started',
@@ -703,6 +729,7 @@ final class YarboUnifiRadio
             $errors,
             $displayName,
             $targets,
+            $roundIds,
         ): array {
             $prevClip = (string) ($this->loadState()['clip_path'] ?? '');
             $this->stopLocked(false);
@@ -710,8 +737,21 @@ final class YarboUnifiRadio
                 @unlink($prevClip);
             }
 
-            $pid = $this->spawnAirplayFanout($ffmpeg, $fifo, $sessions, $volume, $homepodCount);
+            $roundSession = null;
+            if ($roundIds !== []) {
+                $started = $this->roundAudio()->start($ffmpeg, '', 'airplay');
+                if ($started['ok']) {
+                    $roundSession = $started['session'];
+                } else {
+                    $errors[] = (string) ($started['error'] ?? 'Could not start Round audio');
+                    $roundIds = [];
+                }
+            }
+            $pid = $this->spawnAirplayFanout($ffmpeg, $fifo, $sessions, $volume, $homepodCount, $roundSession !== null);
             if ($pid <= 0) {
+                if ($roundSession !== null) {
+                    $this->roundAudio()->stop();
+                }
                 return [
                     'ok' => false,
                     'error' => 'Could not start AirPlay → speaker bridge (see data/unifi-radio-airplay.log)',
@@ -729,7 +769,7 @@ final class YarboUnifiRadio
                 ];
             }
             // HomePod-only bridge still tracks the shared ffmpeg pid so Stop/status can reap it.
-            if ($sessions === [] && $homepodCount > 0) {
+            if ($sessions === [] && ($homepodCount > 0 || $roundSession !== null)) {
                 $streams[] = [
                     'camera_id' => 'homepod-bridge',
                     'pid' => $pid,
@@ -770,6 +810,8 @@ final class YarboUnifiRadio
                 'volume' => $volume,
                 'streams' => $streams,
                 'homepod_targets' => $homepodTargets,
+                'round_targets' => $roundIds,
+                'round_session' => $roundSession,
                 'targets' => $targets,
                 'started_at' => time(),
                 'ends_at' => null,
@@ -1048,15 +1090,16 @@ final class YarboUnifiRadio
         array $sessions,
         int $volume,
         int $homepodCount = 0,
+        bool $round = false,
     ): int {
         $homepodCount = max(0, $homepodCount);
-        if ($sessions === [] && $homepodCount < 1) {
+        if ($sessions === [] && $homepodCount < 1 && !$round) {
             return 0;
         }
         $volume = max(0, min(100, $volume));
         $gain = number_format($volume / 100, 4, '.', '');
         $n = count($sessions);
-        if ($n + $homepodCount < 1) {
+        if ($n + $homepodCount < 1 && !$round) {
             return 0;
         }
 
@@ -1065,7 +1108,18 @@ final class YarboUnifiRadio
         // use UDP (not FIFOs) so a missing/slow HomePod cannot backpressure the
         // whole fanout and stall every other speaker.
         $filterParts = ['[0:a]volume=' . $gain . '[vol]'];
-        if ($n > 0 && $homepodCount > 0) {
+        if ($round) {
+            // Round applies volume on the device, so it takes the untouched signal.
+            $roundChain = 'pan=mono|c0=0.5*c0+0.5*c1,aresample=' . YarboRoundAudio::RATE . '[rd0]';
+            if ($n + $homepodCount < 1) {
+                $filterParts = ['[0:a]' . $roundChain];
+            } else {
+                $filterParts = ['[0:a]asplit=2[src][rd_src]', '[src]volume=' . $gain . '[vol]', '[rd_src]' . $roundChain];
+            }
+        }
+        if ($n + $homepodCount < 1) {
+            // Round only.
+        } elseif ($n > 0 && $homepodCount > 0) {
             $filterParts[] = '[vol]asplit=2[pr_src][hp_src]';
             $prLabels = [];
             for ($i = 0; $i < $n; $i++) {
@@ -1128,6 +1182,10 @@ final class YarboUnifiRadio
                 $udpHp = escapeshellarg($this->homepodBridgeUdp((int) $i));
                 $cmd .= ' -map "[hm' . $i . ']" -c:a pcm_s16le -f s16le ' . $udpHp;
             }
+        }
+        if ($round) {
+            $udpRound = escapeshellarg('udp://127.0.0.1:' . YarboRoundAudio::AIRPLAY_PORT . '?pkt_size=1400');
+            $cmd .= ' -map "[rd0]" -c:a pcm_s16le -f s16le ' . $udpRound;
         }
         // Hold the AirPlay FIFO open RDWR so ffmpeg can open the input even before
         // shairport writes — otherwise open(O_RDONLY) blocks forever.
@@ -1346,9 +1404,15 @@ final class YarboUnifiRadio
             }
         }
 
+        $round = $this->startRound($ffmpeg, $contentUrl, $localFile ? 'clip' : 'live', $targets);
+        $roundTargets = $round['targets'];
+        $roundSession = $round['session'];
+        $errors = array_merge($errors, $round['errors']);
+        $started += count($roundTargets);
+
         $protectPlaying = $streams !== [];
         $homepodPlaying = $homepodTargets !== [];
-        $playing = $protectPlaying || $homepodPlaying;
+        $playing = $protectPlaying || $homepodPlaying || $roundTargets !== [];
         // Short announce clips may finish before we return; still count as ok if ffmpeg/HomePod started.
         $ok = $localFile ? $started > 0 : $playing;
         $playError = $ok
@@ -1361,6 +1425,10 @@ final class YarboUnifiRadio
             $seconds = $this->probeClipDurationSeconds($contentUrl);
             $pad = 2;
             $endsAt = time() + max(2, (int) ceil(($seconds ?? 30) + $pad));
+            if ($roundSession !== null) {
+                // Round devices pick the clip up on their next check-in.
+                $endsAt = max($endsAt, time() + (int) ceil((float) $roundSession['seconds']) + self::ROUND_CLIP_GRACE);
+            }
             if (!$playing) {
                 // Already finished on every target before we returned.
                 $endsAt = time();
@@ -1375,6 +1443,8 @@ final class YarboUnifiRadio
             'volume' => $volume,
             'streams' => $streams,
             'homepod_targets' => $homepodTargets,
+            'round_targets' => $roundTargets,
+            'round_session' => $roundSession,
             // Remember the speakers the user ticked, even if some failed to start.
             'targets' => $targets,
             'started_at' => $ok ? time() : null,
@@ -1518,6 +1588,9 @@ final class YarboUnifiRadio
         // Always stop HomePod streams tied to radio/announce/bridge.
         YarboHomepod::fromEnv($this->projectRoot)->stop($homepodIds !== [] ? $homepodIds : null);
         $this->stopHomepodBridgeHttp();
+        $this->roundAudio()->stop();
+        $state['round_targets'] = [];
+        $state['round_session'] = null;
         $clip = trim((string) ($state['clip_path'] ?? ''));
         // Keep the last announce file while Idle so volume changes can replay it;
         // only delete when clearing after a fresh stop request with clearError.
@@ -1588,7 +1661,9 @@ final class YarboUnifiRadio
         $state = $this->loadState();
         $prevVolume = max(0, min(100, (int) ($state['volume'] ?? 60)));
         $state['volume'] = $volume;
-        $state['ends_at'] = null;
+        if (empty($state['round_targets'])) {
+            $state['ends_at'] = null;
+        }
         if ($targets !== []) {
             $state['targets'] = $targets;
         }
@@ -1647,7 +1722,8 @@ final class YarboUnifiRadio
             $state['volume'] = $volume;
         }
         $playing = (!empty($state['playing']) && is_array($state['streams']) && $state['streams'] !== [])
-            || (is_array($state['homepod_targets'] ?? null) && $state['homepod_targets'] !== []);
+            || (is_array($state['homepod_targets'] ?? null) && $state['homepod_targets'] !== [])
+            || (!empty($state['playing']) && $this->activeRoundTargets($state) !== []);
         $airplay = new YarboPanelAirPlay($this->projectRoot);
         $bridge = $airplay->bridge();
         $armed = !empty($bridge['armed']);
@@ -1742,7 +1818,11 @@ final class YarboUnifiRadio
             sort($newPrSorted);
             // Removing HomePods: stop those RAOP streams only — fanout UDP can keep
             // sending unused ports. Adding HomePods or changing Protect needs a rebuild.
-            if ($oldPr === $newPrSorted && $onlyAddHp === [] && $onlyRemoveHp !== []) {
+            $oldRound = $this->activeRoundTargets($state);
+            $newRound = YarboRoundAudio::filterRoundIds($targets);
+            sort($oldRound);
+            sort($newRound);
+            if ($oldPr === $newPrSorted && $onlyAddHp === [] && $onlyRemoveHp !== [] && $oldRound === $newRound) {
                 YarboHomepod::fromEnv($this->projectRoot)->stop($onlyRemoveHp);
                 $kept = array_values(array_intersect($oldHp, $newHp));
                 $state = $this->loadState();
@@ -1890,22 +1970,41 @@ final class YarboUnifiRadio
             }
             $startedHp = array_values(array_unique($startedHp));
 
+            $roundSession = is_array($state['round_session'] ?? null) ? $state['round_session'] : null;
+            $roundCheck = $this->roundAudio()->usable($targets);
+            $roundTargets = $roundCheck['ids'];
+            $errors = array_merge($errors, $roundCheck['errors']);
+            if ($roundTargets === []) {
+                if ($roundSession !== null) {
+                    $this->roundAudio()->stop();
+                }
+                $roundSession = null;
+            } elseif (!YarboRoundAudio::alive($roundSession)) {
+                $round = $this->startRound($ffmpeg, $contentUrl, 'live', $roundTargets);
+                $roundTargets = $round['targets'];
+                $roundSession = $round['session'];
+                $errors = array_merge($errors, $round['errors']);
+            }
+
             $state = $this->loadState();
+            $state['round_targets'] = $roundTargets;
+            $state['round_session'] = $roundSession;
+            $roundOn = $roundTargets !== [];
             $state['targets'] = $targets;
             $state['volume'] = $volume;
             $state['streams'] = $streams;
             $state['homepod_targets'] = $startedHp;
-            $state['playing'] = $streams !== [] || $startedHp !== [];
+            $state['playing'] = $streams !== [] || $startedHp !== [] || $roundOn;
             $state['ends_at'] = null;
             $state['error'] = $errors !== [] ? implode('; ', $errors) : null;
             $this->writeState($state);
 
             return [
-                'ok' => ($streams !== [] || $startedHp !== []) || $errors === [],
-                'error' => ($streams === [] && $startedHp === [] && $errors !== [])
+                'ok' => ($streams !== [] || $startedHp !== [] || $roundOn) || $errors === [],
+                'error' => ($streams === [] && $startedHp === [] && !$roundOn && $errors !== [])
                     ? implode('; ', $errors)
                     : null,
-                'warning' => (($streams !== [] || $startedHp !== []) && $errors !== [])
+                'warning' => (($streams !== [] || $startedHp !== [] || $roundOn) && $errors !== [])
                     ? implode('; ', $errors)
                     : null,
                 'radio' => $this->status(),
@@ -1955,7 +2054,7 @@ final class YarboUnifiRadio
     {
         $airplay = new YarboPanelAirPlay($this->projectRoot);
         $homepod = YarboHomepod::fromEnv($this->projectRoot);
-        $speakers = array_merge($this->unifi->speakerCameras(), $homepod->speakerRows());
+        $speakers = array_merge($this->unifi->speakerCameras(), $homepod->speakerRows(), $this->roundAudio()->speakerRows());
 
         return [
             'stations' => $this->stations(),
@@ -1965,6 +2064,157 @@ final class YarboUnifiRadio
             'airplay' => $airplay->status(),
             'homepod' => $homepod->status(),
         ];
+    }
+
+    private function roundAudio(): YarboRoundAudio
+    {
+        return new YarboRoundAudio($this->projectRoot);
+    }
+
+    /**
+     * @param list<string> $targets
+     * @return array{targets: list<string>, session: ?array<string, mixed>, errors: list<string>}
+     */
+    private function startRound(string $ffmpeg, string $source, string $mode, array $targets): array
+    {
+        if (YarboRoundAudio::filterRoundIds($targets) === []) {
+            return ['targets' => [], 'session' => null, 'errors' => []];
+        }
+        $audio = $this->roundAudio();
+        $check = $audio->usable($targets);
+        if ($check['ids'] === []) {
+            return ['targets' => [], 'session' => null, 'errors' => $check['errors']];
+        }
+        $started = $audio->start($ffmpeg, $source, $mode);
+        if (!$started['ok']) {
+            $check['errors'][] = (string) ($started['error'] ?? 'Could not start Round audio');
+
+            return ['targets' => [], 'session' => null, 'errors' => $check['errors']];
+        }
+
+        return ['targets' => $check['ids'], 'session' => $started['session'], 'errors' => $check['errors']];
+    }
+
+    /**
+     * @param array<string, mixed> $state
+     * @return list<string>
+     */
+    private function activeRoundTargets(array $state): array
+    {
+        $ids = is_array($state['round_targets'] ?? null) ? YarboRoundAudio::filterRoundIds($state['round_targets']) : [];
+        $session = is_array($state['round_session'] ?? null) ? $state['round_session'] : null;
+        if ($ids === [] || !YarboRoundAudio::alive($session)) {
+            return [];
+        }
+
+        return $ids;
+    }
+
+    /**
+     * @param array<string, mixed> $state
+     * @param list<string> $ids
+     */
+    private function roundClipFinished(array $state, array $ids, bool $homepodAlive): bool
+    {
+        $session = $state['round_session'] ?? null;
+        if (!is_array($session) || ($session['mode'] ?? '') !== 'clip') {
+            return false;
+        }
+        if ($homepodAlive && time() < (int) ($state['started_at'] ?? 0) + (int) ceil((float) ($session['seconds'] ?? 0)) + 2) {
+            return false;
+        }
+        $audio = $this->roundAudio();
+        foreach ($ids as $id) {
+            if (!$audio->isDone($session, YarboRoundAudio::stripPrefix($id))) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * One audio chunk for a Round device. Also ends finished announcements so
+     * radio resumes even when no browser has the panel open.
+     */
+    public function roundAudioFrame(string $deviceId, int $clientSession, int $pos, bool $done = false, bool $peek = false): string
+    {
+        $target = YarboRoundAudio::withPrefix($deviceId);
+        $state = $this->loadState();
+        $session = is_array($state['round_session'] ?? null) ? $state['round_session'] : null;
+        $isAnnounce = trim((string) ($state['station_id'] ?? '')) === 'announce';
+        if ($session !== null && $isAnnounce) {
+            $audio = $this->roundAudio();
+            if ($done && $clientSession === (int) ($session['id'] ?? 0)) {
+                $audio->markDone($session, $deviceId);
+            }
+            $endsAt = (int) ($state['ends_at'] ?? 0);
+            $ids = $this->activeRoundTargets($state);
+            $homepodAlive = is_array($state['homepod_targets'] ?? null) && $state['homepod_targets'] !== [];
+            if (($endsAt > 0 && time() >= $endsAt) || ($ids !== [] && $this->roundClipFinished($state, $ids, $homepodAlive))) {
+                $this->withRadioLock(fn (): array => $this->status());
+                $state = $this->loadState();
+                $session = is_array($state['round_session'] ?? null) ? $state['round_session'] : null;
+                $isAnnounce = trim((string) ($state['station_id'] ?? '')) === 'announce';
+            }
+        }
+        if (
+            $session === null
+            || empty($state['playing'])
+            || !in_array($target, $this->activeRoundTargets($state), true)
+            || ($isAnnounce && $this->roundAudio()->isDone($session, $deviceId))
+        ) {
+            return YarboRoundAudio::idleFrame();
+        }
+
+        return $this->roundAudio()->chunk(
+            $session,
+            $clientSession,
+            $pos,
+            max(0, min(100, (int) ($state['volume'] ?? 60))),
+            (string) ($state['station_name'] ?? 'Radio'),
+            $isAnnounce,
+            $peek,
+        );
+    }
+
+    /**
+     * Stop radio on one Round device and leave the other speakers playing.
+     *
+     * @return array<string, mixed>
+     */
+    public function stopRoundDevice(string $deviceId): array
+    {
+        $target = YarboRoundAudio::withPrefix($deviceId);
+        $state = $this->loadState();
+        $ids = is_array($state['round_targets'] ?? null) ? YarboRoundAudio::filterRoundIds($state['round_targets']) : [];
+        if (!in_array($target, $ids, true)) {
+            return ['ok' => true];
+        }
+        $stationId = trim((string) ($state['station_id'] ?? ''));
+        $others = array_values(array_diff($this->normalizeTargetIds($state['targets'] ?? []), [$target]));
+        $active = array_values(array_diff($this->status()['active_targets'], [$target, 'homepod-bridge']));
+        if ($stationId === 'announce') {
+            $session = is_array($state['round_session'] ?? null) ? $state['round_session'] : [];
+            $this->roundAudio()->markDone($session, $deviceId);
+            $resume = $state['resume_after'] ?? null;
+            if (is_array($resume)) {
+                $resume['targets'] = array_values(array_diff($this->normalizeTargetIds($resume['targets'] ?? []), [$target]));
+                $state['resume_after'] = $resume['targets'] !== [] ? $resume : null;
+                $this->writeState($state);
+            }
+            $this->status();
+
+            return ['ok' => true];
+        }
+        if ($active === [] || $others === []) {
+            $this->stop();
+
+            return ['ok' => true];
+        }
+        $result = $this->setTargets(['targets' => $others]);
+
+        return ['ok' => (bool) ($result['ok'] ?? false), 'error' => $result['error'] ?? null];
     }
 
     /**
@@ -2048,6 +2298,8 @@ final class YarboUnifiRadio
             }
             if (YarboHomepod::isHomepodTargetId($id)) {
                 $id = YarboHomepod::withPrefix(YarboHomepod::stripPrefix($id));
+            } elseif (YarboRoundAudio::isRoundId($id)) {
+                $id = YarboRoundAudio::withPrefix($id);
             } else {
                 $parsed = YarboUnifi::parseHomeId($id);
                 if ($parsed !== null && $parsed['kind'] === YarboUnifi::KIND_CAMERA) {
@@ -2335,6 +2587,9 @@ final class YarboUnifiRadio
         if (!preg_match('/(^|[\s\/])ffmpeg(\s|$)/', $args)) {
             return false;
         }
+        if (str_contains($args, 'round_audio.py') || str_contains($args, '-f s16le pipe:1')) {
+            return false;
+        }
         // Protect talkback (ADTS/RTP UDP) and AirPlay→HomePod PCM UDP fan-out.
         if (
             str_contains($args, 'udp://')
@@ -2378,6 +2633,8 @@ final class YarboUnifiRadio
             'volume' => 60,
             'streams' => [],
             'homepod_targets' => [],
+            'round_targets' => [],
+            'round_session' => null,
             'targets' => [],
             'started_at' => null,
             'ends_at' => null,

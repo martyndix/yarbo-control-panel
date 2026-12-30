@@ -3,9 +3,11 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
+#include <esp_heap_caps.h>
 #include <SPIFFS.h>
 #include <deque>
 
+#include "board.h"
 #include "paper_net.h"
 #include "version.h"
 
@@ -131,8 +133,34 @@ void writeFile(const char *path, const std::string &data)
     SPIFFS.rename("/tmp", path);
 }
 
+/* Connection details copied for the radio task. */
+struct RadioLink {
+    String base, token;
+    bool remote = false;
+};
+RadioLink radioLink;
+volatile bool radioMuted = false;
+volatile bool radioPaused = false;
+
+void shareRadioLink(bool on)
+{
+    RadioLink next;
+    if (on && WiFi.status() == WL_CONNECTED && token.length()) {
+        bool lan = paperNetLanReachable();
+        next.remote = !lan || usingRemote;
+        next.base = next.remote ? remoteUrl : panelUrl;
+        next.token = token;
+    }
+    xSemaphoreTake(lock, portMAX_DELAY);
+    radioLink = next;
+    xSemaphoreGive(lock);
+}
+
 void publishLink(bool force = false)
 {
+    static bool seenPanel = false;
+    if (panelUp) seenPanel = true;
+    shareRadioLink(seenPanel && !radioPaused);
     bool up = WiFi.status() == WL_CONNECTED;
     std::string ssid = up ? s(WiFi.SSID()) : "";
     std::string key = std::to_string(up) + std::to_string(usingRemote) + std::to_string(panelUp) +
@@ -325,12 +353,15 @@ void syncLogo(const String &hash)
 
 void runOta()
 {
+    radioPaused = true;
+    shareRadioLink(false);
     Event e;
     e.kind = EventKind::OtaStart;
     emit(std::move(e));
     WiFi.setSleep(false);
     delay(1500);
     if (!paperNetOta("/api/device.php?action=firmware&token=" + token)) {
+        radioPaused = false;
         Event f;
         f.kind = EventKind::OtaFailed;
         emit(std::move(f));
@@ -511,6 +542,173 @@ void applyConfig(const std::string &json)
     publishLink(true);
 }
 
+uint32_t le32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t) p[3] << 24); }
+
+void radioEvent(bool on, const std::string &name, bool announce, int volume)
+{
+    Event e;
+    e.kind = EventKind::Radio;
+    e.ok = on;
+    e.name = roundui::asciiFold(name);
+    e.announce = announce;
+    e.volume = volume;
+    emit(std::move(e));
+}
+
+void radioTask(void *)
+{
+    constexpr size_t CAP = ROUND_AUDIO_RATE * 4 + 256;
+    uint8_t *buf = (uint8_t *) heap_caps_malloc(CAP, MALLOC_CAP_SPIRAM);
+    if (!buf) vTaskDelete(nullptr);
+    WiFiClient plain;
+    WiFiClientSecure secure;
+    secure.setCACert(PAPER_ISRG_ROOT_X1);
+    HTTPClient http;
+    http.setReuse(true);
+    http.setTimeout(8000);
+    http.setConnectTimeout(4000);
+    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+
+    uint32_t session = 0, muted = 0;
+    uint64_t pos = 0;
+    bool clip = false, eof = false, announce = false;
+    int volume = -1;
+    std::string name;
+    uint32_t lastGood = 0;
+    int failures = 0;
+    String lastBase;
+
+    auto close = [&]() {
+        http.end();
+        plain.stop();
+        secure.stop();
+    };
+    auto stop = [&]() {
+        if (!session) return;
+        board::streamStop();
+        session = 0;
+        pos = 0;
+        eof = false;
+        radioEvent(false, "", false, 0);
+        if (!radioPaused) WiFi.setSleep(true);
+    };
+
+    for (;;) {
+        xSemaphoreTake(lock, portMAX_DELAY);
+        RadioLink link = radioLink;
+        xSemaphoreGive(lock);
+        if (radioMuted) {
+            radioMuted = false;
+            if (session) {
+                muted = session;
+                stop();
+            }
+        }
+        if (!link.base.length() || WiFi.status() != WL_CONNECTED) {
+            if (session && (radioPaused || millis() - lastGood > 10000)) stop();
+            if (lastBase.length()) {
+                close();
+                lastBase = "";
+            }
+            vTaskDelay(pdMS_TO_TICKS(500));
+            continue;
+        }
+        if (link.base != lastBase) {
+            close();
+            lastBase = link.base;
+        }
+
+        size_t buffered = board::streamBuffered();
+        bool done = session && clip && eof && buffered == 0;
+        bool peek = session && !done && (eof || buffered > ROUND_AUDIO_RATE * 4);
+        char query[128];
+        snprintf(query, sizeof query, "/api/device.php?action=audio&session=%lu&pos=%llu%s", (unsigned long) session,
+                 (unsigned long long) pos, done ? "&done=1" : peek ? "&peek=1" : "");
+        bool tls = paperNetIsHttps(link.base);
+        WiFiClient &client = tls ? (WiFiClient &) secure : plain;
+        int code = -1;
+        int len = 0;
+        if (http.begin(client, link.base + query)) {
+            http.addHeader("X-PaperMono-Token", link.token);
+            code = http.GET();
+            len = code == 200 ? http.getSize() : 0;
+            if (len >= 26 && (size_t) len <= CAP) {
+                WiFiClient *in = http.getStreamPtr();
+                int got = 0;
+                uint32_t start = millis();
+                while (got < len && millis() - start < 8000) {
+                    int avail = in->available();
+                    if (avail <= 0) {
+                        if (!in->connected()) break;
+                        vTaskDelay(2);
+                        continue;
+                    }
+                    int n = in->read(buf + got, min(avail, len - got));
+                    if (n <= 0) break;
+                    got += n;
+                }
+                if (got != len) len = 0;
+            } else {
+                len = 0;
+            }
+        }
+        if (len < 26 || memcmp(buf, "RAU1", 4) != 0) {
+            close();
+            failures++;
+            if (session && millis() - lastGood > 10000) stop();
+            vTaskDelay(pdMS_TO_TICKS(failures > 3 ? 10000 : 1000));
+            continue;
+        }
+        http.end();
+        failures = 0;
+        lastGood = millis();
+
+        uint8_t flags = buf[4];
+        int vol = buf[5];
+        uint32_t id = le32(buf + 8);
+        uint64_t at = (uint64_t) le32(buf + 12) | ((uint64_t) le32(buf + 16) << 32);
+        uint32_t size = le32(buf + 20);
+        uint16_t nameLen = buf[24] | (buf[25] << 8);
+        if (26u + nameLen + size > (uint32_t) len) {
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            continue;
+        }
+        if (!(flags & 1) || !id || id == muted) {
+            stop();
+            if (tls) close();
+            vTaskDelay(pdMS_TO_TICKS(link.remote ? 4000 : 1500));
+            continue;
+        }
+        std::string title((const char *) buf + 26, nameLen);
+        bool changed = false;
+        if (id != session) {
+            session = id;
+            clip = flags & 2;
+            announce = flags & 8;
+            eof = false;
+            board::streamBegin(clip, vol);
+            WiFi.setSleep(false);
+            changed = true;
+        }
+        if (vol != volume || title != name || changed) {
+            volume = vol;
+            name = title;
+            board::streamSetVolume(vol);
+            radioEvent(true, name, announce, vol);
+        }
+        if (!peek || changed) {
+            board::streamWrite(buf + 26 + nameLen, size);
+            pos = at + size;
+            if (flags & 4) {
+                eof = true;
+                board::streamEnd();
+            }
+        }
+        uint32_t wait = peek ? 800 : size >= ROUND_AUDIO_RATE * 4 ? 10 : 400;
+        vTaskDelay(pdMS_TO_TICKS(wait));
+    }
+}
+
 void task(void *)
 {
     WiFi.persistent(false);
@@ -567,7 +765,10 @@ void begin()
     bootLogo = logoHash.length() ? readFile("/logo") : std::string();
     bootName = s(devName);
     xTaskCreatePinnedToCore(task, "net", 16384, nullptr, 1, nullptr, 0);
+    if (board::streamAvailable()) xTaskCreatePinnedToCore(radioTask, "radio", 12288, nullptr, 2, nullptr, 0);
 }
+
+void muteRadio() { radioMuted = true; }
 
 void post(uint32_t id, const std::string &payload) { Job j{JobKind::Post}; j.id = id; j.a = payload; queue(std::move(j)); }
 void loadPlans(bool refresh) { Job j{JobKind::Plans}; j.flag = refresh; queue(std::move(j)); }
