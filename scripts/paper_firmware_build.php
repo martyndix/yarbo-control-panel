@@ -57,6 +57,7 @@ $watchFiles = [
     $root . '/src/YarboPaperDevice.php',
     $root . '/firmware/papermono/src/version.h',
     $root . '/firmware/papercolor/src/version.h',
+    $root . '/firmware/round/src/version.h',
 ];
 
 while (true) {

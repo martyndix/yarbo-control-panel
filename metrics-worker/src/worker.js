@@ -31,6 +31,13 @@ export default {
   },
 };
 
+// Separate table so existing databases pick up Round counts without a migration.
+async function ensureRoundTable(env) {
+  await env.DB.prepare(
+    'CREATE TABLE IF NOT EXISTS install_round (id TEXT PRIMARY KEY, round INTEGER NOT NULL DEFAULT 0)'
+  ).run();
+}
+
 async function ping(request, env) {
   let body;
   try {
@@ -77,6 +84,14 @@ async function ping(request, env) {
     )
     .run();
 
+  await ensureRoundTable(env);
+  await env.DB.prepare(
+    `INSERT INTO install_round (id, round) VALUES (?, ?)
+     ON CONFLICT(id) DO UPDATE SET round = excluded.round`
+  )
+    .bind(id, intCount(paper.round))
+    .run();
+
   return json({ ok: true });
 }
 
@@ -105,6 +120,11 @@ async function stats(request, url, env) {
   )
     .bind(now - 7 * day, now - 30 * day)
     .first();
+
+  await ensureRoundTable(env);
+  const roundRow = await env.DB.prepare(
+    'SELECT COUNT(*) AS n FROM install_round WHERE round > 0'
+  ).first();
 
   const versions = await env.DB.prepare(
     `SELECT version, COUNT(*) AS n FROM installs GROUP BY version ORDER BY n DESC, version`
@@ -150,6 +170,7 @@ async function stats(request, url, env) {
     <div class="card"><div class="n">${Number(totals?.vestaboard || 0)}</div>Vestaboard</div>
     <div class="card"><div class="n">${Number(totals?.papermono || 0)}</div>PaperMono</div>
     <div class="card"><div class="n">${Number(totals?.papercolor || 0)}</div>Paper Colour</div>
+    <div class="card"><div class="n">${Number(roundRow?.n || 0)}</div>Round</div>
   </div>
   <div class="grid">
     <div class="card"><div class="n">${Number(totals?.linux || 0)}</div>Linux / Pi</div>

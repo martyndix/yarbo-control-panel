@@ -11,3 +11,8 @@ CREATE TABLE IF NOT EXISTS installs (
   first_seen INTEGER NOT NULL,
   last_seen INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS install_round (
+  id TEXT PRIMARY KEY,
+  round INTEGER NOT NULL DEFAULT 0
+);

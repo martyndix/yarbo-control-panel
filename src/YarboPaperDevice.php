@@ -8,17 +8,23 @@ require_once __DIR__ . '/YarboPaperRemote.php';
 
 /**
  * Paper companion devices: pairing tokens, compact status, USB flash.
- * Hardware: M5Stack PaperMono SKU C153, or PaperColor (Spectra 6, no touch).
+ * Hardware: M5Stack PaperMono SKU C153, PaperColor (Spectra 6, no touch),
+ * or the Round 1.75 inch AMOLED (ESP32-S3-Touch-AMOLED-1.75 / 1.75C).
  */
 final class YarboPaperDevice
 {
     public const KIND_MONO = 'papermono';
     public const KIND_COLOR = 'papercolor';
+    public const KIND_ROUND = 'round';
     public const KIND_WEB = 'web';
     public const WEB_CLIENT_ID = 'web';
     public const FIRMWARE_VERSION = '0.1.98';
     public const MENU_LABEL_MAX = 20;
     public const FIRMWARE_VERSION_COLOR = '0.2.31-colour';
+    public const FIRMWARE_VERSION_ROUND = '1.0.0-round';
+    public const ROUND_LOGO_EDGE = 160;
+    public const ROUND_QUICK_REPLIES_MAX = 6;
+    public const ROUND_QUICK_REPLY_CHARS = 60;
     public const OTA_ONLINE_MONO_S = 120;
     public const OTA_ONLINE_COLOR_S = 180;
     public const OTA_PENDING_TTL_S = 900;
@@ -34,7 +40,54 @@ final class YarboPaperDevice
     public const FIRMWARE_RELATIVE_COLOR = 'firmware/papercolor/.pio/build/papercolor/firmware.bin';
     public const FIRMWARE_FACTORY_RELATIVE = 'firmware/papermono/.pio/build/papermono/firmware-factory.bin';
     public const FIRMWARE_FACTORY_RELATIVE_COLOR = 'firmware/papercolor/.pio/build/papercolor/firmware-factory.bin';
+    public const FIRMWARE_RELATIVE_ROUND = 'firmware/round/.pio/build/round/firmware.bin';
+    public const FIRMWARE_FACTORY_RELATIVE_ROUND = 'firmware/round/.pio/build/round/firmware-factory.bin';
     public const AUTO_BUILD_LOCK_MAX_S = 2400;
+
+    /**
+     * One row per hardware companion. auto_build 'when_used' only compiles in the
+     * background once that kind is paired or has been built before.
+     *
+     * @var array<string, array{label: string, version: string, dir: string, env: ?string, bin: string, factory: string, pio: string, auto_build: string, online_s: int, hold: string}>
+     */
+    public const HARDWARE = [
+        self::KIND_MONO => [
+            'label' => 'PaperMono',
+            'version' => self::FIRMWARE_VERSION,
+            'dir' => 'firmware/papermono',
+            'env' => null,
+            'bin' => self::FIRMWARE_RELATIVE,
+            'factory' => self::FIRMWARE_FACTORY_RELATIVE,
+            'pio' => 'pio run -d firmware/papermono',
+            'auto_build' => 'always',
+            'online_s' => self::OTA_ONLINE_MONO_S,
+            'hold' => 'about 2 seconds',
+        ],
+        self::KIND_COLOR => [
+            'label' => 'Paper Colour',
+            'version' => self::FIRMWARE_VERSION_COLOR,
+            'dir' => 'firmware/papercolor',
+            'env' => 'papercolor',
+            'bin' => self::FIRMWARE_RELATIVE_COLOR,
+            'factory' => self::FIRMWARE_FACTORY_RELATIVE_COLOR,
+            'pio' => 'pio run -e papercolor -d firmware/papercolor',
+            'auto_build' => 'always',
+            'online_s' => self::OTA_ONLINE_COLOR_S,
+            'hold' => 'about 3 seconds',
+        ],
+        self::KIND_ROUND => [
+            'label' => 'Round',
+            'version' => self::FIRMWARE_VERSION_ROUND,
+            'dir' => 'firmware/round',
+            'env' => 'round',
+            'bin' => self::FIRMWARE_RELATIVE_ROUND,
+            'factory' => self::FIRMWARE_FACTORY_RELATIVE_ROUND,
+            'pio' => 'pio run -e round -d firmware/round',
+            'auto_build' => 'when_used',
+            'online_s' => self::OTA_ONLINE_MONO_S,
+            'hold' => 'about 2 seconds',
+        ],
+    ];
 
     public function __construct(private readonly string $projectRoot)
     {
@@ -57,20 +110,30 @@ final class YarboPaperDevice
 
     public function firmwarePath(?string $kind = null): string
     {
-        $relative = $this->normalizeKind($kind) === self::KIND_COLOR
-            ? self::FIRMWARE_RELATIVE_COLOR
-            : self::FIRMWARE_RELATIVE;
+        return $this->projectRoot . '/' . $this->hardware($kind)['bin'];
+    }
 
-        return $this->projectRoot . '/' . $relative;
+    /**
+     * @return array{label: string, version: string, dir: string, env: ?string, bin: string, factory: string, pio: string, auto_build: string, online_s: int, hold: string}
+     */
+    public function hardware(?string $kind = null): array
+    {
+        return self::HARDWARE[$this->normalizeKind($kind)] ?? self::HARDWARE[self::KIND_MONO];
+    }
+
+    public function firmwareFilename(?string $kind = null): string
+    {
+        $kind = $this->normalizeKind($kind);
+        if (!isset(self::HARDWARE[$kind])) {
+            $kind = self::KIND_MONO;
+        }
+
+        return $kind . '-' . self::HARDWARE[$kind]['version'] . '.bin';
     }
 
     public function firmwareFlashPath(?string $kind = null): string
     {
-        $relative = $this->normalizeKind($kind) === self::KIND_COLOR
-            ? self::FIRMWARE_FACTORY_RELATIVE_COLOR
-            : self::FIRMWARE_FACTORY_RELATIVE;
-
-        return $this->projectRoot . '/' . $relative;
+        return $this->projectRoot . '/' . $this->hardware($kind)['factory'];
     }
 
     public function firmwareAvailable(?string $kind = null): bool
@@ -98,6 +161,26 @@ final class YarboPaperDevice
     /**
      * @return array<string, mixed>
      */
+    private function firmwareDashboard(): array
+    {
+        $out = [];
+        foreach (self::HARDWARE as $kind => $hw) {
+            $out[$kind] = [
+                'label' => $hw['label'],
+                'version' => $hw['version'],
+                'built' => $this->firmwareAvailable($kind),
+                'needs_build' => $this->firmwareNeedsBuild($kind),
+                'path' => $hw['bin'],
+                'pio' => $hw['pio'],
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
     public function dashboard(): array
     {
         return [
@@ -105,28 +188,12 @@ final class YarboPaperDevice
             'firmware_version' => self::FIRMWARE_VERSION,
             'firmware_built' => $this->firmwareAvailable(self::KIND_MONO),
             'firmware_path' => self::FIRMWARE_RELATIVE,
-            'firmware' => [
-                self::KIND_MONO => [
-                    'label' => 'PaperMono',
-                    'version' => self::FIRMWARE_VERSION,
-                    'built' => $this->firmwareAvailable(self::KIND_MONO),
-                    'needs_build' => $this->firmwareNeedsBuild(self::KIND_MONO),
-                    'path' => self::FIRMWARE_RELATIVE,
-                    'pio' => 'pio run -d firmware/papermono',
-                ],
-                self::KIND_COLOR => [
-                    'label' => 'Paper Colour',
-                    'version' => self::FIRMWARE_VERSION_COLOR,
-                    'built' => $this->firmwareAvailable(self::KIND_COLOR),
-                    'needs_build' => $this->firmwareNeedsBuild(self::KIND_COLOR),
-                    'path' => self::FIRMWARE_RELATIVE_COLOR,
-                    'pio' => 'pio run -e papercolor -d firmware/papercolor',
-                ],
-            ],
+            'firmware' => $this->firmwareDashboard(),
             'auto_build' => $this->autoBuildPublic(),
             'devices' => $this->publicTablets(),
             'web_client' => $this->publicDevice($this->webClient()),
             'prefs' => $this->publicPrefs(),
+            'round_defaults' => $this->defaultRoundPrefs(),
             'paper_remote' => (new YarboPaperRemote($this->projectRoot))->publicView(),
             'suggested_panel_url' => YarboPaperRemote::suggestLanPanelUrl(),
         ] + $this->logoPublicView();
@@ -157,9 +224,38 @@ final class YarboPaperDevice
             'error' => isset($status['error']) && is_string($status['error'])
                 ? $status['error']
                 : null,
-            'needed' => $this->firmwareNeedsBuild(self::KIND_MONO)
-                || $this->firmwareNeedsBuild(self::KIND_COLOR),
+            'needed' => $this->staleAutoBuildKinds() !== [],
         ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function staleAutoBuildKinds(): array
+    {
+        $paired = null;
+        $out = [];
+        foreach (self::HARDWARE as $kind => $hw) {
+            if ($hw['auto_build'] === 'when_used' && !$this->firmwareAvailable($kind)) {
+                if ($paired === null) {
+                    $paired = [];
+                    $store = is_file($this->storePath()) ? $this->decodeStoreFile($this->storePath()) : null;
+                    foreach ($store['devices'] ?? [] as $device) {
+                        if (is_array($device)) {
+                            $paired[$this->deviceKind($device)] = true;
+                        }
+                    }
+                }
+                if (!isset($paired[$kind])) {
+                    continue;
+                }
+            }
+            if ($this->firmwareNeedsBuild($kind)) {
+                $out[] = $kind;
+            }
+        }
+
+        return $out;
     }
 
     /**
@@ -169,19 +265,13 @@ final class YarboPaperDevice
      */
     public function queueAutoBuild(): array
     {
-        $needed = [];
-        if ($this->firmwareNeedsBuild(self::KIND_MONO)) {
-            $needed[] = self::KIND_MONO;
-        }
-        if ($this->firmwareNeedsBuild(self::KIND_COLOR)) {
-            $needed[] = self::KIND_COLOR;
-        }
+        $needed = $this->staleAutoBuildKinds();
         if ($needed === []) {
             return [
                 'ok' => true,
                 'queued' => false,
                 'needed' => false,
-                'message' => 'PaperMono and Paper Colour firmware binaries are current.',
+                'message' => 'Companion firmware binaries are current.',
                 'auto_build' => $this->autoBuildPublic(),
             ] + $this->dashboard();
         }
@@ -249,17 +339,11 @@ final class YarboPaperDevice
             ];
         }
 
-        $kinds = [];
-        if ($this->firmwareNeedsBuild(self::KIND_MONO)) {
-            $kinds[] = self::KIND_MONO;
-        }
-        if ($this->firmwareNeedsBuild(self::KIND_COLOR)) {
-            $kinds[] = self::KIND_COLOR;
-        }
+        $kinds = $this->staleAutoBuildKinds();
         if ($kinds === []) {
             $this->writeAutoBuildStatus([
                 'state' => 'idle',
-                'message' => 'PaperMono and Paper Colour firmware binaries are current.',
+                'message' => 'Companion firmware binaries are current.',
                 'kinds' => [],
                 'error' => null,
             ]);
@@ -312,7 +396,7 @@ final class YarboPaperDevice
             }
             $labels = array_map([$this, 'kindLabel'], $built !== [] ? $built : $kinds);
             $message = $built === []
-                ? 'PaperMono and Paper Colour firmware binaries are current.'
+                ? 'Companion firmware binaries are current.'
                 : implode(' and ', $labels) . ' firmware built automatically.';
             $this->writeAutoBuildStatus([
                 'state' => 'done',
@@ -390,12 +474,122 @@ final class YarboPaperDevice
         if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) {
             return ['ok' => false, 'error' => 'Could not create the data folder.'];
         }
+        return $this->saveLogoBytes($raw);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function saveLogoBytes(string $raw): array
+    {
         $saved = $this->writeLogoPng($raw);
         if ($saved !== null) {
             return ['ok' => false, 'error' => $saved];
         }
+        $this->writeRoundLogoPng($raw);
 
         return ['ok' => true, 'message' => 'Logo saved. The tablet picks it up on the next poll.'] + $this->logoPublicView();
+    }
+
+    public function roundLogoPath(): string
+    {
+        return $this->projectRoot . '/data/round-logo.png';
+    }
+
+    /** Round devices get the transparent logo; older uploads fall back to the shared one. */
+    public function logoPathForKind(?string $kind): string
+    {
+        if ($this->normalizeKind($kind) === self::KIND_ROUND && is_file($this->roundLogoPath())) {
+            return $this->roundLogoPath();
+        }
+
+        return $this->logoPath();
+    }
+
+    public function logoHashForKind(?string $kind): string
+    {
+        $path = $this->logoPathForKind($kind);
+        if (!is_file($path) || filesize($path) < 8) {
+            return '';
+        }
+        $hash = hash_file('sha256', $path);
+
+        return is_string($hash) ? $hash : '';
+    }
+
+    private function writeRoundLogoPng(string $raw): void
+    {
+        $path = $this->roundLogoPath();
+        if (is_file($path)) {
+            @unlink($path);
+        }
+        if (!function_exists('imagecreatefromstring')) {
+            if (str_starts_with($raw, "\x89PNG\r\n\x1a\n")) {
+                @file_put_contents($path, $raw);
+            }
+
+            return;
+        }
+        $src = @imagecreatefromstring($raw);
+        if ($src === false) {
+            return;
+        }
+        $sw = imagesx($src);
+        $sh = imagesy($src);
+        $box = self::ROUND_LOGO_EDGE;
+        $scale = min($box / max(1, $sw), $box / max(1, $sh));
+        $dw = max(1, (int) round($sw * $scale));
+        $dh = max(1, (int) round($sh * $scale));
+        $dst = imagecreatetruecolor($box, $box);
+        if ($dst === false) {
+            imagedestroy($src);
+
+            return;
+        }
+        imagealphablending($dst, false);
+        imagesavealpha($dst, true);
+        imagefilledrectangle($dst, 0, 0, $box - 1, $box - 1, imagecolorallocatealpha($dst, 0, 0, 0, 127));
+        imagecopyresampled($dst, $src, intdiv($box - $dw, 2), intdiv($box - $dh, 2), 0, 0, $dw, $dh, $sw, $sh);
+        imagedestroy($src);
+        imagepng($dst, $path, 6);
+        imagedestroy($dst);
+    }
+
+    /**
+     * Raw RGB565 pixels composited on black, so the Round firmware needs no PNG decoder.
+     * Layout: 'RLG1', uint16 LE width, uint16 LE height, then width*height uint16 LE pixels.
+     */
+    public function roundLogoPixels(): ?string
+    {
+        $path = $this->logoPathForKind(self::KIND_ROUND);
+        if (!is_file($path) || !function_exists('imagecreatefrompng')) {
+            return null;
+        }
+        $img = @imagecreatefrompng($path);
+        if ($img === false) {
+            return null;
+        }
+        if (!imageistruecolor($img)) {
+            imagepalettetotruecolor($img);
+        }
+        $w = imagesx($img);
+        $h = imagesy($img);
+        $out = 'RLG1' . pack('vv', $w, $h);
+        for ($y = 0; $y < $h; $y++) {
+            $row = '';
+            for ($x = 0; $x < $w; $x++) {
+                $c = imagecolorat($img, $x, $y);
+                $alpha = 127 - (($c >> 24) & 0x7F);
+                $r = intdiv((($c >> 16) & 0xFF) * $alpha, 127);
+                $g = intdiv((($c >> 8) & 0xFF) * $alpha, 127);
+                $b = intdiv(($c & 0xFF) * $alpha, 127);
+                $row .= pack('v', (($r >> 3) << 11) | (($g >> 2) << 5) | ($b >> 3));
+            }
+            $out .= $row;
+        }
+        imagedestroy($img);
+
+        return $out;
     }
 
     /**
@@ -403,9 +597,10 @@ final class YarboPaperDevice
      */
     public function clearLogo(): array
     {
-        $path = $this->logoPath();
-        if (is_file($path)) {
-            @unlink($path);
+        foreach ([$this->logoPath(), $this->roundLogoPath()] as $path) {
+            if (is_file($path)) {
+                @unlink($path);
+            }
         }
 
         return ['ok' => true, 'message' => 'Logo removed.'] + $this->logoPublicView();
@@ -583,7 +778,7 @@ final class YarboPaperDevice
 
     public function isHardwareKind(string $kind): bool
     {
-        return $kind === self::KIND_MONO || $kind === self::KIND_COLOR;
+        return isset(self::HARDWARE[$kind]);
     }
 
     /**
@@ -598,7 +793,7 @@ final class YarboPaperDevice
         }
         $name = trim((string) ($input['name'] ?? ''));
         if ($name === '') {
-            $name = $kind === self::KIND_COLOR ? 'Paper Colour' : 'PaperMono';
+            $name = $this->hardware($kind)['label'];
         }
         $device = [
             'id' => bin2hex(random_bytes(4)),
@@ -683,7 +878,7 @@ final class YarboPaperDevice
             if (!$this->firmwareReadyForOta($kind)) {
                 return [
                     'ok' => false,
-                    'error' => 'Build ' . $this->kindLabel($kind) . ' firmware on the E-paper page first, then press Update. A stale or missing binary cannot be pushed over Wi-Fi.',
+                    'error' => 'Build ' . $this->kindLabel($kind) . ' firmware on the Companions page first, then press Update. A stale or missing binary cannot be pushed over Wi-Fi.',
                 ];
             }
             if (!$this->deviceIsOnline($device)) {
@@ -823,7 +1018,7 @@ final class YarboPaperDevice
         if ($kind === self::KIND_WEB) {
             return true;
         }
-        $window = $kind === self::KIND_COLOR ? self::OTA_ONLINE_COLOR_S : self::OTA_ONLINE_MONO_S;
+        $window = $this->hardware($kind)['online_s'];
 
         return (time() - $ts) <= $window;
     }
@@ -918,6 +1113,141 @@ final class YarboPaperDevice
         $this->save($store);
 
         return ['ok' => true, 'prefs' => $this->publicPrefs($store['prefs'])];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function roundAccents(): array
+    {
+        return ['mint', 'blue', 'purple', 'amber', 'coral', 'white'];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function defaultRoundPrefs(): array
+    {
+        $prefs = $this->defaultPrefs();
+        $prefs['light_off_s'] = 30;
+        $prefs['lock_after_s'] = 60;
+        $prefs['brightness'] = 70;
+        $prefs['lock_screen'] = 'both';
+        $prefs['menu_labels'] = [
+            'robots' => 'Robots',
+            'note' => 'Note',
+            'powerwall' => 'Power',
+            'radio' => 'Mail',
+            'device' => 'Device',
+            'house' => 'House',
+            'heat' => 'Heat',
+            'access' => 'Access',
+        ];
+        $prefs['menu_order'] = ['robots', 'note', 'powerwall', 'radio', 'device', 'heat', 'access', 'house'];
+
+        return $prefs + [
+            'lift_to_wake' => true,
+            'accent' => 'mint',
+            'rotation' => 0,
+            'volume' => 60,
+            'touch_clicks' => false,
+            'quiet_night' => true,
+            'quick_replies' => ['On my way', 'OK', 'Yes', 'No', 'Call me'],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function normalizeRoundPrefs(array $input): array
+    {
+        $defaults = $this->defaultRoundPrefs();
+        $merged = $input + $defaults;
+        $labels = is_array($merged['menu_labels']) ? $merged['menu_labels'] : [];
+        foreach ($defaults['menu_labels'] as $key => $fallback) {
+            if (trim((string) ($labels[$key] ?? '')) === '') {
+                $labels[$key] = $fallback;
+            }
+        }
+        $merged['menu_labels'] = $labels;
+        $out = $this->normalizePrefs($merged);
+        $out['brightness'] = max(5, min(100, (int) $out['brightness']));
+        $out['vestaboard_viewer'] = false;
+        $out['timezone'] = '';
+        $bool = static function (mixed $value): bool {
+            if (is_bool($value)) {
+                return $value;
+            }
+
+            return in_array(strtolower(trim((string) $value)), ['1', 'true', 'yes', 'on'], true);
+        };
+        $accent = strtolower(trim((string) $merged['accent']));
+        $rotation = (int) $merged['rotation'];
+        $replies = $merged['quick_replies'];
+        if (is_string($replies)) {
+            $replies = preg_split('/\r?\n/', $replies) ?: [];
+        }
+        $clean = [];
+        foreach (is_array($replies) ? $replies : [] as $reply) {
+            $reply = trim((string) preg_replace('/[\x00-\x1F\x7F]/', ' ', (string) $reply));
+            if ($reply === '') {
+                continue;
+            }
+            $reply = function_exists('mb_substr')
+                ? mb_substr($reply, 0, self::ROUND_QUICK_REPLY_CHARS)
+                : substr($reply, 0, self::ROUND_QUICK_REPLY_CHARS);
+            $clean[] = $reply;
+            if (count($clean) >= self::ROUND_QUICK_REPLIES_MAX) {
+                break;
+            }
+        }
+
+        return $out + [
+            'lift_to_wake' => $bool($merged['lift_to_wake']),
+            'accent' => in_array($accent, self::roundAccents(), true) ? $accent : 'mint',
+            'rotation' => in_array($rotation, [0, 90, 180, 270], true) ? $rotation : 0,
+            'volume' => max(0, min(100, (int) $merged['volume'])),
+            'touch_clicks' => $bool($merged['touch_clicks']),
+            'quiet_night' => $bool($merged['quiet_night']),
+            'quick_replies' => $clean,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $device
+     * @return array<string, mixed>
+     */
+    public function roundPrefsFor(array $device): array
+    {
+        return $this->normalizeRoundPrefs(is_array($device['round_prefs'] ?? null) ? $device['round_prefs'] : []);
+    }
+
+    /**
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function saveRoundPrefs(string $id, array $input): array
+    {
+        $id = trim($id);
+        $store = $this->load();
+        foreach ($store['devices'] as &$device) {
+            if (!is_array($device) || $id === '' || (string) ($device['id'] ?? '') !== $id) {
+                continue;
+            }
+            if ($this->deviceKind($device) !== self::KIND_ROUND) {
+                return ['ok' => false, 'error' => 'That device is not a Round companion.'];
+            }
+            $device['round_prefs'] = $this->normalizeRoundPrefs($input + $this->roundPrefsFor($device));
+            $saved = $device;
+            unset($device);
+            $this->save($store);
+
+            return ['ok' => true, 'device' => $this->publicDevice($saved), 'round_prefs' => $saved['round_prefs']];
+        }
+        unset($device);
+
+        return ['ok' => false, 'error' => 'Device not found'];
     }
 
     /**
@@ -1461,6 +1791,21 @@ final class YarboPaperDevice
             $out['menu_visible']['heat'] = false;
         }
         $out['vestaboard_viewer'] = !empty($out['vestaboard_viewer']) && !empty($out['vestaboard_enabled']);
+        if (is_array($forDevice) && $this->deviceKind($forDevice) === self::KIND_ROUND) {
+            $hash = $this->logoHashForKind(self::KIND_ROUND);
+            $out['logo_hash'] = $hash;
+            $out['logo_set'] = $hash !== '';
+            $out['logo_url'] = $hash !== '' ? '/api/device.php?action=logo&v=' . substr($hash, 0, 16) : null;
+            if (!isset($out['clock_epoch'])) {
+                $tz = new \DateTimeZone(date_default_timezone_get() ?: 'UTC');
+                $now = new \DateTimeImmutable('now', $tz);
+                $out['clock_tz'] = $tz->getName();
+                $out['clock_local'] = $now->format('H:i');
+                $out['clock_date'] = $now->format('D j M');
+                $out['clock_epoch'] = $now->getTimestamp();
+                $out['clock_offset'] = $now->getOffset();
+            }
+        }
 
         return $out;
     }
@@ -1575,6 +1920,18 @@ final class YarboPaperDevice
         $store = $this->load();
         $prefs = $this->normalizePrefs($store['prefs']);
         $id = (string) ($forDevice['id'] ?? '');
+        if (is_array($forDevice) && $this->deviceKind($forDevice) === self::KIND_ROUND) {
+            $stored = $forDevice;
+            foreach ($store['devices'] as $device) {
+                if (is_array($device) && (string) ($device['id'] ?? '') === $id) {
+                    $stored = $device;
+                    break;
+                }
+            }
+            $round = $this->roundPrefsFor($stored);
+            $round['timezone'] = $prefs['timezone'];
+            $prefs = $round;
+        }
         $name = (string) ($forDevice['name'] ?? '');
         $web = [];
         $others = [];
@@ -2612,10 +2969,11 @@ final class YarboPaperDevice
 
         $dir = $this->firmwareDir($kind);
         $cmd = [$this->pioBin(), 'run', '-d', $dir];
-        if ($kind === self::KIND_COLOR) {
-            $cmd = [$this->pioBin(), 'run', '-e', 'papercolor', '-d', $dir];
+        $env = $this->hardware($kind)['env'];
+        if ($env !== null) {
+            $cmd = [$this->pioBin(), 'run', '-e', $env, '-d', $dir];
         }
-        $result = $this->runProcess($cmd, 900.0, $this->pioEnv());
+        $result = $this->runProcess($cmd, $kind === self::KIND_ROUND ? 1150.0 : 900.0, $this->pioEnv());
         $log = (string) ($result['log'] ?? '');
         if (!($result['ok'] ?? false) || !$this->firmwareAvailable($kind) || !$this->firmwareFlashAvailable($kind)) {
             $detail = trim((string) ($result['error'] ?? ''));
@@ -2806,9 +3164,9 @@ final class YarboPaperDevice
         $panelUrl = rtrim(trim((string) ($input['panel_url'] ?? '')), '/');
         $name = trim((string) ($input['name'] ?? ''));
         if ($name === '') {
-            $name = $kind === self::KIND_COLOR ? 'Paper Colour' : 'PaperMono';
+            $name = $this->hardware($kind)['label'];
         }
-        $label = $kind === self::KIND_COLOR ? 'Paper Colour' : 'PaperMono';
+        $label = $this->hardware($kind)['label'];
 
         if ($port === '') {
             return ['ok' => false, 'error' => 'Select the USB serial port for the ' . $label . '.'];
@@ -2865,7 +3223,7 @@ final class YarboPaperDevice
         $token = trim((string) ($input['token'] ?? ''));
         $name = trim((string) ($input['name'] ?? ''));
         if ($name === '') {
-            $name = $kind === self::KIND_COLOR ? 'Paper Colour' : 'PaperMono';
+            $name = $this->hardware($kind)['label'];
         }
 
         if ($port === '' || $ssid === '' || $panelUrl === '') {
@@ -2917,7 +3275,7 @@ final class YarboPaperDevice
         $panelUrl = rtrim(trim((string) ($input['panel_url'] ?? '')), '/');
         $name = trim((string) ($input['name'] ?? ''));
         if ($name === '') {
-            $name = $kind === self::KIND_COLOR ? 'Paper Colour' : 'PaperMono';
+            $name = $this->hardware($kind)['label'];
         }
         $label = $this->kindLabel($kind);
 
@@ -3076,10 +3434,28 @@ final class YarboPaperDevice
     private function setupKitReadme(string $kind, array $config): string
     {
         $label = $this->kindLabel($kind);
-        $hold = $kind === self::KIND_COLOR ? 'about 3 seconds' : 'about 2 seconds';
+        $hold = $this->hardware($kind)['hold'];
         $name = (string) ($config['name'] ?? $label);
         $url = (string) ($config['panel_url'] ?? '');
         $ssid = (string) ($config['ssid'] ?? '');
+
+        if ($kind === self::KIND_ROUND) {
+            return $label . " USB setup kit\n"
+                . "Device: {$name}\n"
+                . "Site Wi-Fi: {$ssid}\n"
+                . "Panel URL: {$url}\n"
+                . "\n"
+                . "This zip holds the firmware, the site Wi-Fi password, and the pairing token.\n"
+                . "Keep it private. Do not email it.\n"
+                . "\n"
+                . "Unzip the whole folder and keep firmware.bin, config.json, flash.py, and this file together.\n"
+                . "1. Plug the Round device in by USB-C.\n"
+                . "2. Mac: python3 flash.py   Windows: py flash.py\n"
+                . "3. If flashing cannot connect, hold BOOT while plugging in USB-C and run it again.\n"
+                . "4. If it flashed but loops No CFG_OK yet: python3 flash.py --wifi-only\n"
+                . "\n"
+                . "Later firmware updates go over Wi-Fi from Settings → Companions.\n";
+        }
 
         return $label . " USB setup kit\n"
             . "Tablet: {$name}\n"
@@ -3119,7 +3495,7 @@ final class YarboPaperDevice
 
     private function setupKitFilename(string $kind, string $name, string $version): string
     {
-        $prefix = $kind === self::KIND_COLOR ? 'papercolor' : 'papermono';
+        $prefix = $this->isHardwareKind($kind) ? $kind : self::KIND_MONO;
         $slug = strtolower((string) preg_replace('/[^a-zA-Z0-9]+/', '-', $name));
         $slug = trim($slug, '-');
         if ($slug === '') {
@@ -3341,9 +3717,7 @@ final class YarboPaperDevice
 
     public function firmwareDir(?string $kind = null): string
     {
-        return $this->normalizeKind($kind) === self::KIND_COLOR
-            ? $this->projectRoot . '/firmware/papercolor'
-            : $this->projectRoot . '/firmware/papermono';
+        return $this->projectRoot . '/' . $this->hardware($kind)['dir'];
     }
 
     private function pioBin(): string
@@ -3482,6 +3856,9 @@ final class YarboPaperDevice
         if (in_array($value, ['papercolor', 'papercolour', 'color', 'colour'], true)) {
             return self::KIND_COLOR;
         }
+        if (in_array($value, ['round', 'amoled', 'roundamoled'], true)) {
+            return self::KIND_ROUND;
+        }
         if (in_array($value, ['web', 'desktop', 'browser', 'panel'], true)) {
             return self::KIND_WEB;
         }
@@ -3492,14 +3869,11 @@ final class YarboPaperDevice
     public function kindLabel(string $kind): string
     {
         $kind = $this->normalizeKind($kind);
-        if ($kind === self::KIND_COLOR) {
-            return 'Paper Colour';
-        }
         if ($kind === self::KIND_WEB) {
             return 'Desktop';
         }
 
-        return 'PaperMono';
+        return $this->hardware($kind)['label'];
     }
 
     public function firmwareVersionForKind(?string $kind): string
@@ -3508,9 +3882,7 @@ final class YarboPaperDevice
             return '';
         }
 
-        return $this->normalizeKind($kind) === self::KIND_COLOR
-            ? self::FIRMWARE_VERSION_COLOR
-            : self::FIRMWARE_VERSION;
+        return $this->hardware($kind)['version'];
     }
 
     /**
@@ -3539,6 +3911,9 @@ final class YarboPaperDevice
         $fw = strtolower($fw);
         if ($fw === '') {
             return null;
+        }
+        if (str_contains($fw, 'round')) {
+            return self::KIND_ROUND;
         }
         if (str_contains($fw, 'color') || str_contains($fw, 'colour')) {
             return self::KIND_COLOR;
@@ -3788,6 +4163,9 @@ final class YarboPaperDevice
             'battery_label' => $battery !== null ? $battery . '%' : '—',
             'charging_label' => !$hasPower ? '—' : ($charging ? 'Charging' : 'Not charging'),
         ];
+        if ($kind === self::KIND_ROUND) {
+            $row['round_prefs'] = $this->roundPrefsFor($device);
+        }
         if ($includeToken) {
             $row['token'] = (string) ($device['token'] ?? '');
         }

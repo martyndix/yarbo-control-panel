@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""USB helper for M5Stack PaperMono and Paper Colour: list ports, flash firmware, push Wi-Fi config."""
+"""USB helper for M5Stack PaperMono, Paper Colour and Round: list ports, flash firmware, push Wi-Fi config."""
 
 from __future__ import annotations
 
@@ -14,13 +14,17 @@ from pathlib import Path
 ROOT = Path(os.environ.get("PAPERMONO_ROOT") or Path(__file__).resolve().parents[1])
 KIND_MONO = "papermono"
 KIND_COLOR = "papercolor"
+KIND_ROUND = "round"
+KIND_LABELS = {KIND_MONO: "PaperMono", KIND_COLOR: "Paper Colour", KIND_ROUND: "Round"}
 FIRMWARE_BINS = {
     KIND_MONO: ROOT / "firmware" / "papermono" / ".pio" / "build" / "papermono" / "firmware.bin",
     KIND_COLOR: ROOT / "firmware" / "papercolor" / ".pio" / "build" / "papercolor" / "firmware.bin",
+    KIND_ROUND: ROOT / "firmware" / "round" / ".pio" / "build" / "round" / "firmware.bin",
 }
 PIO_HINTS = {
     KIND_MONO: "pip3 install platformio && pio run -d firmware/papermono",
     KIND_COLOR: "pip3 install platformio && pio run -e papercolor -d firmware/papercolor",
+    KIND_ROUND: "pip3 install platformio && pio run -e round -d firmware/round",
 }
 
 
@@ -28,6 +32,8 @@ def normalize_kind(kind: str | None) -> str:
     value = (kind or KIND_MONO).strip().lower().replace(" ", "")
     if value in ("papercolor", "papercolour", "color", "colour"):
         return KIND_COLOR
+    if value in ("round", "amoled", "roundamoled"):
+        return KIND_ROUND
     return KIND_MONO
 
 
@@ -499,12 +505,12 @@ def flash_firmware(port: str, kind: str = KIND_MONO) -> dict:
     kind = normalize_kind(kind)
     app = firmware_bin(kind)
     path = factory_bin(kind)
-    label = "Paper Colour" if kind == KIND_COLOR else "PaperMono"
+    label = KIND_LABELS[kind]
     if not path.is_file() or path.stat().st_size < 1024:
         return {
             "ok": False,
             "error": (
-                f"{label} USB factory image is not built yet. In Settings → E-paper companions click Build firmware, "
+                f"{label} USB factory image is not built yet. In Settings → Companions click Build firmware, "
                 f"or from the project root run: {PIO_HINTS[kind]}"
             ),
             "firmware_path": str(app),
