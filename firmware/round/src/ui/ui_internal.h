@@ -141,6 +141,17 @@ std::string pct(int v);
 std::string lower(std::string s);
 int chord(int y);
 
+/* Robot pictures */
+enum RobotPic { P_YARBO_MOWER, P_YARBO_SNOW, P_YARBO_BLOWER, P_YARBO_CORE, P_LYMOW, P_COUNT };
+enum PicSize { PS_HERO, PS_MID, PS_SMALL, PS_THUMB, PS_COUNT };
+struct RobotImage { const uint8_t *data; int w, h; };
+extern const RobotImage kRobotImages[P_COUNT][PS_COUNT];
+RobotPic yarboPic(const Model &m);
+lv_obj_t *robotPic(lv_obj_t *parent, RobotPic pic, PicSize size, int cx, int cy);
+void robotStage(lv_obj_t *parent, RobotPic pic, PicSize size, int cx, int cy, lv_color_t glow);
+
+void robotReadout(Ui::Impl &u, int y, int battery, const std::string &status, const std::string &detail, bool error, bool warn = false);
+
 /* Screens */
 void buildSetup(Ui::Impl &u);
 void buildUpdate(Ui::Impl &u);

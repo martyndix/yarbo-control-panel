@@ -154,10 +154,10 @@ int main(int argc, char **argv)
     pump(ui);
     save(out + "/lymow.ppm");
     size_t n = sent.size();
-    tap(ui, 107, 318);
+    tap(ui, 119, 338);
     check(sent.size() == n, "short tap does not start Lymow");
     pump(ui, 3000);
-    tap(ui, 107, 318, 1000);
+    tap(ui, 119, 338, 1000);
     check(sent.size() == n + 1 && sent.back().second.find("start") != std::string::npos, "hold starts Lymow");
 
     ui.impl->robotId = "vac1";
@@ -211,5 +211,20 @@ int main(int argc, char **argv)
     ui.radioChanged(false, "", false, 0);
     pump(ui);
     check(ui.screen() == S_LOCK, "finished announcement leaves radio screen");
+    struct { const char *head, *n, *status; RobotPic pic; } heads[] = {
+        {"Snow Blower", "yarbo_snow", "Clearing driveway", P_YARBO_SNOW},
+        {"Leaf Blower", "yarbo_blower", "Clearing patio", P_YARBO_BLOWER},
+        {"None", "yarbo_core", "Idle", P_YARBO_CORE}};
+    for (auto &h : heads) {
+        m.yarbo.head = h.head;
+        m.yarbo.status = h.status;
+        check(yarboPic(m) == h.pic, "Yarbo picture follows head");
+        ui.open(S_YARBO);
+        pump(ui);
+        save(out + "/" + h.n + ".ppm");
+    }
+    ui.showAlert(A_LYMOW);
+    pump(ui, 20);
+    save(out + "/alert_lymow.ppm");
     return failures ? 1 : 0;
 }

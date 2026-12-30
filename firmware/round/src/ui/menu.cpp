@@ -56,7 +56,9 @@ static void paint(MenuState *s)
     lv_label_set_text(s->name, u.m.prefs.labels[id].c_str());
     lv_label_set_text(s->sum, summary(u.m, id).c_str());
     lv_obj_clean(s->glyph);
-    lv_obj_center(icon(s->glyph, menuIcon(id), 44, u.th.accent));
+    if (id == M_ROBOTS && u.m.yarboOn) lv_obj_center(robotPic(s->glyph, yarboPic(u.m), PS_SMALL, 0, 0));
+    else if (id == M_ROBOTS && u.m.lymowOn) lv_obj_center(robotPic(s->glyph, P_LYMOW, PS_SMALL, 0, 0));
+    else lv_obj_center(icon(s->glyph, menuIcon(id), 44, u.th.accent));
 }
 
 static int nearest(MenuState *s, lv_point_t p)
@@ -125,7 +127,7 @@ void buildMenu(Ui::Impl &u)
         if (s->items[i] == M_MAIL && u.m.unread()) box(b, B - 18, 4, 14, 14, u.th.cyan, LV_RADIUS_CIRCLE);
         s->btns.push_back(b);
     }
-    s->glyph = clear(pad, CX - 30, 150, 60, 60);
+    s->glyph = clear(pad, CX - 50, 146, 100, 66);
     s->name = centered(pad, "", 218, 32, u.th.text, 230);
     s->sum = centered(pad, "", 264, 16, u.th.dim, 220);
     paint(s);
