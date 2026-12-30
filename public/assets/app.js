@@ -16405,8 +16405,16 @@ function applyPaperMonoKindUi(dashboard) {
     document.getElementById('papermono-color-extra')?.classList.toggle('hidden', kind !== 'papercolor');
     const isRound = kind === 'round';
     document.getElementById('round-extra')?.classList.toggle('hidden', !isRound);
-    document.getElementById('round-settings')?.classList.toggle('hidden', !isRound);
-    document.getElementById('paper-shared-settings')?.classList.toggle('hidden', isRound);
+    const roundSettings = document.getElementById('round-settings');
+    roundSettings?.classList.toggle('hidden', !isRound);
+    const roundFold = document.getElementById('round-settings-heading')?.closest('.settings-fold');
+    roundFold?.classList.toggle('hidden', !isRound);
+    if (isRound && roundFold && roundFold.dataset.shown !== '1') setSettingsFoldOpen(roundFold, true);
+    if (roundFold) roundFold.dataset.shown = isRound ? '1' : '0';
+    const shared = document.getElementById('paper-shared-settings');
+    shared?.classList.toggle('hidden', isRound);
+    const sharedTitle = shared?.closest('.settings-fold')?.querySelector('.settings-fold-title');
+    if (sharedTitle) sharedTitle.textContent = isRound ? 'Flash and setup kit' : 'Companion settings';
     document.getElementById('paper-preview-fold')?.classList.toggle('hidden', isRound);
     placeRoundTimezone(isRound);
     if (isRound) syncRoundSettings(dashboard);
@@ -16554,7 +16562,9 @@ function editRoundDevice(id) {
     roundDeviceId = id;
     roundDirty = false;
     applyPaperMonoKindUi(paperMonoDashboardCache);
-    document.getElementById('round-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const settings = document.getElementById('round-settings');
+    openSettingsFoldFor(settings);
+    (settings?.closest('.settings-fold') || settings)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function roundMenuLabel(key) {
@@ -16776,6 +16786,7 @@ async function saveRoundSettings(button) {
             if (paperMonoDashboardCache) paperMonoDashboardCache.prefs = tz.prefs;
             roundTimezoneDirty = false;
         }
+        await savePaperWebClientName(document.getElementById('papermono-web-name')?.value);
         loadRoundPrefs();
         setRoundResult('Round settings saved. The device picks them up on its next poll.', 'success');
         showToast('Round settings saved', 'success');
@@ -16790,6 +16801,9 @@ function bindRoundSettings() {
     const form = document.getElementById('round-form');
     if (!form) return;
     form.addEventListener('input', onRoundInput);
+    form.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && event.target.tagName === 'INPUT') event.preventDefault();
+    });
     form.addEventListener('click', (event) => {
         const move = event.target.closest('[data-round-move]');
         if (!move || !roundPrefs) return;
@@ -23636,6 +23650,7 @@ initPaperMail();
 initUpdateConfirmModal();
 initSettingsPasswordToggles();
 initSettingsSectionFolds();
+document.getElementById('round-settings-heading')?.closest('.settings-fold')?.classList.toggle('hidden', paperMonoSelectedKind() !== 'round');
 // Do not wait on settings before the first status poll — that left the dashboard
 // on dashes while /api/settings.php finished, even when companions were ready.
 restoreVestaboardPreviewCache();

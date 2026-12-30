@@ -82,6 +82,7 @@ Open the panel in a browser and you can:
 - **Vestaboard Note (optional)** — push 3×15 status (mowing / charging / idle / rain / error) over Local or Cloud API. Enable in **Settings**. See [Vestaboard Note](#vestaboard-note-optional)
 - **Modules (v4)** — header switcher for Yarbo, Tesla Powerwall, Lymow, Home (Matter), and UniFi (Protect + Access). Powerwall: [docs/powerwall.md](docs/powerwall.md). Lymow: [docs/lymow.md](docs/lymow.md). Home: [docs/home.md](docs/home.md). UniFi: [docs/unifi.md](docs/unifi.md). Vestaboard live module is chosen in Settings, on the Note card pills, or **Rotate** to cycle views.
 - **Paper Colour companion** — no-touch M5Stack PaperColor. Same Settings flash path as PaperMono: pick **Paper Colour**, then flash or download a USB setup kit. See [docs/papercolor.md](docs/papercolor.md).
+- **Round AMOLED companion** — 1.75″ round touch display with the PaperMono features, its own settings per device, and a live preview. See [docs/round.md](docs/round.md).
 - **Camera streams** — *not currently functional for most users* (see [Camera support](#camera-support-not-currently-working) below)
 
 Opening the panel only watches live telemetry. It does **not** take the MQTT controller role, so a job already running in the official app should keep going. Starting a plan, going to a waypoint, or turning **Controller On** (needed for lights/drive) does take that role — only one app can command at a time.
@@ -128,7 +129,7 @@ You need your Yarbo **serial number** and the **Yarbo app account** email/passwo
 | **Composer** | To install the MQTT client dependency |
 | **Internet access** | Panel host must reach Yarbo cloud (account login + MQTT) |
 | **Python 3 + yarbo-data-sdk** | Required for Yarbo controls and map/plan reads (`./scripts/install.sh` puts it in `.venv`) |
-| **PaperMono / Paper Colour (optional)** | USB flash from Settings → **E-paper companions**, or **Download USB setup kit** to flash from a Mac/Windows laptop. Pick hardware so the matching firmware is written. **Install USB tools** adds `pyserial` + `esptool` on the panel host. Building firmware needs PlatformIO. |
+| **PaperMono / Paper Colour / Round (optional)** | USB flash from Settings → **Companions**, or **Download USB setup kit** to flash from a Mac/Windows laptop. Pick hardware so the matching firmware is written. **Install USB tools** adds `pyserial` + `esptool` on the panel host. Building firmware needs PlatformIO. |
 | **Vestaboard Note (optional)** | Local API (LAN + local key) or Cloud API (Vestaboard token). Enable in Settings. See [Vestaboard Note](#vestaboard-note-optional) |
 | **ffmpeg** | Only relevant if experimenting with cameras (not working for most users — see below) |
 
@@ -190,7 +191,7 @@ Open **http://localhost:8080**, click **Settings → Yarbo**, and enter serial +
 | **Lymow (unofficial)** | Settings → Modules → Lymow, then app email/password + camera IP. See [docs/lymow.md](docs/lymow.md) |
 | **Home (Matter)** | Settings → Modules → Home. Panel updates install the Matter server on a Pi. Pair Hue Bridge / Apple share / any Matter code. See [docs/home.md](docs/home.md) |
 | **UniFi** | Settings → Modules → UniFi, then console host + Protect API key and/or Access token. Tick devices to show on Home. See [docs/unifi.md](docs/unifi.md) |
-| **PaperMono / Paper Colour** | Settings → E-paper companions — pick hardware, USB flash + Wi-Fi, or download a USB setup kit for a laptop. See [PaperMono](#papermono-companion) and [docs/papercolor.md](docs/papercolor.md) |
+| **PaperMono / Paper Colour / Round** | Settings → Companions — pick hardware, USB flash + Wi-Fi, or download a USB setup kit for a laptop. See [PaperMono](#papermono-companion), [docs/papercolor.md](docs/papercolor.md) and [Round](#round-amoled-companion) |
 | **Vestaboard Note (optional)** | Settings → enable Vestaboard Note — Local or Cloud API. See [Vestaboard Note](#vestaboard-note-optional) |
 | **Check status** | `sudo systemctl status yarbo-panel` (Linux with systemd) |
 | **Update panel** | Settings → **Panel updates**, or `./scripts/update.sh` (see [Updating](#updating-an-existing-install)) |
@@ -215,7 +216,7 @@ Built for **[M5Stack PaperMono SKU C153](https://docs.m5stack.com/en/core/PaperM
 **On the e-ink screen:** Home still has battery plus **Stop**, **Dock**, **Pause**, and **Lights**. The two user keys cycle **Home → Status → Health → Plans** (and back). Status and Health show the same tiles as the web cards. Plans lists work plans — tap a row, then **START**. No map, cameras, or hold-to-drive (e-ink is too slow).
 
 1. Plug the PaperMono into the computer that runs this panel, **or** download a **USB setup kit** from Settings and flash from a Mac/Windows laptop (same first USB flash, different computer).
-2. Open **Settings → E-paper companions** and pick **PaperMono** (or **Paper Colour** for the Spectra 6 tablet).
+2. Open **Settings → Companions** and pick **PaperMono** (or **Paper Colour** for the Spectra 6 tablet).
 3. Wait for firmware to finish building (it starts automatically when missing/stale), then enter 2.4 GHz Wi-Fi, the panel URL (how the tablet reaches this host), and flash — or **Download USB setup kit** if the tablet is not plugged into this host. **Build firmware** still forces a rebuild.
 
 If USB ports fail to list on the panel host, use **Install USB tools** on that Settings page (`pyserial` + `esptool`). Away-from-Pi Mac/Windows steps: [`docs/papermono.md`](docs/papermono.md#set-up-away-from-the-panel).
@@ -232,6 +233,22 @@ If USB ports fail to list on the panel host, use **Install USB tools** on that S
   <img src="docs/screenshots/papermono-setup.png" alt="PaperMono e-ink first-boot setup mock with USB cable" width="240">
 </p>
 <p align="center"><em>First boot (mock) — until Wi-Fi is sent over USB from Settings.</em></p>
+
+## Round AMOLED companion
+
+Built for the **Waveshare ESP32-S3-Touch-AMOLED-1.75** and **1.75C**: a 466×466 round AMOLED with touch, battery, motion sensor and speaker. It covers the same features as PaperMono in an interface laid out for the circle. One firmware image detects which board revision it is running on.
+
+1. Open **Settings → Companions** and pick **Round**.
+2. Click **Build Round firmware**. After the first build it rebuilds automatically with panel updates.
+3. Enter 2.4 GHz Wi-Fi and the panel URL, then flash over USB or **Download Round USB setup kit**.
+4. Pick the device under **Round settings** to change its display, menu, sound, alerts and quick replies. The circular preview updates as you edit.
+
+<p align="center">
+  <img src="docs/screenshots/round-companion.png" alt="Round companion lock screen, menu, Yarbo and Heat screens" width="720">
+</p>
+<p align="center"><em>Lock, Menu, Yarbo and Heat, rendered from the firmware interface code.</em></p>
+
+Full details: [`docs/round.md`](docs/round.md).
 
 ## Updating an existing install
 

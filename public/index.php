@@ -651,7 +651,7 @@ $config = require dirname(__DIR__) . '/config.php';
                 <h2>Home <button type="button" class="info-tip-btn home-intro-hint" data-info-tip="home-intro-tip" aria-expanded="false" aria-controls="home-intro-tip" title="About Home">i</button></h2>
                 <div class="section-header-actions">
                     <button type="button" class="btn btn-secondary btn-compact" id="home-automations-open" aria-controls="home-automations-page" aria-expanded="false">Automations</button>
-                    <button type="button" class="home-manage-toggle" id="home-manage-toggle" aria-pressed="false" aria-label="Show Home settings" title="Rename, reorder, rooms, scenes, backup, PaperMono assignment, hide, and add devices">⚙️</button>
+                    <button type="button" class="home-manage-toggle" id="home-manage-toggle" aria-pressed="false" aria-label="Show Home settings" title="Rename, reorder, rooms, scenes, backup, companion assignment, hide, and add devices">⚙️</button>
                     <button type="button" class="section-drag-handle" draggable="true" aria-label="Drag to reorder" title="Drag to reorder">⋮⋮</button>
                 </div>
             </div>
@@ -1837,8 +1837,8 @@ $config = require dirname(__DIR__) . '/config.php';
                                 <input type="text" id="papermono-web-name" maxlength="40" autocomplete="off" spellcheck="false" value="Desktop">
                             </label>
                             <p class="hint">Saved with companion settings, or from Messages next to Settings.</p>
+                            <h4 class="settings-subtitle" id="round-settings-heading">Round settings</h4>
                             <div id="round-settings" class="round-settings hidden">
-                                <h4 class="settings-subtitle">Round settings</h4>
                                 <p class="hint">Each Round companion has its own settings. Changes reach the device on its next poll.</p>
                                 <label class="settings-field">
                                     <span class="label">Device</span>
@@ -1907,9 +1907,9 @@ $config = require dirname(__DIR__) . '/config.php';
                                     </div>
                                 </div>
                             </div>
-                            <div id="paper-shared-settings">
                             <h4 class="settings-subtitle">Companion settings</h4>
-                            <p class="hint">These apply to every paired tablet. PaperMono also uses them for pocket lock, frontlight, buzzer, and RGB. Paper Colour uses lock layout and the Vestaboard preview page. Sleep timers and alerts are not set on the glass. Brightness, timezone, and lock layout are written onto the tablet at USB flash, so they still work before it can reach the Pi.</p>
+                            <div id="paper-shared-settings">
+                            <p class="hint">These apply to every paired PaperMono and Paper Colour tablet. PaperMono also uses them for pocket lock, frontlight, buzzer, and RGB. Paper Colour uses lock layout and the Vestaboard preview page. Sleep timers and alerts are not set on the glass. Brightness, timezone, and lock layout are written onto the tablet at USB flash, so they still work before it can reach the Pi.</p>
                             <label class="settings-field">
                                 <span class="label">Lock screen</span>
                                 <select id="papermono-lock-screen">

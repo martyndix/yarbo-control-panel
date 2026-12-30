@@ -1761,7 +1761,7 @@ h2 .info-tip-btn,
 }
 
 .round-settings {
-    margin: 1.25rem 0;
+    margin: 0;
 }
 
 .round-layout {
@@ -1980,7 +1980,7 @@ h2 .info-tip-btn,
 .round-accent input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 @media (max-width: 900px) {
-    .round-layout { grid-template-columns: 1fr; }
+    .round-layout { grid-template-columns: minmax(0, 1fr); }
     .round-preview-wrap { position: static; }
 }
 

@@ -1,0 +1,113 @@
+# Round AMOLED companion
+
+Firmware for the **Waveshare ESP32-S3-Touch-AMOLED-1.75** and the cased **1.75C**. It gives the same features as [PaperMono](papermono.md) in an interface designed for a round screen.
+
+| | |
+| --- | --- |
+| **SoC** | ESP32-S3R8 with 8 MB PSRAM |
+| **Screen** | 466×466 CO5300 AMOLED, CST9217 touch |
+| **Power** | AXP2101 battery management |
+| **Motion** | QMI8658, used for lift to wake |
+| **Sound** | ES8311 speaker |
+| **Network** | 2.4 GHz Wi-Fi. There is no LoRa radio, so Mail uses Wi-Fi only. |
+
+One firmware image supports both revisions. At boot it looks for the original board's TCA9554 expander and PCF85063 clock chip. If neither answers, it uses the 1.75C pins for display reset, touch reset and the audio clock. The 16 MB partition layout fits both boards.
+
+<p align="center">
+  <img src="screenshots/round-companion.png" alt="Round companion lock screen, menu, Yarbo and Heat screens" width="720">
+</p>
+
+## First-time setup
+
+On the **same machine that runs the panel**:
+
+1. Plug the Round device in by USB-C.
+2. Open the panel → **Settings → Companions** and choose **Round**.
+3. Click **Build Round firmware**. The first build can take several minutes. After that, or once a Round device is paired, the panel rebuilds it automatically when it is out of date.
+4. Refresh USB ports and select the device. If the list fails, click **Install USB tools**.
+5. Enter 2.4 GHz Wi-Fi, the panel URL as the device will reach it on the home LAN (for example `http://192.168.1.50:8080`, not `localhost`), and a device name.
+6. Open **Flash and setup kit** and click **Flash Round firmware & send Wi-Fi**. Leave Settings open until it finishes.
+
+If flashing cannot connect, hold **BOOT** while plugging in USB-C and try again. **Send Wi-Fi only** reuses firmware that is already on the device.
+
+Later updates go over Wi-Fi: click **Update** next to the device in the paired list.
+
+## Set up away from the panel
+
+1. On **Settings → Companions** pick **Round**.
+2. Enter the **site** 2.4 GHz Wi-Fi, the panel URL the device will use there, and a device name.
+3. Open **Flash and setup kit** and click **Download Round USB setup kit**.
+4. Unzip the kit on a laptop and keep `firmware.bin`, `config.json`, `flash.py` and `README.txt` together.
+5. Plug the device in by USB-C and run `python3 flash.py` on a Mac or `py flash.py` on Windows. The script installs `esptool` in a local `.venv`.
+6. If flashing cannot connect, hold **BOOT** while plugging in and run it again. If it flashed but loops **No CFG_OK yet**, leave USB in on the setup screen and run `python3 flash.py --wifi-only`.
+
+The zip contains the Wi-Fi password and pairing token, so keep it private. If you never use a kit, revoke its row in the paired list. Driver notes for Mac and Windows are in [docs/papermono.md](papermono.md#set-up-away-from-the-panel).
+
+## Settings
+
+Each Round device has its own settings. Choose it under **Round settings**, or click **Settings** next to it in the paired list. The circular preview shows the Lock, Menu, Mail and Alert screens and updates as you edit. Click **Save Round settings** and the device picks them up on its next poll.
+
+| Group | Options |
+| --- | --- |
+| **Display** | Brightness, screen-off timeout, lock timeout, rotation, lock-screen content, lift to wake, accent colour |
+| **Menu** | Which items show, their order and labels, and the page opened after unlocking |
+| **Sound** | Volume, touch clicks, and staying quiet during night and quiet hours |
+| **Alerts** | Message, Yarbo, Lymow, Powerwall and night door/window alerts, each with colour, flash, wake, brightness and the screen it opens |
+| **Mail** | Up to six quick replies |
+
+The timezone is shared with the other companions. PaperMono and Paper Colour keep their own shared settings.
+
+The header logo upload is shared. Round devices get a copy that keeps transparency. If you uploaded a logo before this version, upload it again so that copy is created.
+
+Assign the 12 House buttons under **Companion HOUSE** in the Home settings.
+
+## Navigation
+
+- Swipe up on the lock screen to unlock.
+- Swipe right from the left edge, or press **BOOT**, to go back.
+- Swipe left and right to move between pages inside a section.
+- Press **PWR** to sleep or wake the screen. Touching or lifting the device also wakes it.
+- Hold to confirm risky actions such as starting a robot, unlocking a door or powering off.
+
+Commands show on screen straight away. If the panel rejects one, the screen goes back and shows a short message.
+
+## Screens
+
+| Screen | What it does |
+| --- | --- |
+| **Lock** | Clock, date, battery arc, Wi-Fi and remote indicator, unread mail, and the logo, Vestaboard or both |
+| **Menu** | Up to eight icons around the rim. Drag around the ring to highlight one and see its summary, then tap to open it |
+| **Robots** | Yarbo, Lymow and vacuums |
+| **Yarbo** | Battery ring with Stop, Dock and Pause, plus Status, Health, Plans and Lights pages. Start is disabled while rain is detected |
+| **Lymow** | Battery, status, zone picker, and Start, Pause, Resume, Dock and Cancel |
+| **Vacuum** | Status, cleaning mode, room selection and controls |
+| **Note** | The 3×15 Vestaboard with swipeable view chips. Views stay locked during night and quiet hours |
+| **Power** | Powerwall charge ring with solar, home load and grid flow |
+| **House** | The assigned lights, scenes and doors |
+| **Heat** | Swipe between heaters, set the temperature with the dial or −/+, and switch Heat/Off |
+| **Access** | Doors and windows with last-change times, open items first, and hold-to-unlock |
+| **Mail** | Inbox, messages with read receipts, reply and compose to All or one device, quick replies and a keyboard |
+| **Device** | Battery, clock, Home Wi-Fi, Travel Wi-Fi scan, join and clear, and power off |
+| **Alerts** | A coloured pulse around the rim with an optional sound. Tap to open the chosen screen |
+
+## Network
+
+The device polls `GET /api/device.php?action=compact` about every 5 seconds while the screen is on and every 30 seconds while it is off. Networking runs on the second CPU core so touch stays smooth. It uses the same token, commands, Mail, remote access and update endpoints as PaperMono. Turn on **Remote access** in Settings → Companions before using Travel Wi-Fi.
+
+## Development
+
+```bash
+pio run -e round -d firmware/round
+```
+
+`firmware/round/sim/` builds the same interface code for a desktop and writes each screen as an image. Build the firmware once first so the libraries are downloaded.
+
+```bash
+cd firmware/round/sim
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j8
+mkdir -p /tmp/round-shots
+build/round_sim /tmp/round-shots sample.json
+```
+
+Icons are generated into `src/ui/icons.h` by `firmware/round/tools/make_icons.py`. When you change the firmware, bump `ROUND_FW_VERSION` in `src/version.h` and `FIRMWARE_VERSION_ROUND` in `src/YarboPaperDevice.php` together.

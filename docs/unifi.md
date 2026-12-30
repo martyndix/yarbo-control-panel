@@ -23,7 +23,7 @@ Not affiliated with Ubiquiti.
 
 - Remote UniFi via `unifi.ui.com`.
 - A Vestaboard UniFi page.
-- PaperMono HOUSE buttons for UniFi devices.
+- Companion HOUSE buttons for UniFi devices.
 - Protect recordings, browsing past event history, live two-way mic talk, or WebRTC (radio talkback out only). Live smart-detection events for Automations use the official Integration `subscribe/events` WebSocket (not a history browse UI).
 - Access user / credential administration.
 - Access after **Identity Enterprise** (the OpenAPI is disabled there).
