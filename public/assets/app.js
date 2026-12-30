@@ -16413,6 +16413,14 @@ function paperMonoDefaultName(kind = paperMonoSelectedKind()) {
     return paperMonoLabel(kind);
 }
 
+function paperBuildFailure(auto, kind) {
+    if (auto?.state !== 'failed') return null;
+    const failures = auto.failures && !Array.isArray(auto.failures) ? auto.failures : null;
+    if (failures) return failures[kind] || null;
+    if (Array.isArray(auto.kinds) && auto.kinds.length && !auto.kinds.includes(kind)) return null;
+    return auto.error ? { error: auto.error, log: auto.log } : null;
+}
+
 function applyPaperMonoKindUi(dashboard) {
     const kind = paperMonoSelectedKind();
     const label = paperMonoLabel(kind);
@@ -16471,14 +16479,19 @@ function applyPaperMonoKindUi(dashboard) {
         if (fw) {
             const auto = dashboard?.auto_build || {};
             let built = 'not built yet — building automatically';
-            if (auto.running || auto.state === 'queued' || auto.state === 'running') {
+            const busy = auto.running || auto.state === 'queued' || auto.state === 'running';
+            const mine = !Array.isArray(auto.kinds) || auto.kinds.length === 0 || auto.kinds.includes(kind);
+            const failure = paperBuildFailure(auto, kind);
+            if (busy && mine && (!auto.current || auto.current === kind)) {
                 built = auto.message || 'building automatically in the background';
+            } else if (busy && mine && (!fw.built || fw.needs_build)) {
+                built = `waiting for the ${paperMonoLabel(auto.current)} build to finish`;
+            } else if (failure && (!fw.built || fw.needs_build)) {
+                built = `build failed — ${failure.error}`;
             } else if (fw.built && fw.needs_build) {
                 built = 'built, but source is newer — building automatically';
             } else if (fw.built) {
                 built = 'built on this host';
-            } else if (auto.state === 'failed' && auto.error) {
-                built = `build failed — ${auto.error}`;
             } else if (isRound && !(dashboard?.devices || []).some((d) => d.kind === 'round')) {
                 built = 'not built yet — click Build Round firmware';
             }
@@ -17868,16 +17881,22 @@ async function waitForPaperFirmware(kind, { force = false } = {}) {
         const auto = data?.auto_build || {};
         const fw = data?.firmware?.[kind];
         if (auto.running) {
-            const text = auto.message || `Building ${label} firmware…`;
+            const other = auto.current && auto.current !== kind;
+            const text = other
+                ? `Waiting for the ${paperMonoLabel(auto.current)} build to finish.`
+                : (auto.message || `Building ${label} firmware…`);
             if (text !== shown && els.papermonoResult) {
                 shown = text;
                 els.papermonoResult.textContent = `${text} You can leave this page while it builds.`;
             }
             continue;
         }
-        if (auto.state === 'failed' || !fw?.built || (fw.needs_build && auto.state !== 'done')) {
-            const extra = typeof auto.log === 'string' && auto.log.trim() !== '' ? `\n${auto.log.trim().slice(-600)}` : '';
-            throw new Error((auto.error || `Could not build ${label} firmware.`) + extra);
+        const failure = paperBuildFailure(auto, kind);
+        const finished = auto.state === 'done' || auto.state === 'failed';
+        if (failure || !fw?.built || (fw.needs_build && !finished)) {
+            const log = typeof failure?.log === 'string' ? failure.log.trim() : '';
+            const extra = log !== '' ? `\n${log.slice(-600)}` : '';
+            throw new Error((failure?.error || `Could not build ${label} firmware.`) + extra);
         }
         paperMonoDashboardCache = data;
         applyPaperMonoKindUi(data);
