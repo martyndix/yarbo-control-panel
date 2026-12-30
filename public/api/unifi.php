@@ -110,7 +110,10 @@ if ($action === 'probe' || $action === 'test') {
     json_response($unifi->probe() + ['config' => $unifi->publicView()]);
 }
 
-if (!$hub->enabled(YarboHub::MODULE_UNIFI) && !in_array($action, ['save', 'probe', 'test'], true)) {
+$roundRadioAction = (str_starts_with($action, 'radio_') || str_starts_with($action, 'airplay_'))
+    && !$hub->enabled(YarboHub::MODULE_UNIFI)
+    && (new \Yarbo\YarboRoundAudio($projectRoot))->speakerRows() !== [];
+if (!$hub->enabled(YarboHub::MODULE_UNIFI) && !$roundRadioAction && !in_array($action, ['save', 'probe', 'test'], true)) {
     json_response(['ok' => false, 'error' => 'Turn on the UniFi module in Settings.'], 403);
 }
 
