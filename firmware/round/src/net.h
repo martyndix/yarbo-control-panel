@@ -8,7 +8,7 @@
 
 namespace net {
 
-enum class EventKind { Status, Plans, Logo, Command, Scan, Link, OtaStart, OtaFailed };
+enum class EventKind { Status, Plans, Logo, Command, Scan, Link, OtaStart, OtaFailed, Radio };
 
 struct Event {
     EventKind kind = EventKind::Link;
@@ -19,6 +19,8 @@ struct Event {
     std::vector<roundui::WifiHit> scan;
     bool wifiUp = false, remote = false, panelUp = false, configured = false;
     std::string ssid, homeSsid, travelSsid, linkStatus, name;
+    bool announce = false;
+    int volume = 0;
 };
 
 void begin();
@@ -28,6 +30,7 @@ void scanWifi();
 void joinTravel(const std::string &ssid, const std::string &pass);
 void clearTravel();
 void setAwake(bool awake);
+void muteRadio();
 void setPower(int battery, bool charging);
 bool next(Event &out);
 void pollSerial();

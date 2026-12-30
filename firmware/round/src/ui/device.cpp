@@ -9,6 +9,13 @@ void buildDevice(Ui::Impl &u)
     Ui::Impl *p = &u;
     title(u, u.m.deviceName);
     lv_obj_t *l = scrollList(u, 76, SZ);
+    if (d.radioOn) {
+        row(u, l, I_SPEAKER, d.radioName, d.radioAnnounce ? "Playing announcement" : "Playing radio", "", true,
+            d.radioAnnounce ? u.th.amber : u.th.accent, [p]() {
+                p->radioReturn = S_DEVICE;
+                p->go(S_RADIO);
+            });
+    }
     kv(u, l, "Battery", pct(d.battery) + (d.charging ? " charging" : ""));
     kv(u, l, "Clock", d.clock + (d.date.empty() ? "" : "  " + d.date));
     kv(u, l, "Connection", d.linkStatus.empty() ? "Offline" : d.linkStatus);

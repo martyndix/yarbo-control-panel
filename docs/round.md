@@ -94,6 +94,14 @@ Commands show on screen straight away. If the panel rejects one, the screen goes
 
 The device polls `GET /api/device.php?action=compact` about every 5 seconds while the screen is on and every 30 seconds while it is off. Networking runs on the second CPU core so touch stays smooth. It uses the same token, commands, Mail, remote access and update endpoints as PaperMono. Turn on **Remote access** in Settings → Companions before using Travel Wi-Fi.
 
+## Radio and announcements
+
+Each paired Round device appears in the Radio Player speaker list. Tick it to play radio, AirPlay or an audio announcement on its speaker. This needs Round firmware `1.1.0-round` or later.
+
+The panel converts the audio to 22.05 kHz mono PCM, and the device fetches it in short pieces from `GET /api/device.php?action=audio`. The device checks for new audio about every 1.5 seconds on the home network and every 4 seconds over remote access, including while the screen is off. Announcements always play from the beginning, and any radio they interrupted resumes afterwards.
+
+The Radio Player volume slider sets the loudness. The Sound settings for the device cover alerts and touch sounds. While audio plays, the lock screen and the Device screen show what is playing. Tap that to open the Now Playing screen, where **Stop here** stops audio on that device and leaves other speakers playing.
+
 ## Development
 
 ```bash

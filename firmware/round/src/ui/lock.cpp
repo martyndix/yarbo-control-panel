@@ -61,7 +61,21 @@ void buildLock(Ui::Impl &u)
     }
 
     int unread = m.unread();
-    if (unread > 0) {
+    if (d.radioOn) {
+        Ui::Impl *p = &u;
+        lv_obj_t *b = button(u, u.body, CX, 377, 200, 36, u.th.surface2, [p]() {
+            if (p->screen != S_LOCK) return;
+            p->locked = false;
+            p->radioReturn = S_LOCK;
+            p->go(S_RADIO);
+        });
+        lv_obj_set_pos(icon(b, I_SPEAKER, 18, d.radioAnnounce ? u.th.amber : u.th.accent), 14, 9);
+        lv_obj_t *l = label(b, d.radioName, 16, u.th.text);
+        lv_obj_set_size(l, 146, lv_font_get_line_height(font(16)));
+        lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, 40, 0);
+        if (unread > 0) icon(top, I_MAIL, 16, u.th.cyan);
+    } else if (unread > 0) {
         lv_obj_t *b = box(u.body, CX - 70, 360, 140, 34, u.th.surface2, 17);
         lv_obj_set_pos(icon(b, I_MAIL, 18, u.th.cyan), 16, 8);
         lv_obj_align(label(b, std::to_string(unread) + " new", 16, u.th.text), LV_ALIGN_LEFT_MID, 44, 0);

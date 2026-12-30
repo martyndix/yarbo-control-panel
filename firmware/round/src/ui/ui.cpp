@@ -79,6 +79,7 @@ void Impl::rebuild()
     case S_KEYBOARD: buildKeyboard(*this); break;
     case S_DEVICE: buildDevice(*this); break;
     case S_WIFI: buildWifi(*this); break;
+    case S_RADIO: buildRadio(*this); break;
     }
     if (list) {
         lv_obj_update_layout(list);
@@ -127,6 +128,10 @@ void Impl::back()
     case S_COMPOSE: go(S_MAIL); return;
     case S_KEYBOARD: go(kbReturn); return;
     case S_WIFI: go(S_DEVICE); return;
+    case S_RADIO:
+        if (radioReturn == S_LOCK) lock();
+        else go(radioReturn);
+        return;
     default: go(S_MENU); return;
     }
 }
@@ -434,6 +439,23 @@ void Ui::togglePower()
         u.setAwake(false);
     } else {
         u.setAwake(true);
+    }
+}
+
+void Ui::radioChanged(bool on, const std::string &name, bool announce, int volume)
+{
+    Impl &u = *impl;
+    Device &d = u.m.dev;
+    bool started = on && (!d.radioOn || d.radioAnnounce != announce || d.radioName != name);
+    d.radioOn = on;
+    d.radioAnnounce = on && announce;
+    d.radioName = name;
+    d.radioVolume = volume;
+    u.m.revision++;
+    if (!on && u.screen == S_RADIO) u.back();
+    if (started && announce && u.screen != S_UPDATE && u.screen != S_SETUP) {
+        if (!(u.m.prefs.quietNight && (u.m.night || u.m.quiet))) u.setAwake(true);
+        u.toast("Announcement");
     }
 }
 

@@ -20,12 +20,13 @@ struct Host {
     std::function<void(Tone)> tone;
     std::function<void(int pct)> brightness;
     std::function<void(bool on)> display;
+    std::function<void()> muteRadio;
 };
 
 enum Screen {
     S_SETUP, S_LOCK, S_MENU, S_ROBOTS, S_YARBO, S_LYMOW, S_VACUUM, S_NOTE, S_POWER,
     S_HOUSE, S_HEAT, S_ACCESS, S_MAIL, S_MAIL_VIEW, S_COMPOSE, S_KEYBOARD, S_DEVICE,
-    S_WIFI, S_UPDATE, S_ZONES, S_ROOMS
+    S_WIFI, S_UPDATE, S_ZONES, S_ROOMS, S_RADIO
 };
 
 class Ui {
@@ -42,6 +43,7 @@ public:
     void open(Screen s, int page = 0);
     void showAlert(int id);
     void toast(const std::string &text);
+    void radioChanged(bool on, const std::string &name, bool announce, int volume);
     Screen screen() const;
 
     struct Impl;

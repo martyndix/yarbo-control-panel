@@ -5733,6 +5733,7 @@ function writeUnifiSpeakerPick(ids) {
 
 let radioPlayerOpen = false;
 let radioSpeakersEnabled = true;
+let radioRoundAvailable = false;
 let radioStatusPollTimer = 0;
 let radioStatusPollGen = 0;
 /** Ignore remote Idle/Playing for a moment after this tab's own Play/Stop/Announcement. */
@@ -5860,7 +5861,7 @@ function startRadioStatusPoll() {
 
 function syncRadioPlayerChrome({ unifiModuleOn, speakersEnabled, radio } = {}) {
     if (typeof speakersEnabled === 'boolean') radioSpeakersEnabled = speakersEnabled;
-    const show = Boolean(unifiModuleOn) && radioSpeakersEnabled !== false;
+    const show = (Boolean(unifiModuleOn) || radioRoundAvailable) && radioSpeakersEnabled !== false;
     els.radioOpenWrap?.classList.toggle('hidden', !show);
     if (!show) {
         if (radioPlayerOpen) closeRadioPlayerModal({ stopIfNeeded: false });
@@ -5955,9 +5956,16 @@ function renderUnifiSpeakers(data, { replace = false } = {}) {
     const list = els.unifiRadioSpeakers;
     const fromRadio = Array.isArray(radio.targets) ? radio.targets.map(String).filter(Boolean) : [];
     const acceptRemote = Date.now() >= radioLocalCommandUntil;
-    if (list && (replace || !list.querySelector('[data-unifi-speaker]'))) {
+    const roundKey = speakers
+        .filter((s) => s.kind === 'round')
+        .map((s) => `${s.id}|${s.name}|${s.audio_ready ? 1 : 0}`)
+        .join(',');
+    const roundChanged = Boolean(list) && Array.isArray(data?.speakers) && (list.dataset.roundKey || '') !== roundKey;
+    if (list) list.dataset.roundKey = Array.isArray(data?.speakers) ? roundKey : (list.dataset.roundKey || '');
+    const rebuiltSpeakers = Boolean(list && (replace || roundChanged || !list.querySelector('[data-unifi-speaker]')));
+    if (rebuiltSpeakers) {
         if (!speakers.length) {
-            list.innerHTML = '<p class="hint">No speaker-capable Protect cameras yet (look for G3 Reader Pro / doorbells with a speaker).</p>';
+            list.innerHTML = '<p class="hint">No speakers yet. Add a speaker-capable Protect camera, a HomePod or a Round companion.</p>';
         } else {
             // Prefer server targets (shared across browsers), then DOM / localStorage.
             const fromDom = [...list.querySelectorAll('input[data-unifi-speaker]:checked')]
@@ -5983,13 +5991,25 @@ function renderUnifiSpeakers(data, { replace = false } = {}) {
             armRadioFormIgnore(1500, { volume: false, enabled: false });
             list.innerHTML = speakers.map((s) => {
                 const id = s.native_id || String(s.id || '').replace(/^unifi:camera:/, '');
-                const checked = selected === null ? true : selected.has(id);
-                const kind = s.kind === 'homepod' ? ' · HomePod' : '';
+                const needsUpdate = s.kind === 'round' && s.audio_ready === false;
+                const checked = selected === null ? !needsUpdate : selected.has(id);
+                let kind = s.kind === 'homepod' ? ' · HomePod' : '';
+                if (s.kind === 'round') {
+                    kind = ' · Round' + (needsUpdate ? ' (update firmware)' : s.available === false ? ' (offline)' : '');
+                }
                 return `<label class="unifi-radio-speaker"><input type="checkbox" data-unifi-speaker value="${escapeHtml(id)}" ${checked ? 'checked' : ''}><span>${escapeHtml(s.name || id)}${kind}</span></label>`;
             }).join('');
             writeUnifiSpeakerPick(unifiSelectedSpeakerIds());
         }
-    } else if (list && acceptRemote && fromRadio.length) {
+    } else if (list && roundKey) {
+        speakers.filter((s) => s.kind === 'round' && s.audio_ready !== false).forEach((s) => {
+            const input = [...list.querySelectorAll('input[data-unifi-speaker]')].find((el) => el.value === s.native_id);
+            const text = input?.nextElementSibling;
+            const want = `${s.name || s.native_id} · Round${s.available === false ? ' (offline)' : ''}`;
+            if (text && text.textContent !== want) text.textContent = want;
+        });
+    }
+    if (list && !rebuiltSpeakers && acceptRemote && fromRadio.length) {
         // Keep open tabs in sync without rebuilding the whole list.
         // Programmatic .checked does not fire change — do not arm speaker ignore
         // here (that used to block every real tap for 2.5s on a 2s poll).
@@ -17493,6 +17513,14 @@ function renderPaperMail(data) {
         : paperMailState.peers.length > 0;
     setMailCompanionVisible(hasTablets);
     setMailUnreadBadge(paperMailState.unread);
+    const roundPaired = paperMailState.peers.some((p) => p && p.kind === 'round');
+    if (roundPaired !== radioRoundAvailable) {
+        radioRoundAvailable = roundPaired;
+        syncRadioPlayerChrome({
+            unifiModuleOn: Array.isArray(lastHub?.enabled) && lastHub.enabled.some((m) => m.id === 'unifi'),
+            radio: unifiDash?.radio || null,
+        });
+    }
     if (hasTablets && mailHashOpen() && !mailPageOpen) {
         openMailPage({ updateHash: false });
     }

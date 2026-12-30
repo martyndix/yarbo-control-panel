@@ -1743,7 +1743,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                 </label>
                             </div>
                             <p class="hint hidden" id="papermono-color-extra">Paper Colour firmware is <code>0.2.31-colour</code> in <code>firmware/papercolor/</code>. The top line follows the module: <strong>YARBO · COLOUR</strong>, <strong>POWERWALL</strong>, <strong>LYMOW</strong>, or <strong>VESTABOARD</strong>. A/B skip modules that are turned off. Tick <strong>Vestaboard viewer only</strong> (Note must be on) to boot a landscape board that fills the 600×400 panel, with the time above, larger flap letters, and the PaperMono-style battery badge (charging bolt when plugged in) at the bottom-left. If the tablet has an IMU it picks landscape left or right; otherwise A/B (or C) flips it. The two RGB LEDs go <strong>red</strong> when a device on the live Vestaboard is in error, and <strong>blue</strong> for Yarbo rain (red wins). Click <strong>Build firmware</strong> on this page before the first flash (or after a panel update).</p>
-                            <p class="hint hidden" id="round-extra">Round firmware is <code>1.0.0-round</code> in <code>firmware/round/</code> for the Waveshare ESP32-S3-Touch-AMOLED-1.75 and 1.75C. It detects the board at boot. Click <strong>Build Round firmware</strong> before the first flash. After that it rebuilds automatically with panel updates.</p>
+                            <p class="hint hidden" id="round-extra">Round firmware is <code>1.1.0-round</code> in <code>firmware/round/</code> for the Waveshare ESP32-S3-Touch-AMOLED-1.75 and 1.75C. It detects the board at boot. Click <strong>Build Round firmware</strong> before the first flash. After that it rebuilds automatically with panel updates.</p>
                             <p id="papermono-fw-status" class="hint">Firmware: checking…</p>
                             <label class="settings-field">
                                 <span class="label">USB serial port</span>
@@ -1886,6 +1886,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                         </fieldset>
                                         <fieldset class="settings-theme-fieldset">
                                             <legend class="label">Sound</legend>
+                                            <p class="hint">These settings cover alerts and touch sounds. Radio and announcements follow the volume in the Radio Player.</p>
                                             <label class="settings-field"><span class="label">Volume <output data-round-out="volume"></output></span><input type="range" data-round-pref="volume" min="0" max="100" step="5"></label>
                                             <label class="settings-checkbox"><input type="checkbox" data-round-pref="touch_clicks"><span>Touch clicks</span></label>
                                             <label class="settings-checkbox"><input type="checkbox" data-round-pref="quiet_night"><span>Stay quiet during night and quiet hours</span></label>
@@ -2884,7 +2885,7 @@ $config = require dirname(__DIR__) . '/config.php';
                     </div>
                     <div class="unifi-radio-airplay" aria-label="AirPlay">
                         <h3 class="settings-subtitle">AirPlay</h3>
-                        <p class="hint">Start to advertise this panel on the LAN. Pick speakers above (Protect readers and/or HomePods), then choose this name. <strong>Music app → AirPlay</strong> works with classic shairport-sync. <strong>Control Center</strong> needs AirPlay 2 (<code>nqptp</code> on the Pi). Audio is bridged through Protect talkback and/or HomePod RAOP — not native AirPlay on the readers.</p>
+                        <p class="hint">Start to advertise this panel on the LAN. Pick speakers above (Protect readers, HomePods or Round devices), then choose this name. <strong>Music app → AirPlay</strong> works with classic shairport-sync. <strong>Control Center</strong> needs AirPlay 2 (<code>nqptp</code> on the Pi). This panel bridges the audio to the ticked speakers.</p>
                         <div class="settings-update-actions unifi-radio-airplay-actions">
                             <button type="button" class="btn" id="unifi-airplay-start">Start AirPlay</button>
                             <button type="button" class="btn btn-secondary" id="unifi-airplay-stop">Stop AirPlay</button>

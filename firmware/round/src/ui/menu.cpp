@@ -15,7 +15,7 @@ static std::string summary(Model &m, int id)
         return m.live.empty() ? "Vestaboard" : "Showing " + m.live;
     case M_POWER: return "Powerwall " + pct(m.powerPct);
     case M_MAIL: return m.unread() ? std::to_string(m.unread()) + " unread" : "No new mail";
-    case M_DEVICE: return "Battery " + pct(m.dev.battery);
+    case M_DEVICE: return m.dev.radioOn ? "Playing " + m.dev.radioName : "Battery " + pct(m.dev.battery);
     case M_HOUSE: {
         int on = 0;
         for (auto &h : m.home) on += h.on && h.kind != "door" && h.kind != "hub";
