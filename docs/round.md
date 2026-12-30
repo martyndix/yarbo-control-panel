@@ -77,9 +77,9 @@ Commands show on screen straight away. If the panel rejects one, the screen goes
 | --- | --- |
 | **Lock** | Clock, date, battery arc, Wi-Fi and remote indicator, unread mail, and the logo, Vestaboard or both |
 | **Menu** | Up to eight icons around the rim. Drag around the ring to highlight one and see its summary, then tap to open it |
-| **Robots** | Yarbo, Lymow and vacuums |
-| **Yarbo** | Battery ring with Stop, Dock and Pause, plus Status, Health, Plans and Lights pages. Start is disabled while rain is detected |
-| **Lymow** | Battery, status, zone picker, and Start, Pause, Resume, Dock and Cancel |
+| **Robots** | Yarbo and Lymow with their pictures, and vacuums |
+| **Yarbo** | A picture of the robot with its attached head, a battery ring with Stop, Dock and Pause, plus Status, Health, Plans and Lights pages. Start is disabled while rain is detected |
+| **Lymow** | A picture of the mower, battery, status, zone picker, and Start, Pause, Resume, Dock and Cancel |
 | **Vacuum** | Status, cleaning mode, room selection and controls |
 | **Note** | The 3×15 Vestaboard with swipeable view chips. Views stay locked during night and quiet hours |
 | **Power** | Powerwall charge ring with solar, home load and grid flow |
@@ -118,4 +118,4 @@ mkdir -p /tmp/round-shots
 build/round_sim /tmp/round-shots sample.json
 ```
 
-Icons are generated into `src/ui/icons.h` by `firmware/round/tools/make_icons.py`. When you change the firmware, bump `ROUND_FW_VERSION` in `src/version.h` and `FIRMWARE_VERSION_ROUND` in `src/YarboPaperDevice.php` together.
+Icons are generated into `src/ui/icons.h` by `firmware/round/tools/make_icons.py`. The Yarbo and Lymow pictures come from the cutouts in `firmware/round/tools/robots/`, and `firmware/round/tools/make_robots.py` turns them into `src/ui/robot_images.cpp`. When you change the firmware, bump `ROUND_FW_VERSION` in `src/version.h` and `FIRMWARE_VERSION_ROUND` in `src/YarboPaperDevice.php` together.

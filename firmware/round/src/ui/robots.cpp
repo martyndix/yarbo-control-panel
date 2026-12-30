@@ -2,6 +2,16 @@
 
 namespace roundui {
 
+static void withPic(lv_obj_t *r, RobotPic pic)
+{
+    lv_obj_t *badge = lv_obj_get_child(r, 0);
+    lv_obj_clean(badge);
+    lv_obj_set_size(badge, 72, 54);
+    lv_obj_set_style_radius(badge, 20, 0);
+    lv_obj_set_style_bg_color(badge, hex(0x0B0C0E), 0);
+    lv_obj_center(robotPic(badge, pic, PS_THUMB, 0, 0));
+}
+
 void buildRobots(Ui::Impl &u)
 {
     Model &m = u.m;
@@ -15,9 +25,9 @@ void buildRobots(Ui::Impl &u)
     for (auto &r : m.robots) {
         std::string id = r.id, kind = r.kind;
         if (kind == "yarbo") {
-            row(u, l, I_ROBOT, r.name, m.yarbo.status, pct(m.yarbo.battery), m.yarboError, u.th.red, [p]() { p->go(S_YARBO); });
+            withPic(row(u, l, I_ROBOT, r.name, m.yarbo.status, pct(m.yarbo.battery), m.yarboError, u.th.red, [p]() { p->go(S_YARBO); }), yarboPic(m));
         } else if (kind == "lymow") {
-            row(u, l, I_ROBOT, r.name, m.lymowState, pct(m.lymowBattery), m.lymowError, u.th.red, [p]() { p->go(S_LYMOW); });
+            withPic(row(u, l, I_ROBOT, r.name, m.lymowState, pct(m.lymowBattery), m.lymowError, u.th.red, [p]() { p->go(S_LYMOW); }), P_LYMOW);
         } else {
             std::string st = r.status.empty() ? "Idle" : r.status;
             if (!r.room.empty()) st += " - " + r.room;

@@ -17,18 +17,16 @@ static void home(Ui::Impl &u)
     Ui::Impl *p = &u;
     lv_color_t c = u.m.yarboError ? u.th.red : y.battery >= 0 && y.battery < 20 ? u.th.amber : u.th.accent;
     arc(u.body, 454, 12, y.battery, c, u.th.surface, 135, 45);
-    centered(u.body, y.name.empty() ? "Yarbo" : y.name, 62, 20, u.th.dim, 240);
-    centered(u.body, pct(y.battery), 96, 48, u.th.text, 260);
-    centered(u.body, y.status, 158, 20, u.m.yarboError ? u.th.red : u.th.text, 320);
-    if (y.raining) centered(u.body, "Rain detected", 188, 16, u.th.amber, 260);
-    else centered(u.body, charge(y.charging), 188, 16, u.th.dim, 260);
+    centered(u.body, y.name.empty() ? "Yarbo" : y.name, 38, 20, u.th.dim, 220);
+    robotStage(u.body, yarboPic(u.m), PS_HERO, CX, 138, c);
+    robotReadout(u, 218, y.battery, y.status, y.raining ? "Rain detected" : charge(y.charging), u.m.yarboError, y.raining);
 
     bool active = y.state == "active";
-    roundBtn(u, u.body, I_STOP, "Stop", CX - 104, 280, 80, u.th.red, u.th.onAccent,
+    roundBtn(u, u.body, I_STOP, "Stop", CX - 100, 322, 72, u.th.red, u.th.onAccent,
              [p]() { yarboCmd(*p, "stop", "idle", "Stopped"); });
-    roundBtn(u, u.body, I_HOME, "Dock", CX, 300, 80, u.th.surface2, u.th.text,
+    roundBtn(u, u.body, I_HOME, "Dock", CX, 340, 72, u.th.surface2, u.th.text,
              [p]() { yarboCmd(*p, "return_to_dock", "active", "Heading home"); });
-    roundBtn(u, u.body, active ? I_PAUSE : I_PLAY, active ? "Pause" : "Resume", CX + 104, 280, 80,
+    roundBtn(u, u.body, active ? I_PAUSE : I_PLAY, active ? "Pause" : "Resume", CX + 100, 322, 72,
              u.th.accent, u.th.onAccent,
              active ? Action([p]() { yarboCmd(*p, "pause", "paused", "Paused"); }) : Action(nullptr),
              active ? Action(nullptr) : Action([p]() { yarboCmd(*p, "resume", "active", "Resuming"); }));
@@ -123,9 +121,10 @@ static void lights(Ui::Impl &u)
                           [m, v]() { m->yarbo.lights = v; }, [m, old]() { m->yarbo.lights = old; });
         };
     };
-    roundBtn(u, u.body, I_BULB, "On", CX - 70, 170, 96, on ? u.th.accent : u.th.surface2, on ? u.th.onAccent : u.th.text, set(true));
-    roundBtn(u, u.body, I_POWER, "Off", CX + 70, 170, 96, u.th.surface2, u.th.text, set(false));
-    pill(u, u.body, "Buzzer", CX, 310, 200, false, [p]() {
+    robotStage(u.body, yarboPic(u.m), PS_MID, CX, 124, on ? u.th.amber : u.th.faint);
+    roundBtn(u, u.body, I_BULB, "On", CX - 64, 240, 80, on ? u.th.accent : u.th.surface2, on ? u.th.onAccent : u.th.text, set(true));
+    roundBtn(u, u.body, I_POWER, "Off", CX + 64, 240, 80, u.th.surface2, u.th.text, set(false));
+    pill(u, u.body, "Buzzer", CX, 356, 200, false, [p]() {
         p->send(cmd::simple("buzzer"));
         p->toast("Buzzer sent");
     });

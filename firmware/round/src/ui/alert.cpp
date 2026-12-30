@@ -42,7 +42,8 @@ void buildAlert(Ui::Impl &u)
     case A_POWER: head = "Powerwall alert"; body = pct(m.powerPct); break;
     default: head = "Open at night"; body = "A door or window is open"; break;
     }
-    lv_obj_set_pos(icon(o, i, 64, c), CX - 32, 100);
+    if (id == A_YARBO || id == A_LYMOW) robotStage(o, id == A_YARBO ? yarboPic(m) : P_LYMOW, PS_MID, CX, 120, c);
+    else lv_obj_set_pos(icon(o, i, 64, c), CX - 32, 100);
     centered(o, head, 186, 24, u.th.text, 330);
     lv_obj_t *b = label(o, body, 18, u.th.dim);
     lv_obj_set_size(b, 300, 72);

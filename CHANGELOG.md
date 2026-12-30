@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.275] - 2026-12-30
+
+### Added
+- Round firmware `1.2.0-round` shows pictures of Yarbo and Lymow on their screens, the Robots list, the menu and their alerts. The Yarbo picture follows the attached head: mower, snow blower, leaf blower or the bare core.
+
 ## [5.0.274] - 2026-12-30
 
 ### Added
