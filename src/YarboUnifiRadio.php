@@ -529,6 +529,113 @@ final class YarboUnifiRadio
     }
 
     /**
+     * Play a WAV recorded on a Round device through the Radio Player speakers.
+     *
+     * @return array<string, mixed>
+     */
+    public function playRoundAnnounce(string $wav, string $fromName = ''): array
+    {
+        if (!$this->unifi->speakersEnabled()) {
+            return ['ok' => false, 'error' => 'Speakers are turned off in Settings → UniFi'];
+        }
+        $ffmpeg = $this->unifi->ffmpegPath();
+        if ($ffmpeg === '') {
+            return ['ok' => false, 'error' => 'ffmpeg is not installed on this panel'];
+        }
+        $bad = $this->roundWavError($wav);
+        if ($bad !== null) {
+            return ['ok' => false, 'error' => $bad];
+        }
+
+        $targets = $this->normalizeTargetIds($this->status()['targets'] ?? []);
+        if ($targets === []) {
+            $targets = $this->readySpeakerIds();
+        }
+        if ($targets === []) {
+            return ['ok' => false, 'error' => 'No speakers are available for announcements'];
+        }
+
+        $dir = $this->projectRoot . '/data/unifi-announce';
+        if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+            return ['ok' => false, 'error' => 'Could not create announce folder'];
+        }
+        $path = $dir . '/clip-' . bin2hex(random_bytes(8)) . '.wav';
+        if (@file_put_contents($path, $wav) === false) {
+            return ['ok' => false, 'error' => 'Could not save recording'];
+        }
+
+        $volume = max(0, min(100, (int) ($this->loadState()['volume'] ?? 60)));
+        $name = trim($fromName) !== '' ? trim($fromName) : 'Announcement';
+
+        return $this->playLocalClip($path, [
+            'targets' => $targets,
+            'volume' => $volume,
+        ], $name);
+    }
+
+    private function roundWavError(string $wav): ?string
+    {
+        $size = strlen($wav);
+        if ($size < 44 || $size > 3_000_000) {
+            return 'Recording must be a short WAV clip';
+        }
+        if (substr($wav, 0, 4) !== 'RIFF' || substr($wav, 8, 4) !== 'WAVE') {
+            return 'Recording must be a WAV file';
+        }
+        $at = 12;
+        $fmt = null;
+        $dataBytes = 0;
+        while ($at + 8 <= $size) {
+            $id = substr($wav, $at, 4);
+            $len = unpack('V', substr($wav, $at + 4, 4))[1] ?? 0;
+            $at += 8;
+            if ($len < 0 || $at + $len > $size) {
+                return 'Recording WAV is incomplete';
+            }
+            if ($id === 'fmt ' && $len >= 16) {
+                $fmt = unpack('vformat/vchannels/Vrate/Vbytes/valign/vbits', substr($wav, $at, 16));
+            } elseif ($id === 'data') {
+                $dataBytes = $len;
+            }
+            $at += $len + ($len & 1);
+        }
+        if (!is_array($fmt) || (int) $fmt['format'] !== 1 || (int) $fmt['bits'] !== 16) {
+            return 'Recording must be 16-bit PCM';
+        }
+        $channels = (int) $fmt['channels'];
+        $rate = (int) $fmt['rate'];
+        if ($channels < 1 || $channels > 2 || $rate < 8000 || $rate > 48000) {
+            return 'Recording sample rate is not supported';
+        }
+        if ($dataBytes < (int) ($rate * $channels * 2 * 0.4)) {
+            return 'Hold longer to talk';
+        }
+
+        return null;
+    }
+
+    /** @return list<string> */
+    private function readySpeakerIds(): array
+    {
+        $ids = [];
+        foreach ($this->dashboardSlice()['speakers'] as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $id = trim((string) ($row['id'] ?? $row['native_id'] ?? ''));
+            if ($id === '') {
+                continue;
+            }
+            if (($row['kind'] ?? '') === 'round' && empty($row['audio_ready'])) {
+                continue;
+            }
+            $ids[] = $id;
+        }
+
+        return $this->normalizeTargetIds($ids);
+    }
+
+    /**
      * Bridge AirPlay FIFO PCM → Protect talkback (one ffmpeg, multi UDP).
      *
      * @param array<string, mixed> $input

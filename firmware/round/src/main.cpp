@@ -204,6 +204,16 @@ void setup()
     h.clearTravel = []() { net::clearTravel(); };
     h.powerOff = []() { board::powerOff(); };
     h.muteRadio = []() { net::muteRadio(); };
+    h.micStart = []() {
+        net::muteRadio();
+        return board::micStart();
+    };
+    h.micStop = []() { board::micStop(); };
+    h.micDiscard = []() { board::micDiscard(); };
+    h.micRecording = []() { return board::micRecording(); };
+    h.micLevel = []() { return board::micLevel(); };
+    h.micMs = []() { return board::micMs(); };
+    h.sendAnnounce = [](uint32_t id) { net::announce(id); };
     h.tone = [](Tone t) { board::sound((board::Sound) t, model.prefs.volume); };
     h.brightness = [](int pct) { board::setBrightness(pct); };
     h.display = [](bool on) {

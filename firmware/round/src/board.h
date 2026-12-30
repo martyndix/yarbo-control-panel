@@ -28,6 +28,15 @@ size_t streamBuffered();
 void streamSetVolume(int volume);
 void streamEnd();
 void streamStop();
+bool micAvailable();
+bool micStart();
+void micStop();
+void micDiscard();
+bool micRecording();
+int micLevel();
+uint32_t micMs();
+size_t micSamples();
+const int16_t *micPcm();
 long rtcRead();
 void rtcWrite(long epoch);
 

@@ -13,13 +13,18 @@ void buildRadio(Ui::Impl &u)
     lv_obj_center(icon(badge, I_SPEAKER, 52, c));
     centered(u.body, d.radioOn ? d.radioName : "Nothing playing", 196, 24, u.th.text, 320);
     centered(u.body, d.radioOn ? "Volume " + pct(d.radioVolume) : "", 234, 16, u.th.dim, 260);
-    if (!d.radioOn) return;
-    roundBtn(u, u.body, I_STOP, "Stop here", CX, 318, 84, u.th.surface2, u.th.text, [p]() {
-        if (p->host.muteRadio) p->host.muteRadio();
-        p->m.dev.radioOn = false;
-        p->send(cmd::simple("radio_stop"));
-        p->toast("Stopped on this device");
-        p->back();
+    if (d.radioOn) {
+        roundBtn(u, u.body, I_STOP, "Stop here", CX, 308, 72, u.th.surface2, u.th.text, [p]() {
+            if (p->host.muteRadio) p->host.muteRadio();
+            p->m.dev.radioOn = false;
+            p->send(cmd::simple("radio_stop"));
+            p->toast("Stopped on this device");
+            p->back();
+        });
+    }
+    pill(u, u.body, "Announce", CX, d.radioOn ? 392 : 330, 180, true, [p]() {
+        p->announceReturn = S_RADIO;
+        p->go(S_ANNOUNCE);
     });
 }
 

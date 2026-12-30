@@ -106,8 +106,25 @@ int main(int argc, char **argv)
     m.dev.scan = {{"Cafe Guest", true, -52}, {"Phone", false, -60}, {"Hotel", false, -71}};
 
     std::vector<std::pair<uint32_t, std::string>> sent;
+    uint32_t talkAt = 0, held = 0;
+    bool talking = false;
+    uint32_t announced = 0;
     Host h;
     h.post = [&](uint32_t id, const std::string &p) { sent.push_back({id, p}); };
+    h.micStart = [&]() {
+        talking = true;
+        talkAt = clockMs;
+        return true;
+    };
+    h.micStop = [&]() {
+        if (talking) held = clockMs - talkAt;
+        talking = false;
+    };
+    h.micDiscard = [&]() { talking = false; held = 0; };
+    h.micRecording = [&]() { return talking; };
+    h.micLevel = []() { return 42; };
+    h.micMs = [&]() { return talking ? clockMs - talkAt : held; };
+    h.sendAnnounce = [&](uint32_t id) { announced = id; };
     Ui ui(m, h);
     ui.begin();
     pump(ui);
@@ -192,8 +209,18 @@ int main(int argc, char **argv)
     ui.open(S_DEVICE);
     pump(ui);
     save(out + "/device_radio.ppm");
-    ui.open(S_LOCK);
+    ui.open(S_ANNOUNCE);
     pump(ui);
+    save(out + "/announce_send.ppm");
+    tx = 233; ty = 196; tdown = true; pump(ui, 500);
+    save(out + "/announce_talk.ppm");
+    tdown = false; pump(ui, 80);
+    check(announced != 0, "hold sends an announcement");
+    ui.commandDone(announced, true, "");
+    pump(ui);
+    save(out + "/announce_sent.ppm");
+    ui.open(S_LOCK);
+    pump(ui, 2800);
     tap(ui, 233, 377);
     check(ui.screen() == S_RADIO, "lock chip opens radio");
     save(out + "/radio.ppm");

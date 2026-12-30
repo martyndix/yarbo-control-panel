@@ -85,6 +85,14 @@ struct Ui::Impl {
     bool menuDrag = false;
     bool mapsAsked = false;
     Screen radioReturn = S_MENU;
+    Screen announceReturn = S_DEVICE;
+    bool talking = false;
+    bool announceSending = false;
+    uint32_t announceCmd = 0;
+    lv_obj_t *talkStatus = nullptr;
+    lv_obj_t *talkTime = nullptr;
+    lv_obj_t *talkArc = nullptr;
+    lv_obj_t *talkBtn = nullptr;
     uint32_t sleepAt = 0;
     lv_image_dsc_t logoDsc{};
     std::vector<uint16_t> logoCopy;
@@ -112,6 +120,8 @@ struct Ui::Impl {
     Robot *robot();
     int pages() const;
     void swipe(int dir);
+    void finishTalk();
+    void updateTalk();
 };
 
 /* Theme helpers */
@@ -175,6 +185,7 @@ void buildKeyboard(Ui::Impl &u);
 void buildDevice(Ui::Impl &u);
 void buildWifi(Ui::Impl &u);
 void buildRadio(Ui::Impl &u);
+void buildAnnounce(Ui::Impl &u);
 void buildAlert(Ui::Impl &u);
 
 }  // namespace roundui

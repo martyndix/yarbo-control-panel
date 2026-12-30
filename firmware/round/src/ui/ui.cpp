@@ -36,6 +36,10 @@ void Impl::tone(Tone t)
 void Impl::go(Screen s, int p)
 {
     if (screen == S_HEAT && s != S_HEAT) flushHeat();
+    if (screen == S_ANNOUNCE && s != S_ANNOUNCE && talking) {
+        talking = false;
+        if (host.micDiscard) host.micDiscard();
+    }
     screen = s;
     page = p;
     list = nullptr;
@@ -80,6 +84,7 @@ void Impl::rebuild()
     case S_DEVICE: buildDevice(*this); break;
     case S_WIFI: buildWifi(*this); break;
     case S_RADIO: buildRadio(*this); break;
+    case S_ANNOUNCE: buildAnnounce(*this); break;
     }
     if (list) {
         lv_obj_update_layout(list);
@@ -131,6 +136,13 @@ void Impl::back()
     case S_RADIO:
         if (radioReturn == S_LOCK) lock();
         else go(radioReturn);
+        return;
+    case S_ANNOUNCE:
+        if (talking) {
+            talking = false;
+            if (host.micDiscard) host.micDiscard();
+        }
+        go(announceReturn);
         return;
     default: go(S_MENU); return;
     }
@@ -373,10 +385,12 @@ void Ui::tick(uint32_t nowMs)
         else u.lastInput = nowMs;
     }
     bool scrolling = u.list && lv_obj_is_scrolling(u.list);
-    if (!u.dirty && m.revision != u.shownRevision && u.screen != S_KEYBOARD) {
+    if (u.talking || u.announceSending) u.lastInput = nowMs;
+    if (!u.dirty && m.revision != u.shownRevision && u.screen != S_KEYBOARD && !u.talking && !u.announceSending) {
         if (!u.pressing && !scrolling) u.dirty = true;
     }
-    if (u.dirty && !u.pressing) u.rebuild();
+    if (u.dirty && !u.pressing && !u.talking) u.rebuild();
+    if (u.screen == S_ANNOUNCE) u.updateTalk();
     if (u.clockLabel && u.lastClock != m.dev.clock) {
         u.lastClock = m.dev.clock;
         lv_label_set_text(u.clockLabel, m.dev.clock.c_str());
@@ -413,10 +427,19 @@ void Ui::commandDone(uint32_t id, bool ok, const std::string &error)
         if (ok) {
             if (u.pending[i].apply) u.pending[i].until = (u.now + ROUND_HOLD_MS) | 1;
             else u.pending.erase(u.pending.begin() + i);
+            if (id == u.announceCmd) {
+                u.announceSending = false;
+                u.announceCmd = 0;
+                u.toast("Announcement sent");
+            }
         } else {
             Action rb = u.pending[i].rollback;
             u.pending.erase(u.pending.begin() + i);
             if (rb) rb();
+            if (id == u.announceCmd) {
+                u.announceSending = false;
+                u.announceCmd = 0;
+            }
             u.toast(error.empty() ? "Command failed" : error);
         }
         u.dirty = true;
