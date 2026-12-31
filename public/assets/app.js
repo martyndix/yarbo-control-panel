@@ -140,6 +140,7 @@ const els = {
     settingsVestaboardDate: document.getElementById('settings-vestaboard-date'),
     settingsVestaboardDateBoard: document.getElementById('settings-vestaboard-date-board'),
     settingsVestaboardDatePalette: document.getElementById('settings-vestaboard-date-palette'),
+    settingsVestaboardDateFromDisplay: document.getElementById('settings-vestaboard-date-from-display'),
     settingsVestaboardDateSave: document.getElementById('settings-vestaboard-date-save'),
     settingsVestaboardDateRemove: document.getElementById('settings-vestaboard-date-remove'),
     settingsVestaboardDateList: document.getElementById('settings-vestaboard-date-list'),
@@ -18636,6 +18637,15 @@ function setDateMessages(raw, today) {
     loadDateMessageForPicker();
 }
 
+async function useCurrentDisplayForDateMessage() {
+    const res = await fetch('/api/vestaboard.php?action=displayed', { cache: 'no-store' });
+    const data = await parseJsonResponse(res);
+    if (!data.ok || !Array.isArray(data.codes)) {
+        throw new Error(data.error || 'Could not read the current Vestaboard display');
+    }
+    setDateCodes(data.codes);
+}
+
 async function saveDateMessagesNow() {
     const res = await fetch('/api/vestaboard.php', {
         method: 'POST',
@@ -23438,6 +23448,14 @@ els.settingsVestaboardDateList?.addEventListener('click', (event) => {
     if (!btn || !els.settingsVestaboardDate) return;
     els.settingsVestaboardDate.value = btn.getAttribute('data-date-pick') || '';
     loadDateMessageForPicker();
+});
+els.settingsVestaboardDateFromDisplay?.addEventListener('click', async () => {
+    try {
+        await useCurrentDisplayForDateMessage();
+        showToast('Copied the current Vestaboard display', 'success');
+    } catch (err) {
+        showToast(err.message || 'Could not read the current Vestaboard display', 'error');
+    }
 });
 els.settingsVestaboardDateSave?.addEventListener('click', async () => {
     const date = els.settingsVestaboardDate?.value || '';

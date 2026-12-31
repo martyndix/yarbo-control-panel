@@ -165,4 +165,22 @@ assert_true($vb->save([
 ]), 'remove a date');
 assert_true($vb->dateMessageCodes('2026-12-25') === null, 'removed date is gone');
 
+$shown = codes_for('NOW SHOWING');
+$shown[1] = codes_for('ON THE NOTE')[0];
+assert_true($vb->save(['board_codes' => $shown]), 'remember the board write');
+$displayed = $vb->displayedBoard();
+assert_true(($displayed['ok'] ?? false) === true, 'displayed board ok');
+assert_true(($displayed['source'] ?? '') === 'board', 'displayed board prefers the last write');
+assert_true(($displayed['codes'] ?? null) === Yarbo\YarboVestaboard::normalizeLiveCodes($shown), 'displayed codes match the board: ' . json_encode($displayed['lines'] ?? null));
+assert_true(str_starts_with((string) ($displayed['lines'][0] ?? ''), 'NOW SHOWING'), 'displayed line 1');
+assert_true(str_starts_with((string) ($displayed['lines'][1] ?? ''), 'ON THE NOTE'), 'displayed line 2');
+
+$cfg = json_decode((string) file_get_contents($cfgPath), true);
+$cfg['board_codes'] = null;
+file_put_contents($cfgPath, json_encode($cfg));
+$fallback = $vb->displayedBoard();
+assert_true(($fallback['ok'] ?? false) === true, 'displayed board falls back when nothing has been written');
+assert_true(($fallback['source'] ?? '') === 'live', 'fallback source is the live layout');
+assert_true(is_array($fallback['codes'] ?? null) && count($fallback['codes']) === 3, 'fallback codes are 3x15');
+
 echo "test_vestaboard_date_messages.php OK\n";
