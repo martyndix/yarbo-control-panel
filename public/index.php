@@ -870,7 +870,7 @@ $config = require dirname(__DIR__) . '/config.php';
             <div class="home-backup">
                 <h3 class="settings-subtitle">Backup <button type="button" class="info-tip-btn" data-info-tip="home-backup-tip" aria-expanded="false" aria-controls="home-backup-tip" title="About backup">i</button></h3>
                 <div id="home-backup-tip" class="info-tip-panel" hidden role="region" aria-label="About backup">
-                    <p>Download names, rooms, groups, scenes, HOUSE buttons, and automations. Restore replaces those on the Pi — Matter pairing stays.</p>
+                    <p>Download names, rooms, groups, scenes, HOUSE buttons, automations, and saved Vestaboard date messages. Restore replaces those on the Pi — Matter pairing stays. Vestaboard keys are not in this file.</p>
                     <p>After a blank SD, use <strong>Restore stable IDs only</strong> so UniFi doors/sensors/cameras/relays come back without Hue/IKEA ghosts (Matter <code>13:…</code> / <code>86:…</code> ids change when you re-pair). Same JSON file either way.</p>
                 </div>
                 <div class="home-backup-actions">
@@ -1704,7 +1704,8 @@ $config = require dirname(__DIR__) . '/config.php';
                                 <input type="date" id="settings-vestaboard-date" name="vestaboard_date">
                             </label>
                             <label class="settings-checkbox"><input type="checkbox" id="settings-vestaboard-date-yearly" name="vestaboard_date_yearly"><span>Every year on this date</span></label>
-                            <p class="hint">Tap a flap, then type a letter or pick a colour. <strong>Use current display</strong> copies what the Note is showing now into the editor. Pick a date and save. <strong>Every year on this date</strong> shows the same message on that month and day in later years. A message saved for one exact date wins on that day. <strong>Edit</strong> loads a saved date so you can change the message, the date, or every year, then save. <strong>Delete</strong> removes that saved date. Save the date message, then Save settings if you also changed other Vestaboard options.</p>
+                            <p class="hint hidden" id="settings-vestaboard-date-duplicate" role="status"></p>
+                            <p class="hint">Tap a flap, then type a letter or pick a colour. <strong>Use current display</strong> copies what the Note is showing now into the editor. Pick a date and save. A new date is added and the dates already saved stay. <strong>Every year on this date</strong> shows the same message on that month and day in later years. A message saved for one exact date wins on that day. If that date is already saved, the panel says so before Save replaces it. <strong>Edit</strong> loads a saved date so you can change the message, the date, or every year, then save. <strong>Delete</strong> removes that saved date. Save the date message, then Save settings if you also changed other Vestaboard options.</p>
                             <div class="vestaboard-preview vestaboard-preview--edit" id="settings-vestaboard-date-board" tabindex="0" role="grid" aria-label="Date message 3 by 15"></div>
                             <div class="vestaboard-palette" id="settings-vestaboard-date-palette" role="toolbar" aria-label="Date message colours">
                                 <button type="button" class="vestaboard-palette-btn" data-date-code="0">Blank</button>

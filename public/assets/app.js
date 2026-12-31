@@ -139,6 +139,7 @@ const els = {
     settingsVestaboardNightEditHint: document.getElementById('settings-vestaboard-night-edit-hint'),
     settingsVestaboardDate: document.getElementById('settings-vestaboard-date'),
     settingsVestaboardDateYearly: document.getElementById('settings-vestaboard-date-yearly'),
+    settingsVestaboardDateDuplicate: document.getElementById('settings-vestaboard-date-duplicate'),
     settingsVestaboardDateBoard: document.getElementById('settings-vestaboard-date-board'),
     settingsVestaboardDatePalette: document.getElementById('settings-vestaboard-date-palette'),
     settingsVestaboardDateFromDisplay: document.getElementById('settings-vestaboard-date-from-display'),
@@ -9650,7 +9651,12 @@ function homeBackupCountsLabel(summary) {
     const roomsLabel = rooms === 1 ? '1 room' : `${rooms} rooms`;
     const scenesLabel = scenes === 1 ? '1 scene' : `${scenes} scenes`;
     const autoLabel = automations === 1 ? '1 automation' : `${automations} automations`;
-    return `${roomsLabel}, ${scenesLabel}, ${autoLabel}`;
+    if (!summary || !Object.prototype.hasOwnProperty.call(summary, 'date_messages')) {
+        return `${roomsLabel}, ${scenesLabel}, ${autoLabel}`;
+    }
+    const dates = Number(summary.date_messages || 0);
+    const dateLabel = dates === 1 ? '1 date message' : `${dates} date messages`;
+    return `${roomsLabel}, ${scenesLabel}, ${autoLabel}, ${dateLabel}`;
 }
 
 function peekHomeBackup(parsed) {
@@ -9673,10 +9679,12 @@ function peekHomeBackup(parsed) {
     const rules = Array.isArray(autoBlock)
         ? autoBlock
         : (autoBlock && typeof autoBlock === 'object' && Array.isArray(autoBlock.automations) ? autoBlock.automations : []);
+    const dates = Array.isArray(data.vestaboard_date_messages) ? data.vestaboard_date_messages.length : 0;
     return {
         rooms: Array.isArray(home.room_defs) ? home.room_defs.length : 0,
         scenes: Array.isArray(home.scenes) ? home.scenes.length : 0,
         automations: rules.length,
+        date_messages: dates,
     };
 }
 
@@ -9727,7 +9735,7 @@ async function restoreHomeBackupFromInput(event) {
     const modeLine = stableOnly
         ? 'Stable IDs only: UniFi doors/sensors/cameras/relays (and non-Matter ids). Skips Hue/IKEA Matter node:endpoint rows so they do not become Unavailable ghosts. Rooms stay; Matter scenes/automations that only drove lights are dropped.'
         : 'Everything in the file (including Matter device ids). After a blank SD those Matter ids usually will not match re-paired devices.';
-    if (!window.confirm(`Replace names, rooms, scenes, HOUSE buttons, and automations on this Pi with this file?\n\n${homeBackupCountsLabel(peek)}.\n\n${modeLine}\n\nMatter pairing is not changed.`)) {
+    if (!window.confirm(`Replace names, rooms, scenes, HOUSE buttons, automations, and saved Vestaboard date messages on this Pi with this file?\n\n${homeBackupCountsLabel(peek)}.\n\n${modeLine}\n\nMatter pairing is not changed.`)) {
         return;
     }
     const btn = document.getElementById(stableOnly ? 'home-backup-restore-stable' : 'home-backup-restore');
@@ -18536,6 +18544,8 @@ let dateCodes = DEFAULT_QUIET_CODES.map((row) => row.slice());
 let dateCell = { r: 0, c: 0 };
 let dateMessages = [];
 let editingDateMessage = null;
+let dateEditExplicit = false;
+let dateDuplicateArmed = false;
 
 function cloneQuietCodes(raw) {
     const fallback = DEFAULT_QUIET_CODES.map((row) => row.slice());
@@ -18631,12 +18641,47 @@ function editDateMessage(index) {
     const row = dateMessages[index];
     if (!row || !els.settingsVestaboardDate) return;
     editingDateMessage = { date: row.date, yearly: Boolean(row.yearly) };
+    dateEditExplicit = true;
+    dateDuplicateArmed = false;
     els.settingsVestaboardDate.value = row.date;
     setDateCodes(row.codes);
     if (els.settingsVestaboardDateYearly) els.settingsVestaboardDateYearly.checked = Boolean(row.yearly);
     renderDateMessageList();
+    syncDateDuplicateNotice();
     els.settingsVestaboardDateBoard?.scrollIntoView({ block: 'center' });
     els.settingsVestaboardDateBoard?.focus();
+}
+
+function dateMessageConflict(date, yearly) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+    if (yearly) {
+        return dateMessages.find((row) => row.yearly && row.date.slice(5) === date.slice(5)) || null;
+    }
+    return dateMessages.find((row) => !row.yearly && row.date === date) || null;
+}
+
+function editingThisDateMessage(conflict) {
+    return Boolean(dateEditExplicit && editingDateMessage && conflict
+        && conflict.date === editingDateMessage.date
+        && Boolean(conflict.yearly) === Boolean(editingDateMessage.yearly));
+}
+
+function syncDateDuplicateNotice() {
+    const notice = els.settingsVestaboardDateDuplicate;
+    if (!notice) return;
+    const date = els.settingsVestaboardDate?.value || '';
+    const yearly = Boolean(els.settingsVestaboardDateYearly?.checked);
+    const conflict = dateMessageConflict(date, yearly);
+    if (!conflict || editingThisDateMessage(conflict)) {
+        notice.classList.add('hidden');
+        notice.textContent = '';
+        if (!conflict) dateDuplicateArmed = false;
+        return;
+    }
+    notice.classList.remove('hidden');
+    notice.textContent = yearly
+        ? `${date.slice(5)} already has a yearly message. Saving will replace it.`
+        : `${date} already has a saved message. Saving will replace it.`;
 }
 
 async function deleteDateMessage(index) {
@@ -18647,6 +18692,7 @@ async function deleteDateMessage(index) {
     dateMessages = dateMessages.filter((_, i) => i !== index);
     if (editingDateMessage && editingDateMessage.date === row.date && Boolean(editingDateMessage.yearly) === yearly) {
         editingDateMessage = null;
+        dateEditExplicit = false;
         setDateCodes(DEFAULT_QUIET_CODES);
         if (els.settingsVestaboardDateYearly) els.settingsVestaboardDateYearly.checked = false;
     }
@@ -18672,13 +18718,18 @@ function loadDateMessageForPicker() {
     const date = els.settingsVestaboardDate?.value || '';
     const found = findDateMessageForPicker(date);
     if (found) {
-        editingDateMessage = { date: found.date, yearly: Boolean(found.yearly) };
+        if (!dateEditExplicit) editingDateMessage = { date: found.date, yearly: Boolean(found.yearly) };
         setDateCodes(found.codes);
         if (els.settingsVestaboardDateYearly) els.settingsVestaboardDateYearly.checked = Boolean(found.yearly);
+    } else if (!dateEditExplicit) {
+        editingDateMessage = null;
+        renderDateBoard();
     } else {
         renderDateBoard();
     }
+    dateDuplicateArmed = false;
     renderDateMessageList();
+    syncDateDuplicateNotice();
 }
 
 function setDateMessages(raw, today) {
@@ -23459,6 +23510,10 @@ els.settingsVestaboardQuietBoard?.addEventListener('keydown', (event) => {
     }
 });
 els.settingsVestaboardDate?.addEventListener('change', () => loadDateMessageForPicker());
+els.settingsVestaboardDateYearly?.addEventListener('change', () => {
+    dateDuplicateArmed = false;
+    syncDateDuplicateNotice();
+});
 els.settingsVestaboardDateBoard?.addEventListener('click', (event) => {
     const cell = event.target.closest('[data-date-r]');
     if (!cell) return;
@@ -23529,25 +23584,30 @@ els.settingsVestaboardDateSave?.addEventListener('click', async () => {
     }
     const codes = dateCodesSnapshot();
     const yearly = Boolean(els.settingsVestaboardDateYearly?.checked);
-    const loaded = editingDateMessage || findDateMessageForPicker(date);
+    const conflict = dateMessageConflict(date, yearly);
+    if (conflict && !editingThisDateMessage(conflict) && !dateDuplicateArmed) {
+        syncDateDuplicateNotice();
+        dateDuplicateArmed = true;
+        showToast(yearly
+            ? `${date.slice(5)} already has a yearly message. Save again to replace it.`
+            : `${date} already has a saved message. Save again to replace it.`, 'error');
+        return;
+    }
     dateMessages = dateMessages.filter((row) => {
-        if (editingDateMessage && row.date === editingDateMessage.date && Boolean(row.yearly) === Boolean(editingDateMessage.yearly)) {
+        if (dateEditExplicit && editingDateMessage && row.date === editingDateMessage.date && Boolean(row.yearly) === Boolean(editingDateMessage.yearly)) {
             return false;
         }
-        if (yearly) {
-            if (!row.yearly && row.date === date) return false;
-            if (row.yearly && row.date.slice(5) === date.slice(5)) return false;
-            return true;
-        }
-        if (!row.yearly && row.date === date) return false;
-        if (loaded?.yearly && loaded.date === date && row.yearly && row.date.slice(5) === date.slice(5)) return false;
-        return true;
+        if (yearly) return !(row.yearly && row.date.slice(5) === date.slice(5));
+        return !(!row.yearly && row.date === date);
     });
     dateMessages.push({ date, codes, yearly });
     dateMessages.sort((a, b) => a.date.localeCompare(b.date) || Number(a.yearly) - Number(b.yearly));
-    editingDateMessage = { date, yearly };
+    editingDateMessage = null;
+    dateEditExplicit = false;
+    dateDuplicateArmed = false;
     try {
         await saveDateMessagesNow();
+        syncDateDuplicateNotice();
         showToast(yearly ? `Vestaboard message saved for ${date.slice(5)} every year` : `Vestaboard message saved for ${date}`, 'success');
     } catch (err) {
         showToast(err.message || 'Could not save the date message', 'error');

@@ -487,6 +487,10 @@ final class YarboHome
                 'motor_mode_w' => $store['motor_mode_w'] ?? [],
             ],
             'automations' => (new YarboHomeAutomations($this->projectRoot))->exportStore(),
+            // Date, flaps, and yearly repeat only. Vestaboard keys stay in vestaboard-config.json.
+            'vestaboard_date_messages' => YarboVestaboard::normalizeDateMessages(
+                (new YarboVestaboard($this->projectRoot))->load()['date_messages'] ?? null
+            ),
         ];
 
         return [
@@ -565,18 +569,30 @@ final class YarboHome
                 return ['ok' => false, 'error' => (string) ($autoResult['error'] ?? 'Could not save automations')];
             }
         }
+        $dateCount = null;
+        if (array_key_exists('vestaboard_date_messages', $backup) && is_array($backup['vestaboard_date_messages'])) {
+            $board = new YarboVestaboard($this->projectRoot);
+            if (!$board->save(['date_messages' => $backup['vestaboard_date_messages']])) {
+                return ['ok' => false, 'error' => 'Could not save Vestaboard date messages'];
+            }
+            $dateCount = count($board->load()['date_messages'] ?? []);
+        }
         $fresh = $this->load();
+        $summary = [
+            'rooms' => count($fresh['room_defs']),
+            'named' => count($fresh['names']),
+            'assigned' => count($fresh['rooms']),
+            'scenes' => count($fresh['scenes']),
+            'automations' => count((new YarboHomeAutomations($this->projectRoot))->publicList()),
+        ];
+        if ($dateCount !== null) {
+            $summary['date_messages'] = $dateCount;
+        }
 
         return [
             'ok' => true,
             'stable_ids_only' => $stableOnly,
-            'summary' => [
-                'rooms' => count($fresh['room_defs']),
-                'named' => count($fresh['names']),
-                'assigned' => count($fresh['rooms']),
-                'scenes' => count($fresh['scenes']),
-                'automations' => count((new YarboHomeAutomations($this->projectRoot))->publicList()),
-            ],
+            'summary' => $summary,
         ];
     }
 
@@ -887,7 +903,7 @@ final class YarboHome
 
     /**
      * @param array<string, mixed> $payload
-     * @return array{kind: string, home: ?array<string, mixed>, automations: ?array<string, mixed>}|null
+     * @return array{kind: string, home: ?array<string, mixed>, automations: ?array<string, mixed>, vestaboard_date_messages?: list<array<string, mixed>>}|null
      */
     public static function normalizeBackupPayload(array $payload): ?array
     {
@@ -901,6 +917,10 @@ final class YarboHome
                 continue;
             }
             break;
+        }
+        $dateMessages = null;
+        if (array_key_exists('vestaboard_date_messages', $data) && is_array($data['vestaboard_date_messages'])) {
+            $dateMessages = YarboVestaboard::normalizeDateMessages($data['vestaboard_date_messages']);
         }
         $autoWrap = static function (mixed $auto): ?array {
             if (!is_array($auto)) {
@@ -919,23 +939,39 @@ final class YarboHome
             $home = is_array($data['home'] ?? null) ? $data['home'] : null;
             $auto = $autoWrap($data['automations'] ?? null);
 
-            return ($home === null && $auto === null)
-                ? null
-                : ['kind' => self::BACKUP_KIND, 'home' => $home, 'automations' => $auto];
+            if ($home === null && $auto === null) {
+                return null;
+            }
+            $out = ['kind' => self::BACKUP_KIND, 'home' => $home, 'automations' => $auto];
+            if ($dateMessages !== null) {
+                $out['vestaboard_date_messages'] = $dateMessages;
+            }
+
+            return $out;
         }
         if (isset($data['room_defs']) || isset($data['scenes']) || isset($data['names']) || isset($data['rooms'])) {
-            return [
+            $out = [
                 'kind' => self::BACKUP_KIND,
                 'home' => $data,
                 'automations' => $autoWrap($data['automations'] ?? null),
             ];
+            if ($dateMessages !== null) {
+                $out['vestaboard_date_messages'] = $dateMessages;
+            }
+
+            return $out;
         }
         if (isset($data['automations']) && is_array($data['automations'])) {
-            return [
+            $out = [
                 'kind' => self::BACKUP_KIND,
                 'home' => null,
                 'automations' => $autoWrap($data),
             ];
+            if ($dateMessages !== null) {
+                $out['vestaboard_date_messages'] = $dateMessages;
+            }
+
+            return $out;
         }
 
         return null;
@@ -943,13 +979,14 @@ final class YarboHome
 
     /**
      * @param array<string, mixed> $backup
-     * @return array{rooms: int, named: int, assigned: int, scenes: int, automations: int}
+     * @return array{rooms: int, named: int, assigned: int, scenes: int, automations: int, date_messages: int}
      */
     public static function backupSummary(array $backup): array
     {
         $home = is_array($backup['home'] ?? null) ? $backup['home'] : [];
         $auto = is_array($backup['automations'] ?? null) ? $backup['automations'] : [];
         $rules = is_array($auto['automations'] ?? null) ? $auto['automations'] : [];
+        $dates = is_array($backup['vestaboard_date_messages'] ?? null) ? $backup['vestaboard_date_messages'] : [];
 
         return [
             'rooms' => count(is_array($home['room_defs'] ?? null) ? $home['room_defs'] : []),
@@ -957,6 +994,7 @@ final class YarboHome
             'assigned' => count(is_array($home['rooms'] ?? null) ? $home['rooms'] : []),
             'scenes' => count(is_array($home['scenes'] ?? null) ? $home['scenes'] : []),
             'automations' => count($rules),
+            'date_messages' => count($dates),
         ];
     }
 
