@@ -23497,7 +23497,7 @@ els.settingsVestaboardDateSave?.addEventListener('click', async () => {
             return true;
         }
         if (!row.yearly && row.date === date) return false;
-        if (loaded?.yearly && row.yearly && row.date.slice(5) === date.slice(5)) return false;
+        if (loaded?.yearly && loaded.date === date && row.yearly && row.date.slice(5) === date.slice(5)) return false;
         return true;
     });
     dateMessages.push({ date, codes, yearly });
