@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.279] - 2026-12-31
+
+### Added
+- Date messages can start from what the Vestaboard is showing now. **Use current display** copies that 3×15 into the editor so you can pick a date and save it.
+
 ## [5.0.278] - 2026-12-30
 
 ### Added

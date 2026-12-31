@@ -752,6 +752,44 @@ final class YarboVestaboard
     }
 
     /**
+     * 3×15 codes currently on the Note. Prefers the last layout written or read
+     * from the board, including an app message, night board, or quiet message.
+     * Falls back to the layout the panel would show when nothing has been written.
+     *
+     * @return array{ok: bool, codes?: list<list<int>>, lines?: list<string>, source?: string, error?: string}
+     */
+    public function displayedBoard(): array
+    {
+        $config = $this->load();
+        $onBoard = self::normalizeLiveCodes($config['board_codes'] ?? null);
+        if ($onBoard !== null) {
+            return [
+                'ok' => true,
+                'codes' => $onBoard,
+                'lines' => self::linesFromCodes($onBoard),
+                'source' => 'board',
+            ];
+        }
+
+        $fallback = $this->dashboardPayload(null, false);
+        $codes = self::normalizeLiveCodes($fallback['codes'] ?? null);
+        if ($codes === null) {
+            $preview = $this->preview('live');
+            $codes = self::normalizeLiveCodes($preview['codes'] ?? null);
+        }
+        if ($codes === null) {
+            return ['ok' => false, 'error' => 'Nothing is showing on the Vestaboard yet'];
+        }
+
+        return [
+            'ok' => true,
+            'codes' => $codes,
+            'lines' => self::linesFromCodes($codes),
+            'source' => 'live',
+        ];
+    }
+
+    /**
      * @return array{ok: bool, error?: string, skipped?: bool, sent?: bool, lines?: list<string>}
      */
     public function tick(): array

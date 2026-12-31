@@ -26,6 +26,10 @@ function vestaboard_input(): array
     return is_array($decoded) ? $decoded : [];
 }
 
+if ($method === 'GET' && $action === 'displayed') {
+    json_response($board->displayedBoard());
+}
+
 if ($method === 'GET' && ($action === 'preview' || $action === '')) {
     $sample = (string) ($_GET['sample'] ?? 'live');
     json_response($board->preview($sample === '' ? 'live' : $sample) + [
