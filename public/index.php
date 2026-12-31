@@ -870,7 +870,7 @@ $config = require dirname(__DIR__) . '/config.php';
             <div class="home-backup">
                 <h3 class="settings-subtitle">Backup <button type="button" class="info-tip-btn" data-info-tip="home-backup-tip" aria-expanded="false" aria-controls="home-backup-tip" title="About backup">i</button></h3>
                 <div id="home-backup-tip" class="info-tip-panel" hidden role="region" aria-label="About backup">
-                    <p>Download names, rooms, groups, scenes, HOUSE buttons, and automations. Restore replaces those on the Pi — Matter pairing stays.</p>
+                    <p>Download names, rooms, groups, scenes, HOUSE buttons, automations, and saved Vestaboard date messages. Restore replaces those on the Pi — Matter pairing stays. Vestaboard keys are not in this file.</p>
                     <p>After a blank SD, use <strong>Restore stable IDs only</strong> so UniFi doors/sensors/cameras/relays come back without Hue/IKEA ghosts (Matter <code>13:…</code> / <code>86:…</code> ids change when you re-pair). Same JSON file either way.</p>
                 </div>
                 <div class="home-backup-actions">

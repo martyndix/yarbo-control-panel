@@ -9651,7 +9651,12 @@ function homeBackupCountsLabel(summary) {
     const roomsLabel = rooms === 1 ? '1 room' : `${rooms} rooms`;
     const scenesLabel = scenes === 1 ? '1 scene' : `${scenes} scenes`;
     const autoLabel = automations === 1 ? '1 automation' : `${automations} automations`;
-    return `${roomsLabel}, ${scenesLabel}, ${autoLabel}`;
+    if (!summary || !Object.prototype.hasOwnProperty.call(summary, 'date_messages')) {
+        return `${roomsLabel}, ${scenesLabel}, ${autoLabel}`;
+    }
+    const dates = Number(summary.date_messages || 0);
+    const dateLabel = dates === 1 ? '1 date message' : `${dates} date messages`;
+    return `${roomsLabel}, ${scenesLabel}, ${autoLabel}, ${dateLabel}`;
 }
 
 function peekHomeBackup(parsed) {
@@ -9674,10 +9679,12 @@ function peekHomeBackup(parsed) {
     const rules = Array.isArray(autoBlock)
         ? autoBlock
         : (autoBlock && typeof autoBlock === 'object' && Array.isArray(autoBlock.automations) ? autoBlock.automations : []);
+    const dates = Array.isArray(data.vestaboard_date_messages) ? data.vestaboard_date_messages.length : 0;
     return {
         rooms: Array.isArray(home.room_defs) ? home.room_defs.length : 0,
         scenes: Array.isArray(home.scenes) ? home.scenes.length : 0,
         automations: rules.length,
+        date_messages: dates,
     };
 }
 
@@ -9728,7 +9735,7 @@ async function restoreHomeBackupFromInput(event) {
     const modeLine = stableOnly
         ? 'Stable IDs only: UniFi doors/sensors/cameras/relays (and non-Matter ids). Skips Hue/IKEA Matter node:endpoint rows so they do not become Unavailable ghosts. Rooms stay; Matter scenes/automations that only drove lights are dropped.'
         : 'Everything in the file (including Matter device ids). After a blank SD those Matter ids usually will not match re-paired devices.';
-    if (!window.confirm(`Replace names, rooms, scenes, HOUSE buttons, and automations on this Pi with this file?\n\n${homeBackupCountsLabel(peek)}.\n\n${modeLine}\n\nMatter pairing is not changed.`)) {
+    if (!window.confirm(`Replace names, rooms, scenes, HOUSE buttons, automations, and saved Vestaboard date messages on this Pi with this file?\n\n${homeBackupCountsLabel(peek)}.\n\n${modeLine}\n\nMatter pairing is not changed.`)) {
         return;
     }
     const btn = document.getElementById(stableOnly ? 'home-backup-restore-stable' : 'home-backup-restore');

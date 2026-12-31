@@ -28,6 +28,9 @@ JSON
 cat >"$FAKE/home/pi/yarbo/data/home-automations.json" <<'JSON'
 {"automations": [{"id": "a1", "name": "Demo"}]}
 JSON
+cat >"$FAKE/home/pi/yarbo/data/vestaboard-config.json" <<'JSON'
+{"api_key":"secret-key","date_messages":[{"date":"2027-02-01","codes":[[8,5]],"yearly":true}]}
+JSON
 echo '{}' >"$FAKE/home/pi/yarbo/data/unifi-config.json"
 echo '{}' >"$FAKE/home/pi/yarbo/data/tahoma.json"
 echo '{"nodes":[]}' >"$FAKE/home/pi/yarbo/data/matter-server/chip.json"
@@ -53,6 +56,9 @@ b = json.loads(Path("$OUT/yarbo-home-backup.json").read_text())
 assert b["kind"] == "yarbo-home-backup", b
 assert b["home"]["names"]["unifi:door:1"] == "Front"
 assert "automations" in b
+assert b["vestaboard_date_messages"][0]["date"] == "2027-02-01", b
+assert b["vestaboard_date_messages"][0]["yearly"] is True, b
+assert "secret-key" not in Path("$OUT/yarbo-home-backup.json").read_text()
 print("backup ok")
 PY
 

@@ -489,6 +489,15 @@ final class YarboSdRescue
         if ($payload === null) {
             return ['ok' => false, 'error' => 'No Home backup or home.json in the rescue'];
         }
+        if (!array_key_exists('vestaboard_date_messages', $payload)) {
+            $vbPath = $tree . '/data/vestaboard-config.json';
+            if (is_file($vbPath)) {
+                $vb = json_decode((string) file_get_contents($vbPath), true);
+                if (is_array($vb) && array_key_exists('date_messages', $vb) && is_array($vb['date_messages'])) {
+                    $payload['vestaboard_date_messages'] = $vb['date_messages'];
+                }
+            }
+        }
         $payload['stable_ids_only'] = $stableOnly;
 
         return (new YarboHome($this->projectRoot))->importBackup($payload);

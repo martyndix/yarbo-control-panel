@@ -45,6 +45,11 @@ file_put_contents($tmp . '/config.php', "<?php\nreturn [];\n");
 file_put_contents($tmp . '/data/home.json', "{\"ok\":true}\n");
 file_put_contents($tmp . '/data/nested/keep.json', "{}\n");
 file_put_contents($tmp . '/data/skip.log', "log\n");
+file_put_contents($tmp . '/data/vestaboard-config.json', json_encode([
+    'date_messages' => [
+        ['date' => '2027-02-01', 'codes' => [[1]], 'yearly' => false],
+    ],
+], JSON_UNESCAPED_SLASHES));
 
 $move = new YarboPiMove($tmp);
 $zipPath = $move->backupPath();
@@ -55,6 +60,9 @@ assert_true($zip->locateName('config.php') !== false, 'backup includes config.ph
 assert_true($zip->locateName('data/home.json') !== false, 'backup includes data');
 assert_true($zip->locateName('data/nested/keep.json') !== false, 'backup includes nested data');
 assert_true($zip->locateName('data/skip.log') === false, 'backup skips logs');
+assert_true($zip->locateName('data/vestaboard-config.json') !== false, 'backup includes Vestaboard settings');
+$vbBackup = json_decode((string) $zip->getFromName('data/vestaboard-config.json'), true);
+assert_true(($vbBackup['date_messages'][0]['date'] ?? '') === '2027-02-01', 'backup zip keeps the saved date message');
 $zip->close();
 
 $python = new ReflectionMethod(YarboPiMove::class, 'writePythonZip');
@@ -66,6 +74,8 @@ assert_true($pythonZip->open($pythonPath) === true, 'python backup zip opens');
 assert_true($pythonZip->locateName('config.php') !== false, 'python backup includes config.php');
 assert_true($pythonZip->locateName('data/home.json') !== false, 'python backup includes data');
 assert_true($pythonZip->locateName('data/skip.log') === false, 'python backup skips logs');
+$pythonVb = json_decode((string) $pythonZip->getFromName('data/vestaboard-config.json'), true);
+assert_true(($pythonVb['date_messages'][0]['date'] ?? '') === '2027-02-01', 'python backup keeps the saved date message');
 $pythonZip->close();
 
 if (function_exists('posix_geteuid') && posix_geteuid() !== 0) {

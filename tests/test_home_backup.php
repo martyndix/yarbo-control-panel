@@ -10,6 +10,7 @@ require_once __DIR__ . '/../src/YarboHomeAutomations.php';
 
 use Yarbo\YarboHome;
 use Yarbo\YarboHomeAutomations;
+use Yarbo\YarboVestaboard;
 
 function assert_true(bool $ok, string $message): void
 {
@@ -66,6 +67,18 @@ function porchRule(): array
 
 $root = backupRoot();
 file_put_contents($root . '/data/home.json', json_encode(richHome(), JSON_UNESCAPED_SLASHES));
+$dateCodes = array_fill(0, 3, array_fill(0, 15, 0));
+$dateCodes[0][0] = 8;
+$dateCodes[0][1] = 5;
+file_put_contents($root . '/data/vestaboard-config.json', json_encode([
+    'enabled' => true,
+    'api_key' => 'secret-key',
+    'cloud_token' => 'secret-token',
+    'date_messages' => [
+        ['date' => '2027-02-01', 'codes' => $dateCodes, 'yearly' => false],
+        ['date' => '2026-12-25', 'codes' => $dateCodes, 'yearly' => true],
+    ],
+], JSON_UNESCAPED_SLASHES));
 $home = new YarboHome($root);
 $auto = new YarboHomeAutomations($root);
 $saved = $auto->save(porchRule());
@@ -82,6 +95,12 @@ assert_true(count($backup['automations']['automations'] ?? []) === 1, 'export au
 assert_true(($exported['summary']['rooms'] ?? 0) === 3, 'summary rooms');
 assert_true(($exported['summary']['scenes'] ?? 0) === 2, 'summary scenes');
 assert_true(($exported['summary']['automations'] ?? 0) === 1, 'summary automations');
+assert_true(($exported['summary']['date_messages'] ?? 0) === 2, 'summary date messages');
+assert_true(count($backup['vestaboard_date_messages'] ?? []) === 2, 'export date messages');
+assert_true(($backup['vestaboard_date_messages'][0]['date'] ?? '') === '2026-12-25', 'yearly date exported');
+assert_true(($backup['vestaboard_date_messages'][1]['yearly'] ?? true) === false, 'one-off date exported');
+$exportJson = json_encode($backup);
+assert_true(is_string($exportJson) && !str_contains($exportJson, 'secret-key') && !str_contains($exportJson, 'secret-token'), 'backup omits Vestaboard keys');
 
 $wiped = richHome();
 $wiped['room_defs'] = [['id' => 'rx', 'name' => 'Other']];
@@ -94,6 +113,8 @@ $wiped['names'] = ['1:9' => 'Spare'];
 file_put_contents($root . '/data/home.json', json_encode($wiped, JSON_UNESCAPED_SLASHES));
 $auto->delete('a-porch');
 assert_true($auto->publicList() === [], 'automations cleared before restore');
+$board = new YarboVestaboard($root);
+assert_true($board->save(['date_messages' => []]), 'date messages cleared before restore');
 
 $roundtrip = $home->importBackup(['action' => 'backup_import', 'backup' => $backup]);
 assert_true(!empty($roundtrip['ok']), 'roundtrip: ' . json_encode($roundtrip));
@@ -106,6 +127,20 @@ assert_true(($after['paper']['tab1'][1] ?? '') === 'scene:s1', 'HOUSE restored')
 $rules = $auto->publicList();
 assert_true(count($rules) === 1, 'automations restored');
 assert_true(($rules[0]['id'] ?? '') === 'a-porch', 'automation id restored');
+$restoredDates = $board->load()['date_messages'];
+assert_true(count($restoredDates) === 2, 'date messages restored');
+assert_true(($restoredDates[1]['date'] ?? '') === '2027-02-01', 'one-off date restored');
+assert_true(($board->load()['api_key'] ?? '') === 'secret-key', 'restore leaves Vestaboard key');
+
+$kept = $board->save(['date_messages' => [
+    ['date' => '2027-03-01', 'codes' => $dateCodes, 'yearly' => false],
+]]);
+assert_true($kept, 'seed a later date message');
+$legacy = $backup;
+unset($legacy['vestaboard_date_messages']);
+$legacyRestore = $home->importBackup(['action' => 'backup_import', 'backup' => $legacy]);
+assert_true(!empty($legacyRestore['ok']), 'legacy backup restores');
+assert_true(($board->load()['date_messages'][0]['date'] ?? '') === '2027-03-01', 'legacy backup leaves date messages');
 
 $garbage = $home->importBackup(['action' => 'backup_import', 'foo' => 'bar']);
 assert_true(($garbage['ok'] ?? true) === false, 'garbage rejected');
@@ -350,5 +385,7 @@ assert_true(str_contains($change, '## [4.0.134]'), 'changelog 4.0.134');
 assert_true(str_contains($change, '## [5.0.224]'), 'changelog 5.0.224');
 assert_true(str_contains($docs, 'Download backup'), 'docs mention Download backup');
 assert_true(str_contains($docs, 'Restore stable IDs only'), 'docs mention stable restore');
+assert_true(str_contains($docs, 'Vestaboard date messages'), 'docs mention date messages in backup');
+assert_true(str_contains($change, '## [5.0.283]'), 'changelog 5.0.283');
 
 echo "test_home_backup.php ok\n";

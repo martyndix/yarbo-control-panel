@@ -286,6 +286,7 @@ data = Path(sys.argv[1])
 out = Path(sys.argv[2])
 home_path = data / "home.json"
 auto_path = data / "home-automations.json"
+vb_path = data / "vestaboard-config.json"
 if not home_path.is_file():
     sys.exit(0)
 
@@ -294,6 +295,23 @@ automations = {}
 if auto_path.is_file():
     raw = json.loads(auto_path.read_text(encoding="utf-8", errors="replace"))
     automations = raw if isinstance(raw, dict) else {}
+date_messages = []
+if vb_path.is_file():
+    vb = json.loads(vb_path.read_text(encoding="utf-8", errors="replace"))
+    raw_dates = vb.get("date_messages") if isinstance(vb, dict) else None
+    if isinstance(raw_dates, list):
+        for row in raw_dates:
+            if not isinstance(row, dict):
+                continue
+            date = str(row.get("date") or "")
+            codes = row.get("codes")
+            if len(date) != 10 or not isinstance(codes, list):
+                continue
+            date_messages.append({
+                "date": date,
+                "codes": codes,
+                "yearly": bool(row.get("yearly")),
+            })
 
 keys = [
     "names", "room_defs", "rooms", "group_defs", "groups", "scenes", "paper",
@@ -312,6 +330,7 @@ backup = {
     "saved_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "home": home_out,
     "automations": automations,
+    "vestaboard_date_messages": date_messages,
 }
 out.write_text(json.dumps(backup, indent=2) + "\n", encoding="utf-8")
 print(out)
