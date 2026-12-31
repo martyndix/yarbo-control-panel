@@ -183,4 +183,27 @@ assert_true(($fallback['ok'] ?? false) === true, 'displayed board falls back whe
 assert_true(($fallback['source'] ?? '') === 'live', 'fallback source is the live layout');
 assert_true(is_array($fallback['codes'] ?? null) && count($fallback['codes']) === 3, 'fallback codes are 3x15');
 
+assert_true($vb->save([
+    'date_messages' => [
+        ['date' => '2025-12-25', 'codes' => codes_for('OLDER'), 'yearly' => true],
+        ['date' => '2024-02-29', 'codes' => codes_for('LEAP'), 'yearly' => true],
+        ['date' => '2027-12-25', 'codes' => codes_for('ONCE'), 'yearly' => false],
+        ['date' => '2026-12-25', 'codes' => codes_for('XMAS'), 'yearly' => true],
+    ],
+]), 'save yearly date messages');
+$yearlySaved = $vb->load()['date_messages'];
+$yearlyRows = array_values(array_filter($yearlySaved, static fn(array $row): bool => !empty($row['yearly'])));
+assert_true(count($yearlyRows) === 2, 'one yearly message per month and day: ' . json_encode($yearlySaved));
+assert_true($vb->dateMessageCodes('2026-12-25') === Yarbo\YarboVestaboard::normalizeQuietCodes(codes_for('XMAS')), 'later yearly save replaces the same month and day');
+assert_true($vb->dateMessageCodes('2028-12-25') === Yarbo\YarboVestaboard::normalizeQuietCodes(codes_for('XMAS')), 'yearly message matches the next year');
+assert_true($vb->dateMessageCodes('2027-12-25') === Yarbo\YarboVestaboard::normalizeQuietCodes(codes_for('ONCE')), 'exact date wins over the yearly message');
+assert_true($vb->dateMessageCodes('2028-12-26') === null, 'yearly message stays on its own date');
+assert_true($vb->dateMessageCodes('2028-02-29') === Yarbo\YarboVestaboard::normalizeQuietCodes(codes_for('LEAP')), '29 February repeats in a leap year');
+assert_true($vb->dateMessageCodes('2027-02-28') === null, '29 February does not move in a non-leap year');
+assert_true($vb->dateMessageCodes('2027-03-01') === null, '29 February does not move to 1 March');
+
+$vb->setNowForTest(new DateTimeImmutable('2028-12-25 15:00:00', new DateTimeZone('Europe/Zurich')));
+assert_true($vb->dateMessageShouldShow() === true, 'yearly message is the daytime default next year');
+assert_true(str_starts_with((string) ($vb->dateMessageLayout()['lines'][0] ?? ''), 'XMAS'), 'yearly layout text');
+
 echo "test_vestaboard_date_messages.php OK\n";

@@ -4323,35 +4323,48 @@ final class YarboVestaboard
     }
 
     /**
-     * @return list<array{date: string, codes: list<list<int>>}>
+     * @return list<array{date: string, codes: list<list<int>>, yearly: bool}>
      */
     public static function normalizeDateMessages(mixed $raw): array
     {
         if (!is_array($raw)) {
             return [];
         }
-        $byDate = [];
+        $once = [];
+        $yearly = [];
         foreach ($raw as $key => $row) {
             $date = null;
             $codes = null;
+            $repeats = false;
             if (is_array($row) && isset($row['date'])) {
                 $date = self::normalizeDateKey((string) $row['date']);
                 $codes = $row['codes'] ?? null;
+                $repeats = !empty($row['yearly']);
             } elseif (is_string($key)) {
                 $date = self::normalizeDateKey($key);
                 $codes = is_array($row) && isset($row['codes']) ? $row['codes'] : $row;
+                $repeats = is_array($row) && !empty($row['yearly']);
             }
             if ($date === null) {
                 continue;
             }
-            $byDate[$date] = [
+            $message = [
                 'date' => $date,
                 'codes' => self::normalizeQuietCodes($codes),
+                'yearly' => $repeats,
             ];
+            if ($repeats) {
+                $yearly[substr($date, 5)] = $message;
+            } else {
+                $once[$date] = $message;
+            }
         }
-        ksort($byDate);
+        $byDate = array_merge(array_values($once), array_values($yearly));
+        usort($byDate, static function (array $a, array $b): int {
+            return [$a['date'], $a['yearly'] ? 1 : 0] <=> [$b['date'], $b['yearly'] ? 1 : 0];
+        });
 
-        return array_values($byDate);
+        return $byDate;
     }
 
     /**
@@ -4361,13 +4374,18 @@ final class YarboVestaboard
     public function dateMessageCodes(string $date, ?array $config = null): ?array
     {
         $config ??= $this->load();
+        $yearly = null;
+        $monthDay = strlen($date) >= 10 ? substr($date, 5) : '';
         foreach (self::normalizeDateMessages($config['date_messages'] ?? null) as $row) {
-            if ($row['date'] === $date) {
+            if (empty($row['yearly']) && $row['date'] === $date) {
                 return $row['codes'];
+            }
+            if (!empty($row['yearly']) && $monthDay !== '' && substr($row['date'], 5) === $monthDay) {
+                $yearly = $row['codes'];
             }
         }
 
-        return null;
+        return $yearly;
     }
 
     /**
