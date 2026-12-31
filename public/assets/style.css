@@ -3885,8 +3885,14 @@ html[data-theme="light"] .plan-activity {
     gap: 0.35rem;
 }
 
+.vestaboard-date-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    align-items: stretch;
+}
+
 .vestaboard-date-list button {
-    width: 100%;
     text-align: left;
     background: transparent;
     border: 1px solid var(--border);
@@ -3896,7 +3902,18 @@ html[data-theme="light"] .plan-activity {
     cursor: pointer;
 }
 
-.vestaboard-date-list button.is-active {
+.vestaboard-date-pick {
+    flex: 1;
+    min-width: 0;
+}
+
+.vestaboard-date-action {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.vestaboard-date-list button.is-active,
+.vestaboard-date-row.is-active .vestaboard-date-pick {
     border-color: var(--accent);
 }
 
