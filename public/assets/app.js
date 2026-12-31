@@ -18535,6 +18535,7 @@ let nightSimulateCodes = null;
 let dateCodes = DEFAULT_QUIET_CODES.map((row) => row.slice());
 let dateCell = { r: 0, c: 0 };
 let dateMessages = [];
+let editingDateMessage = null;
 
 function cloneQuietCodes(raw) {
     const fallback = DEFAULT_QUIET_CODES.map((row) => row.slice());
@@ -18614,12 +18615,50 @@ function renderDateMessageList() {
         root.innerHTML = '<li class="hint">No date messages saved.</li>';
         return;
     }
-    root.innerHTML = dateMessages.map((row) => {
+    root.innerHTML = dateMessages.map((row, index) => {
         const yearly = Boolean(row.yearly);
-        const active = row.date === selected || (yearly && selected.slice(5) === row.date.slice(5) && !dateMessages.some((other) => !other.yearly && other.date === selected)) ? ' is-active' : '';
+        const active = editingDateMessage
+            && editingDateMessage.date === row.date
+            && Boolean(editingDateMessage.yearly) === yearly
+            ? ' is-active'
+            : '';
         const label = yearly ? `${row.date} · every year` : row.date;
-        return `<li><button type="button" class="${active.trim()}" data-date-pick="${escapeHtml(row.date)}" data-date-yearly="${yearly ? '1' : '0'}">${escapeHtml(label)} · ${escapeHtml(dateMessageLines(row.codes))}</button></li>`;
+        return `<li class="vestaboard-date-row${active}"><button type="button" class="vestaboard-date-pick${active}" data-date-edit="${index}">${escapeHtml(label)} · ${escapeHtml(dateMessageLines(row.codes))}</button><button type="button" class="btn btn-secondary btn-compact vestaboard-date-action" data-date-edit="${index}">Edit</button><button type="button" class="btn btn-secondary btn-compact vestaboard-date-action" data-date-delete="${index}">Delete</button></li>`;
     }).join('');
+}
+
+function editDateMessage(index) {
+    const row = dateMessages[index];
+    if (!row || !els.settingsVestaboardDate) return;
+    editingDateMessage = { date: row.date, yearly: Boolean(row.yearly) };
+    els.settingsVestaboardDate.value = row.date;
+    setDateCodes(row.codes);
+    if (els.settingsVestaboardDateYearly) els.settingsVestaboardDateYearly.checked = Boolean(row.yearly);
+    renderDateMessageList();
+    els.settingsVestaboardDateBoard?.scrollIntoView({ block: 'center' });
+    els.settingsVestaboardDateBoard?.focus();
+}
+
+async function deleteDateMessage(index) {
+    const row = dateMessages[index];
+    if (!row) return;
+    const yearly = Boolean(row.yearly);
+    const previous = dateMessages.map((item) => ({ date: item.date, codes: cloneQuietCodes(item.codes), yearly: Boolean(item.yearly) }));
+    dateMessages = dateMessages.filter((_, i) => i !== index);
+    if (editingDateMessage && editingDateMessage.date === row.date && Boolean(editingDateMessage.yearly) === yearly) {
+        editingDateMessage = null;
+        setDateCodes(DEFAULT_QUIET_CODES);
+        if (els.settingsVestaboardDateYearly) els.settingsVestaboardDateYearly.checked = false;
+    }
+    try {
+        await saveDateMessagesNow();
+    } catch (err) {
+        dateMessages = previous;
+        renderDateMessageList();
+        throw err;
+    }
+    renderDateMessageList();
+    showToast(yearly ? `Deleted the yearly Vestaboard message for ${row.date.slice(5)}` : `Deleted the Vestaboard message for ${row.date}`, 'success');
 }
 
 function findDateMessageForPicker(date) {
@@ -18633,6 +18672,7 @@ function loadDateMessageForPicker() {
     const date = els.settingsVestaboardDate?.value || '';
     const found = findDateMessageForPicker(date);
     if (found) {
+        editingDateMessage = { date: found.date, yearly: Boolean(found.yearly) };
         setDateCodes(found.codes);
         if (els.settingsVestaboardDateYearly) els.settingsVestaboardDateYearly.checked = Boolean(found.yearly);
     } else {
@@ -23459,19 +23499,19 @@ els.settingsVestaboardDatePalette?.addEventListener('click', (event) => {
     setDateCellCode(Number(btn.dataset.dateCode), true);
     els.settingsVestaboardDateBoard?.focus();
 });
-els.settingsVestaboardDateList?.addEventListener('click', (event) => {
-    const btn = event.target.closest('[data-date-pick]');
-    if (!btn || !els.settingsVestaboardDate) return;
-    els.settingsVestaboardDate.value = btn.getAttribute('data-date-pick') || '';
-    const yearly = btn.getAttribute('data-date-yearly') === '1';
-    const found = dateMessages.find((row) => row.date === els.settingsVestaboardDate.value && Boolean(row.yearly) === yearly);
-    if (found) {
-        setDateCodes(found.codes);
-        if (els.settingsVestaboardDateYearly) els.settingsVestaboardDateYearly.checked = yearly;
-        renderDateMessageList();
-    } else {
-        loadDateMessageForPicker();
+els.settingsVestaboardDateList?.addEventListener('click', async (event) => {
+    const del = event.target.closest('[data-date-delete]');
+    if (del) {
+        try {
+            await deleteDateMessage(Number(del.getAttribute('data-date-delete')));
+        } catch (err) {
+            showToast(err.message || 'Could not delete the date message', 'error');
+        }
+        return;
     }
+    const edit = event.target.closest('[data-date-edit]');
+    if (!edit) return;
+    editDateMessage(Number(edit.getAttribute('data-date-edit')));
 });
 els.settingsVestaboardDateFromDisplay?.addEventListener('click', async () => {
     try {
@@ -23489,8 +23529,11 @@ els.settingsVestaboardDateSave?.addEventListener('click', async () => {
     }
     const codes = dateCodesSnapshot();
     const yearly = Boolean(els.settingsVestaboardDateYearly?.checked);
-    const loaded = findDateMessageForPicker(date);
+    const loaded = editingDateMessage || findDateMessageForPicker(date);
     dateMessages = dateMessages.filter((row) => {
+        if (editingDateMessage && row.date === editingDateMessage.date && Boolean(row.yearly) === Boolean(editingDateMessage.yearly)) {
+            return false;
+        }
         if (yearly) {
             if (!row.yearly && row.date === date) return false;
             if (row.yearly && row.date.slice(5) === date.slice(5)) return false;
@@ -23502,6 +23545,7 @@ els.settingsVestaboardDateSave?.addEventListener('click', async () => {
     });
     dateMessages.push({ date, codes, yearly });
     dateMessages.sort((a, b) => a.date.localeCompare(b.date) || Number(a.yearly) - Number(b.yearly));
+    editingDateMessage = { date, yearly };
     try {
         await saveDateMessagesNow();
         showToast(yearly ? `Vestaboard message saved for ${date.slice(5)} every year` : `Vestaboard message saved for ${date}`, 'success');
@@ -23511,24 +23555,18 @@ els.settingsVestaboardDateSave?.addEventListener('click', async () => {
 });
 els.settingsVestaboardDateRemove?.addEventListener('click', async () => {
     const date = els.settingsVestaboardDate?.value || '';
-    const yearly = Boolean(els.settingsVestaboardDateYearly?.checked);
-    const loaded = findDateMessageForPicker(date);
-    dateMessages = dateMessages.filter((row) => {
-        if (!loaded) return row.date !== date;
-        if (loaded.yearly) return !(row.yearly && row.date.slice(5) === loaded.date.slice(5));
-        return !(!row.yearly && row.date === loaded.date);
-    });
+    const loaded = editingDateMessage || findDateMessageForPicker(date);
+    const index = loaded
+        ? dateMessages.findIndex((row) => row.date === loaded.date && Boolean(row.yearly) === Boolean(loaded.yearly))
+        : -1;
+    if (index < 0) {
+        showToast(date ? `No saved Vestaboard message for ${date}` : 'Pick a saved date to delete', 'error');
+        return;
+    }
     try {
-        await saveDateMessagesNow();
-        setDateCodes(DEFAULT_QUIET_CODES);
-        if (els.settingsVestaboardDateYearly) els.settingsVestaboardDateYearly.checked = false;
-        renderDateMessageList();
-        const removed = loaded?.yearly || yearly
-            ? `Removed the yearly Vestaboard message for ${date.slice(5)}`
-            : (date ? `Removed the Vestaboard message for ${date}` : 'Removed the date message');
-        showToast(removed, 'success');
+        await deleteDateMessage(index);
     } catch (err) {
-        showToast(err.message || 'Could not remove the date message', 'error');
+        showToast(err.message || 'Could not delete the date message', 'error');
     }
 });
 els.settingsVestaboardQuietPalette?.addEventListener('click', (event) => {

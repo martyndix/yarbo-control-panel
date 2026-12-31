@@ -1704,7 +1704,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                 <input type="date" id="settings-vestaboard-date" name="vestaboard_date">
                             </label>
                             <label class="settings-checkbox"><input type="checkbox" id="settings-vestaboard-date-yearly" name="vestaboard_date_yearly"><span>Every year on this date</span></label>
-                            <p class="hint">Tap a flap, then type a letter or pick a colour. <strong>Use current display</strong> copies what the Note is showing now into the editor. Pick a date and save. <strong>Every year on this date</strong> shows the same message on that month and day in later years. A message saved for one exact date wins on that day. Changing to a date that already has a message loads that message. Save the date message, then Save settings if you also changed other Vestaboard options.</p>
+                            <p class="hint">Tap a flap, then type a letter or pick a colour. <strong>Use current display</strong> copies what the Note is showing now into the editor. Pick a date and save. <strong>Every year on this date</strong> shows the same message on that month and day in later years. A message saved for one exact date wins on that day. <strong>Edit</strong> loads a saved date so you can change the message, the date, or every year, then save. <strong>Delete</strong> removes that saved date. Save the date message, then Save settings if you also changed other Vestaboard options.</p>
                             <div class="vestaboard-preview vestaboard-preview--edit" id="settings-vestaboard-date-board" tabindex="0" role="grid" aria-label="Date message 3 by 15"></div>
                             <div class="vestaboard-palette" id="settings-vestaboard-date-palette" role="toolbar" aria-label="Date message colours">
                                 <button type="button" class="vestaboard-palette-btn" data-date-code="0">Blank</button>
@@ -1719,7 +1719,7 @@ $config = require dirname(__DIR__) . '/config.php';
                             <div class="papermono-actions" style="margin-top:0.5rem">
                                 <button type="button" class="btn btn-secondary" id="settings-vestaboard-date-from-display">Use current display</button>
                                 <button type="button" class="btn btn-secondary" id="settings-vestaboard-date-save">Save date message</button>
-                                <button type="button" class="btn btn-secondary" id="settings-vestaboard-date-remove">Remove</button>
+                                <button type="button" class="btn btn-secondary" id="settings-vestaboard-date-remove">Delete</button>
                             </div>
                             <ul class="vestaboard-date-list" id="settings-vestaboard-date-list"></ul>
                         </section>
