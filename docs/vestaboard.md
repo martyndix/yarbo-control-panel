@@ -98,7 +98,7 @@ This is separate from Quiet Hours in the Vestaboard **app**. The app setting can
 
 ## Date messages
 
-In **Settings → Vestaboard Note → Date messages**, pick a date and edit the 3×15 message the same way as the quiet-hours board. **Use current display** copies the 3×15 the Note is showing now into the editor, including an app message, night board, or quiet message. Edit it if you want, then **Save date message** stores it. Saving the same date again replaces that day’s message. **Remove** deletes it. Several dates can be saved. The copy does not save until you click Save.
+In **Settings → Vestaboard Note → Date messages**, edit the 3×15 message the same way as the quiet-hours board. **Use current display** copies the 3×15 the Note is showing now into the editor, including an app message, night board, or quiet message. Pick a date, edit it if you want, then **Save date message** stores it. Choosing a date that already has a saved message loads that message. Saving the same date again replaces that day’s message. **Remove** deletes it. Several dates can be saved. The copy does not save until you click Save.
 
 On that calendar day, in the Vestaboard timezone, the Note shows the date message by default. The next date starts at midnight. **Smart Display** still switches to Yarbo or Lymow while a robot is out, then returns to the date message when the job ends. **Rotate** does not advance away from the date message. A pill on the Vestaboard card (or PaperMono **NOTE**) can change the live page for the rest of that day.
 

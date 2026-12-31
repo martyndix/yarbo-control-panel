@@ -18622,7 +18622,8 @@ function renderDateMessageList() {
 function loadDateMessageForPicker() {
     const date = els.settingsVestaboardDate?.value || '';
     const found = dateMessages.find((row) => row.date === date);
-    setDateCodes(found ? found.codes : DEFAULT_QUIET_CODES);
+    if (found) setDateCodes(found.codes);
+    else renderDateBoard();
     renderDateMessageList();
 }
 
