@@ -58,7 +58,7 @@ Each Round device has its own settings. Choose it under **Round settings**, or c
 
 ## Features
 
-Round firmware `1.4.1-round` reads these from the chosen Round's settings. House lights, covers, plugs and the TV still need to be assigned under **Companion HOUSE**.
+Round firmware `1.4.2-round` reads these from the chosen Round's settings. House lights, covers, plugs and the TV still need to be assigned under **Companion HOUSE**.
 
 | Feature | What it does |
 | --- | --- |
@@ -70,7 +70,7 @@ Round firmware `1.4.1-round` reads these from the chosen Round's settings. House
 | **Blinds and covers** | Open, close, stop, or set a position. Hold to confirm open and close |
 | **Camera still** | A still when the chosen camera, or the camera that alerted, sees a person, motion, or both |
 | **Announce to one speaker** | A chosen speaker, or the Radio Player choice |
-| **Kitchen timer** | A countdown that beeps, or turns assigned lights off |
+| **Timer** | A countdown that beeps, or turns assigned lights off. Set the default minutes in Round settings, and change the minutes on the Round |
 | **Night clock** | A dim clock during Vestaboard night hours, or between chosen times |
 | **Shake or double-tap** | Off until you turn it on. Opens House, Radio, Announce, or All off |
 | **Vestaboard note** | A short note. Night and quiet hours still own the board |
