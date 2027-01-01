@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.287] - 2027-01-01
+
+### Changed
+- The Round timer is called Timer. Round firmware `1.4.1-round` lets you change the minutes on the device with − and +, and the panel keeps that length for that Round.
+
 ## [5.0.286] - 2027-01-01
 
 ### Added
