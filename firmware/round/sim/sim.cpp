@@ -156,6 +156,11 @@ int main(int argc, char **argv)
     ui.open(S_HOUSE);
     pump(ui);
     save(out + "/house.ppm");
+    drag(ui, 233, 340, 233, 140);
+    pump(ui);
+    save(out + "/house_tv.ppm");
+    drag(ui, 233, 140, 233, 340);
+    pump(ui);
     bool before = m.home[0].on;
     tap(ui, 233, 120);
     check(m.home[0].on != before && !sent.empty(), "house toggle is optimistic");
@@ -164,6 +169,17 @@ int main(int argc, char **argv)
     check(m.home[0].on == before, "failed command rolls back");
     save(out + "/house_error.ppm");
     pump(ui, 3000);
+    ui.impl->tvId = "hisense:192.168.1.50";
+    ui.open(S_TV);
+    pump(ui);
+    save(out + "/tv.ppm");
+    size_t tvSent = sent.size();
+    tap(ui, 323, 230);
+    check(sent.size() == tvSent + 1 && sent.back().second.find("volume_up") != std::string::npos, "TV volume up");
+    ui.commandDone(sent.back().first, true, "");
+    pump(ui);
+    ui.back();
+    check(ui.screen() == S_HOUSE, "TV back returns to House");
 
     ui.open(S_LYMOW);
     m.zones[0].on = true;

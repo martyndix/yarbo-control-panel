@@ -5028,7 +5028,7 @@ final class YarboHome
             return false;
         }
         if (str_starts_with($id, YarboHisense::ID_PREFIX) || $kind === self::KIND_TV) {
-            return in_array($action, ['on', 'off', 'toggle', 'input'], true);
+            return in_array($action, ['on', 'off', 'toggle', 'input', 'volume', 'volume_up', 'volume_down', 'mute', 'volume_mute'], true);
         }
         if (self::isLanHomeId($id)) {
             return in_array($action, ['on', 'off', 'toggle'], true);
@@ -8310,6 +8310,17 @@ final class YarboHome
             }
             $byId[$id] = $this->paperItemFromDevice($device, $store);
         }
+        // Dashboard adds Hisense after the Matter list. Companions need the same rows.
+        foreach ((new YarboHisense($this->projectRoot))->homeRows() as $tv) {
+            if (!is_array($tv)) {
+                continue;
+            }
+            $id = (string) ($tv['id'] ?? '');
+            if ($id === '' || in_array($id, $store['hidden'], true) || isset($byId[$id])) {
+                continue;
+            }
+            $byId[$id] = $this->paperItemFromDevice($tv, $store);
+        }
         foreach ($store['scenes'] as $scene) {
             if (!is_array($scene)) {
                 continue;
@@ -8329,12 +8340,19 @@ final class YarboHome
                 continue;
             }
             $item = $byId[$id];
-            $out[] = [
+            $row = [
                 'id' => (string) $item['id'],
                 'name' => YarboHub::normalizeDisplayName((string) $item['name'], self::PAPER_NAME_MAX) ?: (string) $item['id'],
                 'kind' => (string) ($item['kind'] ?? self::KIND_LIGHT),
                 'on' => YarboMatterFabric::attrBool($item['on'] ?? false),
             ];
+            if (($row['kind'] ?? '') === 'tv') {
+                $row['volume'] = array_key_exists('volume', $item) && $item['volume'] !== null && is_numeric($item['volume'])
+                    ? max(0, min(100, (int) $item['volume']))
+                    : null;
+                $row['muted'] = array_key_exists('muted', $item) && $item['muted'] !== null ? (bool) $item['muted'] : null;
+            }
+            $out[] = $row;
             if (count($out) >= self::PAPER_MAX) {
                 break;
             }
@@ -8966,12 +8984,20 @@ final class YarboHome
             $on = self::paperContactOpen($device);
         }
 
-        return [
+        $item = [
             'id' => $id,
             'name' => $store['names'][$id] ?? (string) ($device['name'] ?? $id),
             'kind' => $kind,
             'on' => $on,
         ];
+        if ($kind === 'tv') {
+            $item['volume'] = array_key_exists('volume', $device) && $device['volume'] !== null && is_numeric($device['volume'])
+                ? max(0, min(100, (int) $device['volume']))
+                : null;
+            $item['muted'] = array_key_exists('muted', $device) && $device['muted'] !== null ? (bool) $device['muted'] : null;
+        }
+
+        return $item;
     }
 
     /**

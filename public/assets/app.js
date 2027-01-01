@@ -7466,6 +7466,8 @@ function patchHomeTvCard(d) {
         rec.inputs = Array.isArray(d.inputs) ? d.inputs : [];
         rec.needs_pin = Boolean(d.needs_pin);
         rec.paired = d.paired === true;
+        rec.volume = d.volume == null || d.volume === '' ? null : Number(d.volume);
+        rec.muted = d.muted == null ? null : Boolean(d.muted);
     }
     document.querySelectorAll(`[data-home-id="${CSS.escape(d.id)}"]`).forEach((card) => {
         card.classList.toggle('is-on', d.on === true);
@@ -7953,7 +7955,7 @@ function renderHomePaperAssign(data) {
     const availableHtml = (!scenes.length && !others.length)
         ? `<p class="hint">${filter ? 'No matches.' : 'Everything is assigned.'}</p>`
         : `${scenes.length ? `<p class="home-paper-group-label">Scenes</p>${scenes.map(othersLabel).join('')}` : ''}
-           ${others.length ? `<p class="home-paper-group-label">Lights and plugs</p>${others.map(othersLabel).join('')}` : ''}`;
+           ${others.length ? `<p class="home-paper-group-label">Lights, plugs and TVs</p>${others.map(othersLabel).join('')}` : ''}`;
     assign.innerHTML = `
         <div class="home-paper-selected-head">
             <p class="home-paper-selected-title"><strong>${escapeHtml(selected?.name || 'Companion')}</strong> · ${assigned.length} of ${HOME_PAPER_MAX} HOUSE buttons</p>
@@ -8541,9 +8543,23 @@ function homeTvActionsHtml(d) {
     const status = statusText
         ? `<span class="home-device-meta" title="${escapeHtml(d.detail || statusText)}">${escapeHtml(statusText)}</span>`
         : '';
+    const volumeKnown = d.volume != null && d.volume !== '' && Number.isFinite(Number(d.volume));
+    const volume = volumeKnown ? Math.max(0, Math.min(100, Math.round(Number(d.volume)))) : 0;
+    const muted = d.muted === true;
+    const volumeLabel = muted ? 'Muted' : (volumeKnown ? String(volume) : '—');
+    const volumeControls = on && !d.needs_pin
+        ? `<div class="home-tv-volume">
+            <button type="button" class="btn btn-secondary btn-compact" data-home-tv-volume-down="${escapeHtml(d.id)}" aria-label="Volume down">−</button>
+            <span class="home-tv-volume-label" data-home-tv-volume-label="${escapeHtml(d.id)}">${escapeHtml(volumeLabel)}</span>
+            <button type="button" class="btn btn-secondary btn-compact" data-home-tv-volume-up="${escapeHtml(d.id)}" aria-label="Volume up">+</button>
+            <input type="range" min="0" max="100" step="1" value="${volume}" data-home-tv-volume="${escapeHtml(d.id)}" aria-label="TV volume" ${volumeKnown ? '' : 'data-home-tv-volume-unknown="1"'}>
+            <button type="button" class="btn btn-secondary btn-compact${muted ? ' is-active' : ''}" data-home-tv-mute="${escapeHtml(d.id)}" aria-pressed="${muted ? 'true' : 'false'}">${muted ? 'Unmute' : 'Mute'}</button>
+        </div>`
+        : '';
     return `<div class="home-device-actions">
         <button type="button" class="btn btn-secondary btn-compact" data-home-tv-power="${escapeHtml(d.id)}" data-home-tv-on="${on ? '0' : '1'}">${on ? 'Off' : 'On'}</button>
         ${select}
+        ${volumeControls}
         ${status}
     </div>`;
 }
@@ -9495,6 +9511,31 @@ async function sendHomeTvPin(id, button) {
     }
 }
 
+async function sendHomeTvVolume(id, command, extra, control) {
+    if (!id || !command) return;
+    if (control) control.disabled = true;
+    try {
+        const data = await homeApi({
+            action: 'command',
+            id,
+            command,
+            kind: 'tv',
+            ...(extra || {}),
+        }, 20000);
+        if (!data.ok) {
+            await loadHomeDashboard({ force: true, replace: true, skipTv: true });
+            throw new Error(data.error || 'Could not change the volume');
+        }
+        if (data.tv) patchHomeTvCard(data.tv);
+        else await loadHomeDashboard({ force: true, replace: true, skipTv: true });
+    } catch (err) {
+        showToast(err.message || 'Could not change the volume', 'error');
+        await loadHomeDashboard({ force: true, replace: true, skipTv: true });
+    } finally {
+        if (control) control.disabled = false;
+    }
+}
+
 async function sendHomeTvInput(id, input, select) {
     if (!id || !input) return;
     if (select) select.disabled = true;
@@ -10257,6 +10298,21 @@ function bindHomeDashboard() {
             await sendHomeTvPin(tvPin.getAttribute('data-home-tv-pin-send') || '', tvPin);
             return;
         }
+        const tvVolDown = event.target.closest('[data-home-tv-volume-down]');
+        if (tvVolDown) {
+            await sendHomeTvVolume(tvVolDown.getAttribute('data-home-tv-volume-down') || '', 'volume_down', {}, tvVolDown);
+            return;
+        }
+        const tvVolUp = event.target.closest('[data-home-tv-volume-up]');
+        if (tvVolUp) {
+            await sendHomeTvVolume(tvVolUp.getAttribute('data-home-tv-volume-up') || '', 'volume_up', {}, tvVolUp);
+            return;
+        }
+        const tvMute = event.target.closest('[data-home-tv-mute]');
+        if (tvMute) {
+            await sendHomeTvVolume(tvMute.getAttribute('data-home-tv-mute') || '', 'mute', {}, tvMute);
+            return;
+        }
         const coverCmd = event.target.closest('[data-home-cover-cmd]');
         if (coverCmd) {
             const card = coverCmd.closest('[data-home-id]');
@@ -10344,6 +10400,14 @@ function bindHomeDashboard() {
         const tvInput = event.target.closest('[data-home-tv-input]');
         if (tvInput) {
             await sendHomeTvInput(tvInput.getAttribute('data-home-tv-input') || '', tvInput.value, tvInput);
+            return;
+        }
+        const tvVolume = event.target.closest('[data-home-tv-volume]');
+        if (tvVolume) {
+            const level = Math.max(0, Math.min(100, Math.round(Number(tvVolume.value) || 0)));
+            const label = document.querySelector(`[data-home-tv-volume-label="${CSS.escape(tvVolume.getAttribute('data-home-tv-volume') || '')}"]`);
+            if (label) label.textContent = String(level);
+            await sendHomeTvVolume(tvVolume.getAttribute('data-home-tv-volume') || '', 'volume', { volume: level }, tvVolume);
             return;
         }
         const plugAutoOff = event.target.closest('[data-home-auto-off-enabled], [data-home-auto-off-value], [data-home-auto-off-unit]');

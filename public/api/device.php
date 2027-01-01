@@ -446,6 +446,28 @@ if ($action === 'command') {
         (new \Yarbo\YarboHome(dirname(__DIR__, 2)))->paperCommand($homeId);
         exit;
     }
+    if ($cmd === 'home_tv') {
+        $homeId = (string) ($input['home_id'] ?? $input['id'] ?? '');
+        $tvCmd = strtolower(trim((string) ($input['home_action'] ?? $input['tv_cmd'] ?? '')));
+        $allowedTv = ['on', 'off', 'toggle', 'volume', 'volume_up', 'volume_down', 'mute', 'volume_mute'];
+        if ($homeId === '' || !in_array($tvCmd, $allowedTv, true)) {
+            json_response(['ok' => false, 'error' => 'Unsupported TV command'], 400);
+        }
+        $payload = [
+            'id' => $homeId,
+            'command' => $tvCmd,
+            'kind' => 'tv',
+        ];
+        if ($tvCmd === 'volume') {
+            if (!isset($input['volume']) || !is_numeric($input['volume'])) {
+                json_response(['ok' => false, 'error' => 'Pick a volume from 0 to 100'], 400);
+            }
+            $payload['volume'] = (int) $input['volume'];
+        }
+        device_json_ack_continue(['ok' => true, 'command' => $cmd, 'home_action' => $tvCmd]);
+        (new \Yarbo\YarboHome(dirname(__DIR__, 2)))->command($payload);
+        exit;
+    }
     if ($cmd === 'home_setpoint') {
         $homeId = (string) ($input['home_id'] ?? $input['id'] ?? '');
         $celsius = $input['celsius'] ?? $input['setpoint'] ?? $input['temperature'] ?? null;

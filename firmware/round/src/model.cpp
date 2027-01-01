@@ -249,7 +249,16 @@ ApplyResult applyStatus(Model &m, const char *json, size_t len)
 
     m.home.clear();
     for (JsonObjectConst o : d["home_items"].as<JsonArrayConst>()) {
-        HomeItem h{raw(o["id"]), str(o["name"]), raw(o["kind"], "light"), flag(o["on"], false)};
+        HomeItem h;
+        h.id = raw(o["id"]);
+        h.name = str(o["name"]);
+        h.kind = raw(o["kind"], "light");
+        h.on = flag(o["on"], false);
+        h.volume = o["volume"].isNull() ? -1 : num(o["volume"], -1);
+        if (!o["muted"].isNull()) {
+            h.muteKnown = true;
+            h.muted = flag(o["muted"], false);
+        }
         if (!h.id.empty() && m.home.size() < 12) m.home.push_back(h);
     }
 
@@ -461,6 +470,16 @@ std::string simple(const char *command, const char *key, const std::string &valu
 std::string home(const HomeItem &item)
 {
     return simple(item.kind == "scene" ? "home_scene" : "home_toggle", "home_id", item.id);
+}
+
+std::string tv(const std::string &id, const char *action, int volume)
+{
+    JsonDocument doc;
+    base(doc, "home_tv");
+    doc["home_id"] = id;
+    doc["home_action"] = action;
+    if (volume >= 0) doc["volume"] = volume;
+    return dump(doc);
 }
 
 std::string toggle(const std::string &id) { return simple("home_toggle", "home_id", id); }

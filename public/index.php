@@ -903,7 +903,7 @@ $config = require dirname(__DIR__) . '/config.php';
             </div>
             <h3 class="settings-subtitle">Companion HOUSE <button type="button" class="info-tip-btn" data-info-tip="home-paper-tip" aria-expanded="false" aria-controls="home-paper-tip" title="About HOUSE buttons">i</button></h3>
             <div id="home-paper-tip" class="info-tip-panel" hidden role="region" aria-label="About HOUSE buttons">
-                <p>Each PaperMono or Round companion has its own 12 HOUSE buttons. Tap a companion, then tick lights or scenes. Drag or use ▲/▼ for order. Changes save as you go.</p>
+                <p>Each PaperMono or Round companion has its own 12 HOUSE buttons. Tap a companion, then tick lights, scenes, or a Hisense TV. On the Round, tap the TV for On/Off, volume, and mute. Drag or use ▲/▼ for order. Changes save as you go.</p>
             </div>
             <div id="home-paper-tablets" class="home-paper-tablets" role="tablist" aria-label="Companions"></div>
             <div id="home-paper-assign" class="home-paper-assign"></div>
@@ -1746,7 +1746,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                 </label>
                             </div>
                             <p class="hint hidden" id="papermono-color-extra">Paper Colour firmware is <code>0.2.31-colour</code> in <code>firmware/papercolor/</code>. The top line follows the module: <strong>YARBO · COLOUR</strong>, <strong>POWERWALL</strong>, <strong>LYMOW</strong>, or <strong>VESTABOARD</strong>. A/B skip modules that are turned off. Tick <strong>Vestaboard viewer only</strong> (Note must be on) to boot a landscape board that fills the 600×400 panel, with the time above, larger flap letters, and the PaperMono-style battery badge (charging bolt when plugged in) at the bottom-left. If the tablet has an IMU it picks landscape left or right; otherwise A/B (or C) flips it. The two RGB LEDs go <strong>red</strong> when a device on the live Vestaboard is in error, and <strong>blue</strong> for Yarbo rain (red wins). Click <strong>Build firmware</strong> on this page before the first flash (or after a panel update).</p>
-                            <p class="hint hidden" id="round-extra">Round firmware is <code>1.3.1-round</code> in <code>firmware/round/</code> for the Waveshare ESP32-S3-Touch-AMOLED-1.75 and 1.75C. It detects the board at boot. Click <strong>Build Round firmware</strong> before the first flash. After that it rebuilds automatically with panel updates.</p>
+                            <p class="hint hidden" id="round-extra">Round firmware is <code>1.3.2-round</code> in <code>firmware/round/</code> for the Waveshare ESP32-S3-Touch-AMOLED-1.75 and 1.75C. It detects the board at boot. Click <strong>Build Round firmware</strong> before the first flash. After that it rebuilds automatically with panel updates.</p>
                             <p id="papermono-fw-status" class="hint">Firmware: checking…</p>
                             <label class="settings-field">
                                 <span class="label">USB serial port</span>

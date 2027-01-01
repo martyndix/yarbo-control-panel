@@ -55,6 +55,7 @@ struct Ui::Impl {
     int page = 0;
     int menuSel = 0;
     std::string robotId;
+    std::string tvId;
     std::string msgId;
     std::string composeTo = "*";
     std::string draft;
@@ -176,6 +177,7 @@ void buildRooms(Ui::Impl &u);
 void buildNote(Ui::Impl &u);
 void buildPower(Ui::Impl &u);
 void buildHouse(Ui::Impl &u);
+void buildTv(Ui::Impl &u);
 void buildHeat(Ui::Impl &u);
 void buildAccess(Ui::Impl &u);
 void buildMail(Ui::Impl &u);

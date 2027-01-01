@@ -115,6 +115,14 @@
    "name": "Garden",
    "kind": "light",
    "on": true
+  },
+  {
+   "id": "hisense:192.168.1.50",
+   "name": "Lounge TV",
+   "kind": "tv",
+   "on": true,
+   "volume": 18,
+   "muted": false
   }
  ],
  "robot_items": [
