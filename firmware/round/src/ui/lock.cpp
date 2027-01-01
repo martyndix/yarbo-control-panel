@@ -2,6 +2,13 @@
 
 namespace roundui {
 
+static int boardFrameH(int cell)
+{
+    int ch = cell * 3 / 2;
+    int gap = cell >= 22 ? 2 : 1;
+    return 3 * ch + 2 * gap + 12;
+}
+
 static void logo(Ui::Impl &u, int cy, int maxH)
 {
     Model &m = u.m;
@@ -52,21 +59,23 @@ void buildLock(Ui::Impl &u)
     label(top, pct(d.battery), 14, u.th.dim);
     if (d.charging) icon(top, I_BOLT, 16, u.th.amber);
 
-    u.clockLabel = centered(u.body, d.clock, wantBoard && wantLogo ? 72 : 92, 48, u.th.text, 240);
-    centered(u.body, d.date, wantBoard && wantLogo ? 128 : 150, 18, u.th.dim, 240);
+    int cell = wantBoard && wantLogo ? 18 : 22;
+    int boardY = CX - boardFrameH(cell) / 2;
+    u.clockLabel = centered(u.body, d.clock, wantBoard ? 64 : 92, wantBoard ? 40 : 48, u.th.text, 240);
+    centered(u.body, d.date, wantBoard ? 102 : 150, 18, u.th.dim, 240);
     std::string extra;
     if (m.prefs.featLockWeather && !m.weatherTemp.empty()) extra = m.weatherTemp;
     if (m.prefs.featLockRoom && !m.roomTemp.empty()) {
         if (!extra.empty()) extra += "  ";
         extra += m.roomTemp;
     }
-    if (!extra.empty()) centered(u.body, extra, wantBoard && wantLogo ? 150 : 172, 16, u.th.faint, 280);
+    if (!extra.empty()) centered(u.body, extra, wantBoard ? 118 : 172, 16, u.th.faint, 280);
 
     if (wantBoard && wantLogo) {
-        logo(u, 190, 64);
-        boardGrid(u, u.body, 232, 20);
+        logo(u, boardY - 26, 28);
+        boardGrid(u, u.body, boardY, cell);
     } else if (wantBoard) {
-        boardGrid(u, u.body, 200, 24);
+        boardGrid(u, u.body, boardY, cell);
     } else {
         logo(u, 262, 120);
     }
@@ -87,7 +96,7 @@ void buildLock(Ui::Impl &u)
         lv_obj_align(l, LV_ALIGN_LEFT_MID, 40, 0);
         if (unread > 0) icon(top, I_MAIL, 16, u.th.cyan);
     } else if (unread > 0) {
-        lv_obj_t *b = box(u.body, CX - 70, 360, 140, 34, u.th.surface2, 17);
+        lv_obj_t *b = box(u.body, CX - 70, 348, 140, 34, u.th.surface2, 17);
         lv_obj_set_pos(icon(b, I_MAIL, 18, u.th.cyan), 16, 8);
         lv_obj_align(label(b, std::to_string(unread) + " new", 16, u.th.text), LV_ALIGN_LEFT_MID, 44, 0);
     }

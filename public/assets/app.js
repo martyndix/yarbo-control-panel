@@ -16836,12 +16836,14 @@ function renderRoundPreview() {
         if (p.feat_lock_weather) extras.push(p.weather_unit === 'f' ? '54F' : '12C');
         if (p.feat_lock_room) extras.push('Room 19C');
         html = `<svg class="round-ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" class="track" pathLength="100" stroke-dasharray="83 100" transform="rotate(120 50 50)"/><circle cx="50" cy="50" r="48" class="fill" pathLength="100" stroke-dasharray="68 100" transform="rotate(120 50 50)"/></svg>
-            <div class="round-lock ${showLogo && showBoard ? 'is-both' : ''}">
-                <div class="round-lock-top"><b>Wi-Fi</b> 82%</div>
-                <div class="round-clock">${escapeHtml(clock)}</div>
-                <div class="round-dim">${escapeHtml(date)}</div>
-                ${extras.length ? `<div class="round-dim">${escapeHtml(extras.join(' · '))}</div>` : ''}
-                ${showLogo ? logo : ''}
+            <div class="round-lock ${showLogo && showBoard ? 'is-both' : ''} ${showBoard ? 'has-board' : ''}">
+                <div class="round-lock-head">
+                    <div class="round-lock-top"><b>Wi-Fi</b> 82%${showLogo && showBoard ? logo : ''}</div>
+                    <div class="round-clock">${escapeHtml(clock)}</div>
+                    <div class="round-dim">${escapeHtml(date)}</div>
+                    ${extras.length ? `<div class="round-dim">${escapeHtml(extras.join(' · '))}</div>` : ''}
+                </div>
+                ${showLogo && !showBoard ? logo : ''}
                 ${showBoard ? roundBoardHtml() : ''}
                 <div class="round-unread">1 new</div>
             </div>`;
