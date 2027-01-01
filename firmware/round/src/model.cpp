@@ -616,6 +616,14 @@ std::string allOff()
     return simple("home_all_off");
 }
 
+std::string timerMinutes(int minutes)
+{
+    JsonDocument doc;
+    base(doc, "round_timer");
+    doc["timer_minutes"] = minutes;
+    return dump(doc);
+}
+
 std::string toggle(const std::string &id) { return simple("home_toggle", "home_id", id); }
 
 std::string setpoint(const std::string &id, float celsius)

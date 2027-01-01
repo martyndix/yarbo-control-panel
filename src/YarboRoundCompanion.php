@@ -108,6 +108,7 @@ final class YarboRoundCompanion
             'announce_speaker' => $id($merged['announce_speaker']),
             'feat_timer' => $bool($merged['feat_timer']),
             'timer_minutes' => max(1, min(180, (int) $merged['timer_minutes'])),
+            'timer_length' => max(1, min(180, (int) ($merged['timer_length'] ?? $merged['timer_minutes']))),
             'timer_action' => $timerAction === 'off' ? 'off' : 'beep',
             'feat_night_clock' => $bool($merged['feat_night_clock']),
             'night_clock_brightness' => max(1, min(40, (int) $merged['night_clock_brightness'])),
@@ -235,6 +236,23 @@ final class YarboRoundCompanion
             }),
             'radio_play' => $this->need($prefs, 'feat_radio', function () use ($device, $input, $prefs): array {
                 return $this->radioPlay($device, $input, $prefs);
+            }),
+            'round_timer' => $this->need($prefs, 'feat_timer', function () use ($paper, $device, $input): array {
+                if (!isset($input['timer_minutes']) || !is_numeric($input['timer_minutes'])) {
+                    return ['ok' => false, 'error' => 'Pick a timer length'];
+                }
+                $saved = $paper->saveRoundPrefs((string) ($device['id'] ?? ''), [
+                    'timer_length' => max(1, min(180, (int) $input['timer_minutes'])),
+                ]);
+                if (!($saved['ok'] ?? false)) {
+                    return ['ok' => false, 'error' => (string) ($saved['error'] ?? 'Could not save the timer')];
+                }
+
+                return [
+                    'ok' => true,
+                    'timer_minutes' => (int) ($saved['round_prefs']['timer_length'] ?? 10),
+                    'timer_length' => (int) ($saved['round_prefs']['timer_length'] ?? 10),
+                ];
             }),
             'radio_volume' => $this->need($prefs, 'feat_radio', function () use ($device, $input): array {
                 if (!isset($input['volume']) || !is_numeric($input['volume'])) {
