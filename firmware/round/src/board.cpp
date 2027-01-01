@@ -12,6 +12,7 @@
 #include "SensorQMI8658.hpp"
 #include "XPowersLib.h"
 #include "codec/es8311.h"
+#include "codec/es7210.h"
 #include "version.h"
 
 namespace board {
@@ -32,6 +33,7 @@ SensorQMI8658 imu;
 XPowersPMU pmu;
 bool tpOk = false, imuOk = false, pmuOk = false, rtcOk = false;
 es8311_handle_t codec = nullptr;
+bool micAdc = false;
 QueueHandle_t soundQueue = nullptr;
 int rotation = 0;
 int brightness = 70;
@@ -234,6 +236,26 @@ void audioTask(void *)
     }
 }
 
+/* Dual mics are on the ES7210. GPIO10 carries that chip, not the ES8311 ADC. */
+bool micBegin()
+{
+    if (!probe(ES7210_ADDR)) return false;
+    audio_hal_codec_config_t cfg = {};
+    cfg.adc_input = AUDIO_HAL_ADC_INPUT_ALL;
+    cfg.codec_mode = AUDIO_HAL_CODEC_MODE_ENCODE;
+    cfg.i2s_iface.mode = AUDIO_HAL_MODE_SLAVE;
+    cfg.i2s_iface.fmt = AUDIO_HAL_I2S_NORMAL;
+    cfg.i2s_iface.samples = AUDIO_HAL_22K_SAMPLES;
+    cfg.i2s_iface.bits = AUDIO_HAL_BIT_LENGTH_16BITS;
+    if (es7210_adc_init(&Wire, &cfg) != ESP_OK) return false;
+    if (es7210_adc_config_i2s(cfg.codec_mode, &cfg.i2s_iface) != ESP_OK) return false;
+    es7210_input_mics_t mics = (es7210_input_mics_t) (ES7210_INPUT_MIC1 | ES7210_INPUT_MIC2);
+    if (es7210_mic_select(mics) != ESP_OK) return false;
+    if (es7210_adc_set_gain(mics, GAIN_30DB) != ESP_OK) return false;
+    if (es7210_adc_ctrl_state(cfg.codec_mode, AUDIO_HAL_CTRL_START) != ESP_OK) return false;
+    return true;
+}
+
 void audioBegin()
 {
     pinMode(PIN_PA, OUTPUT);
@@ -269,12 +291,11 @@ void audioBegin()
         return;
     }
     es8311_sample_frequency_config(codec, clk.mclk_frequency, clk.sample_frequency);
-    es8311_microphone_config(codec, false);
-    es8311_microphone_gain_set(codec, ES8311_MIC_GAIN_30DB);
     es8311_voice_volume_set(codec, 85, nullptr);
+    micAdc = micBegin();
     streamRing = (int16_t *) heap_caps_malloc(STREAM_CAP * 2, MALLOC_CAP_SPIRAM);
     if (streamRing) streamLock = xSemaphoreCreateMutex();
-    micBuf = (int16_t *) heap_caps_malloc(MIC_CAP * 2, MALLOC_CAP_SPIRAM);
+    if (micAdc) micBuf = (int16_t *) heap_caps_malloc(MIC_CAP * 2, MALLOC_CAP_SPIRAM);
     soundQueue = xQueueCreate(4, sizeof(SoundReq));
     xTaskCreatePinnedToCore(audioTask, "audio", 6144, nullptr, 3, nullptr, 0);
 }
@@ -537,7 +558,7 @@ void streamStop()
     xSemaphoreGive(streamLock);
 }
 
-bool micAvailable() { return micBuf != nullptr && codec != nullptr; }
+bool micAvailable() { return micBuf != nullptr && micAdc; }
 
 bool micStart()
 {
