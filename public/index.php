@@ -1746,7 +1746,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                 </label>
                             </div>
                             <p class="hint hidden" id="papermono-color-extra">Paper Colour firmware is <code>0.2.31-colour</code> in <code>firmware/papercolor/</code>. The top line follows the module: <strong>YARBO · COLOUR</strong>, <strong>POWERWALL</strong>, <strong>LYMOW</strong>, or <strong>VESTABOARD</strong>. A/B skip modules that are turned off. Tick <strong>Vestaboard viewer only</strong> (Note must be on) to boot a landscape board that fills the 600×400 panel, with the time above, larger flap letters, and the PaperMono-style battery badge (charging bolt when plugged in) at the bottom-left. If the tablet has an IMU it picks landscape left or right; otherwise A/B (or C) flips it. The two RGB LEDs go <strong>red</strong> when a device on the live Vestaboard is in error, and <strong>blue</strong> for Yarbo rain (red wins). Click <strong>Build firmware</strong> on this page before the first flash (or after a panel update).</p>
-                            <p class="hint hidden" id="round-extra">Round firmware is <code>1.4.3-round</code> in <code>firmware/round/</code> for the Waveshare ESP32-S3-Touch-AMOLED-1.75 and 1.75C. It detects the board at boot. Click <strong>Build Round firmware</strong> before the first flash. After that it rebuilds automatically with panel updates.</p>
+                            <p class="hint hidden" id="round-extra">Round firmware is <code>1.4.4-round</code> in <code>firmware/round/</code> for the Waveshare ESP32-S3-Touch-AMOLED-1.75 and 1.75C. It detects the board at boot. Click <strong>Build Round firmware</strong> before the first flash. After that it rebuilds automatically with panel updates.</p>
                             <p id="papermono-fw-status" class="hint">Firmware: checking…</p>
                             <label class="settings-field">
                                 <span class="label">USB serial port</span>
@@ -1943,7 +1943,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                                 <label class="settings-field"><span class="label">Default minutes</span><input type="number" data-round-pref="timer_minutes" min="1" max="180" step="1"></label>
                                                 <p class="hint">The Round can change the minutes on the Timer screen. Saving a new default sets that Round back to it.</p>
                                                 <label class="settings-field"><span class="label">When it finishes</span>
-                                                    <select data-round-pref="timer_action"><option value="beep">Beep</option><option value="off">Turn assigned lights off</option></select>
+                                                    <select data-round-pref="timer_action"><option value="beep">Beep</option><option value="flash">Flash screen</option><option value="both">Both</option></select>
                                                 </label>
                                             </div>
                                             <div class="round-feature">

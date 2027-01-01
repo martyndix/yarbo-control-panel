@@ -61,4 +61,26 @@ void buildAlert(Ui::Impl &u)
     });
 }
 
+void buildTimerDone(Ui::Impl &u)
+{
+    Ui::Impl *p = &u;
+    lv_color_t c = u.th.amber;
+    u.overlay = box(lv_layer_top(), 0, 0, SZ, SZ, u.th.bg, 0);
+    lv_obj_t *o = u.overlay;
+    lv_obj_t *ring = arc(o, 460, 18, 100, c, c, 0, 360);
+    lv_anim_t an;
+    lv_anim_init(&an);
+    lv_anim_set_var(&an, ring);
+    lv_anim_set_exec_cb(&an, [](void *x, int32_t v) { lv_obj_set_style_opa((lv_obj_t *) x, (lv_opa_t) v, 0); });
+    lv_anim_set_values(&an, 255, 50);
+    lv_anim_set_duration(&an, 600);
+    lv_anim_set_playback_duration(&an, 600);
+    lv_anim_set_repeat_count(&an, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_start(&an);
+    lv_obj_set_pos(icon(o, I_SUN, 64, c), CX - 32, 140);
+    centered(o, "Timer finished", 230, 24, u.th.text, 330);
+    centered(o, "Tap to dismiss", 340, 16, c, 240);
+    onTap(o, [p]() { p->closeTimerDone(); });
+}
+
 }  // namespace roundui

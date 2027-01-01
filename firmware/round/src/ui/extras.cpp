@@ -168,7 +168,10 @@ void buildTimer(Ui::Impl &u)
     char shown[16];
     snprintf(shown, sizeof shown, "%d:%02d", left / 60, left % 60);
     centered(u.body, u.timerOn ? shown : std::to_string(u.m.prefs.timerMinutes) + " min", 140, 48, u.th.text, 260);
-    centered(u.body, u.m.prefs.timerAction == "off" ? "Then turns assigned lights off" : "Then beeps", 196, 16, u.th.dim, 280);
+    const char *done = "Then beeps";
+    if (u.m.prefs.timerAction == "flash") done = "Then flashes the screen";
+    else if (u.m.prefs.timerAction == "both" || u.m.prefs.timerAction == "off") done = "Then beeps and flashes the screen";
+    centered(u.body, done, 196, 16, u.th.dim, 300);
     if (!u.timerOn) {
         roundBtn(u, u.body, I_MINUS, "", CX - 90, 270, 72, u.th.surface2, u.th.text, [p]() {
             setTimerMinutes(p, p->m.prefs.timerMinutes - 1);

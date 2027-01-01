@@ -109,7 +109,7 @@ final class YarboRoundCompanion
             'feat_timer' => $bool($merged['feat_timer']),
             'timer_minutes' => max(1, min(180, (int) $merged['timer_minutes'])),
             'timer_length' => max(1, min(180, (int) ($merged['timer_length'] ?? $merged['timer_minutes']))),
-            'timer_action' => $timerAction === 'off' ? 'off' : 'beep',
+            'timer_action' => in_array($timerAction, ['flash', 'both'], true) ? $timerAction : ($timerAction === 'off' ? 'both' : 'beep'),
             'feat_night_clock' => $bool($merged['feat_night_clock']),
             'night_clock_brightness' => max(1, min(40, (int) $merged['night_clock_brightness'])),
             'night_clock_follow' => $bool($merged['night_clock_follow']),
