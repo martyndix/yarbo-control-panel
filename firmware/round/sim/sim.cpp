@@ -217,6 +217,11 @@ int main(int argc, char **argv)
     check(!ui.awake(), "power button sleeps");
     ui.togglePower();
     check(ui.awake() && ui.screen() == S_LOCK, "power button wakes to lock");
+    ui.open(S_HOUSE);
+    ui.impl->setAwake(false);
+    check(!ui.awake() && ui.screen() == S_HOUSE, "screen can sleep on a control page");
+    ui.wake();
+    check(ui.awake() && ui.screen() == S_LOCK, "wake from a control page shows the lock screen");
     ui.radioChanged(true, "Classic FM", false, 60);
     pump(ui);
     save(out + "/lock_radio.ppm");

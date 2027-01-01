@@ -399,7 +399,10 @@ void Ui::tick(uint32_t nowMs)
             if (u.on && u.host.brightness) u.host.brightness(m.prefs.brightness);
             u.dirty = true;
         }
-        if (u.on && u.alert < 0 && !night && idle > (uint32_t) m.prefs.screenOff * 1000) u.setAwake(false);
+        if (u.on && u.alert < 0 && !night && idle > (uint32_t) m.prefs.screenOff * 1000) {
+            if (!u.locked) u.lock();
+            u.setAwake(false);
+        }
         if (u.timerOn && after(nowMs, u.timerEnds)) {
             u.timerOn = false;
             if (m.prefs.timerAction == "off") {
@@ -571,7 +574,12 @@ void Ui::radioChanged(bool on, const std::string &name, bool announce, int volum
     }
 }
 
-void Ui::wake() { impl->setAwake(true); }
+void Ui::wake()
+{
+    Impl &u = *impl;
+    if (u.screen != S_SETUP && u.screen != S_UPDATE) u.lock();
+    u.setAwake(true);
+}
 bool Ui::awake() const { return impl->on; }
 
 void Ui::open(Screen s, int page)
