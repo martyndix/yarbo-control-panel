@@ -236,6 +236,7 @@ final class YarboPaperDevice
                 ? $status['error']
                 : null,
             'needed' => $this->staleAutoBuildKinds() !== [],
+            'pending' => array_map(static fn (array $item): string => $item['kind'], $this->readPendingBuilds()),
         ];
     }
 
@@ -358,7 +359,11 @@ final class YarboPaperDevice
      *
      * @return array<string, mixed>
      */
-    public function runAutoBuild(?string $forceKind = null): array
+    /**
+     * @param list<string> $queuedKinds
+     * @return array<string, mixed>
+     */
+    public function runAutoBuild(?string $forceKind = null, array $queuedKinds = []): array
     {
         if (!$this->acquireAutoBuildLock()) {
             return [
@@ -369,8 +374,27 @@ final class YarboPaperDevice
             ];
         }
 
-        $forced = $forceKind !== null && $forceKind !== '';
-        $kinds = $forced ? [$this->normalizeKind($forceKind)] : $this->staleAutoBuildKinds();
+        $forced = ($forceKind !== null && $forceKind !== '') || $queuedKinds !== [];
+        $work = [];
+        if ($forceKind !== null && $forceKind !== '') {
+            $work[] = ['kind' => $this->normalizeKind($forceKind), 'force' => true];
+        } elseif ($queuedKinds !== []) {
+            foreach ($queuedKinds as $queuedKind) {
+                if (!is_string($queuedKind) || $queuedKind === '') {
+                    continue;
+                }
+                $kind = $this->normalizeKind($queuedKind);
+                if (isset(self::HARDWARE[$kind])) {
+                    $work[] = ['kind' => $kind, 'force' => false];
+                }
+            }
+        } else {
+            foreach ($this->staleAutoBuildKinds() as $kind) {
+                $work[] = ['kind' => $kind, 'force' => false];
+            }
+        }
+        $work = $this->appendPendingBuilds($work);
+        $kinds = array_values(array_unique(array_map(static fn (array $item): string => $item['kind'], $work)));
         $previous = $this->readAutoBuildStatus();
         if (!$forced && $kinds !== [] && ($previous['state'] ?? '') === 'failed' && is_array($previous['failures'] ?? null)) {
             $failedAt = (int) strtotime((string) ($previous['updated_at'] ?? ''));
@@ -390,6 +414,10 @@ final class YarboPaperDevice
                     ];
                 }
                 $kinds = $retry;
+                $work = array_values(array_filter(
+                    $work,
+                    static fn (array $item): bool => in_array($item['kind'], $retry, true)
+                ));
             }
         }
         if ($kinds === []) {
@@ -414,8 +442,20 @@ final class YarboPaperDevice
         $failures = [];
         try {
             $this->waitForHouseToSettle($kinds, $forced);
-            foreach ($kinds as $kind) {
+            $done = [];
+            while ($work !== []) {
+                $item = array_shift($work);
+                $kind = $item['kind'];
+                if (isset($done[$kind])) {
+                    $work = $this->appendPendingBuilds($work, $done);
+                    continue;
+                }
                 $label = $this->kindLabel($kind);
+                $kinds = array_values(array_unique(array_merge(
+                    array_keys($done),
+                    [$kind],
+                    array_map(static fn (array $queued): string => $queued['kind'], $work)
+                )));
                 $this->writeAutoBuildStatus([
                     'state' => 'running',
                     'message' => 'Building ' . $label . ' firmware…',
@@ -423,7 +463,7 @@ final class YarboPaperDevice
                     'current' => $kind,
                     'error' => null,
                 ]);
-                $result = $this->buildFirmware($kind, $forced);
+                $result = $this->buildFirmware($kind, !empty($item['force']));
                 $logs[$kind] = $this->tailLog((string) ($result['log'] ?? ''), 600);
                 if (!($result['ok'] ?? false)) {
                     // Keep going so one broken build does not hold back the other companions.
@@ -431,11 +471,15 @@ final class YarboPaperDevice
                         'error' => (string) ($result['error'] ?? ('Could not build ' . $label . ' firmware.')),
                         'log' => $logs[$kind],
                     ];
+                    $done[$kind] = true;
+                    $work = $this->appendPendingBuilds($work, $done);
                     continue;
                 }
                 if (empty($result['skipped'])) {
                     $built[] = $kind;
                 }
+                $done[$kind] = true;
+                $work = $this->appendPendingBuilds($work, $done);
             }
             if ($failures !== []) {
                 $first = reset($failures);
@@ -536,21 +580,26 @@ final class YarboPaperDevice
         if ($this->autoBuildRunning()) {
             $status = $this->readAutoBuildStatus();
             $kinds = is_array($status['kinds'] ?? null) ? $status['kinds'] : [];
-            if (in_array($kind, $kinds, true)) {
+            $pending = array_map(static fn (array $item): string => $item['kind'], $this->readPendingBuilds());
+            if (in_array($kind, $kinds, true) || in_array($kind, $pending, true) || (($status['current'] ?? '') === $kind)) {
                 @touch($this->projectRoot . '/data/firmware-build-now');
 
                 return [
                     'ok' => true,
                     'queued' => false,
                     'running' => true,
-                    'message' => $label . ' firmware is already building in the background.',
+                    'message' => $label . ' firmware is already building or queued.',
                 ] + $this->dashboard();
             }
+            $this->enqueuePendingBuild($kind, true);
+            @touch($this->projectRoot . '/data/firmware-build-now');
 
             return [
-                'ok' => false,
-                'error' => 'Another firmware build is already running. Try again when it finishes.',
-            ];
+                'ok' => true,
+                'queued' => true,
+                'running' => true,
+                'message' => 'Queued ' . $label . ' firmware. It builds when the current build finishes.',
+            ] + $this->dashboard();
         }
         $this->writeAutoBuildStatus([
             'state' => 'queued',
@@ -570,6 +619,75 @@ final class YarboPaperDevice
             'queued' => true,
             'running' => true,
             'message' => 'Building ' . $label . ' firmware in the background…',
+        ] + $this->dashboard();
+    }
+
+    /**
+     * Queue every companion firmware that still needs a build. One build runs at a time.
+     *
+     * @return array<string, mixed>
+     */
+    public function queueFirmwareBuildAll(): array
+    {
+        $needed = [];
+        foreach (array_keys(self::HARDWARE) as $kind) {
+            if ($this->firmwareNeedsBuild($kind)) {
+                $needed[] = $kind;
+            }
+        }
+        if ($needed === []) {
+            return [
+                'ok' => true,
+                'queued' => false,
+                'needed' => false,
+                'message' => 'Companion firmware is up to date.',
+            ] + $this->dashboard();
+        }
+        if ($this->autoBuildRunning()) {
+            $status = $this->readAutoBuildStatus();
+            $active = is_array($status['kinds'] ?? null) ? $status['kinds'] : [];
+            $current = is_string($status['current'] ?? null) ? $status['current'] : '';
+            $added = [];
+            foreach ($needed as $kind) {
+                $pending = array_map(static fn (array $item): string => $item['kind'], $this->readPendingBuilds());
+                if ($kind === $current || in_array($kind, $active, true) || in_array($kind, $pending, true)) {
+                    continue;
+                }
+                $this->enqueuePendingBuild($kind, false);
+                $added[] = $kind;
+            }
+            @touch($this->projectRoot . '/data/firmware-build-now');
+
+            return [
+                'ok' => true,
+                'queued' => $added !== [],
+                'running' => true,
+                'needed' => true,
+                'message' => $added === []
+                    ? 'Those firmware builds are already queued.'
+                    : 'Queued ' . implode(' and ', array_map([$this, 'kindLabel'], $added)) . '. Builds run one at a time.',
+            ] + $this->dashboard();
+        }
+
+        $this->writeAutoBuildStatus([
+            'state' => 'queued',
+            'message' => 'Queued firmware builds for ' . implode(' and ', array_map([$this, 'kindLabel'], $needed)) . '. They run one at a time.',
+            'kinds' => $needed,
+            'error' => null,
+        ]);
+        if (!$this->spawnAutoBuildProcess(null, $needed)) {
+            $error = 'Could not start the firmware builds.';
+            $this->writeAutoBuildStatus(['state' => 'failed', 'message' => $error, 'kinds' => $needed, 'error' => $error]);
+
+            return ['ok' => false, 'error' => $error];
+        }
+
+        return [
+            'ok' => true,
+            'queued' => true,
+            'running' => true,
+            'needed' => true,
+            'message' => 'Building companion firmware one at a time…',
         ] + $this->dashboard();
     }
 
@@ -3351,7 +3469,87 @@ final class YarboPaperDevice
         }
     }
 
-    private function spawnAutoBuildProcess(?string $forceKind = null): bool
+    private function pendingBuildPath(): string
+    {
+        return $this->projectRoot . '/data/paper-firmware-pending.json';
+    }
+
+    /**
+     * @return list<array{kind: string, force: bool}>
+     */
+    private function readPendingBuilds(): array
+    {
+        $path = $this->pendingBuildPath();
+        if (!is_file($path)) {
+            return [];
+        }
+        $decoded = json_decode((string) file_get_contents($path), true);
+        if (!is_array($decoded)) {
+            return [];
+        }
+        $out = [];
+        foreach ($decoded as $item) {
+            if (!is_array($item) || !is_string($item['kind'] ?? null)) {
+                continue;
+            }
+            $kind = $this->normalizeKind($item['kind']);
+            if (!isset(self::HARDWARE[$kind])) {
+                continue;
+            }
+            $out[] = ['kind' => $kind, 'force' => !empty($item['force'])];
+        }
+
+        return $out;
+    }
+
+    private function enqueuePendingBuild(string $kind, bool $force): void
+    {
+        $kind = $this->normalizeKind($kind);
+        $items = $this->readPendingBuilds();
+        foreach ($items as $item) {
+            if ($item['kind'] === $kind) {
+                return;
+            }
+        }
+        $items[] = ['kind' => $kind, 'force' => $force];
+        $dir = dirname($this->pendingBuildPath());
+        if (!is_dir($dir) && !mkdir($dir, 0755, true) && !is_dir($dir)) {
+            return;
+        }
+        file_put_contents($this->pendingBuildPath(), json_encode($items, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+    }
+
+    /**
+     * @param list<array{kind: string, force: bool}> $work
+     * @param array<string, bool> $done
+     * @return list<array{kind: string, force: bool}>
+     */
+    private function appendPendingBuilds(array $work, array $done = []): array
+    {
+        $pending = $this->readPendingBuilds();
+        if ($pending === []) {
+            return $work;
+        }
+        $queued = [];
+        foreach ($work as $item) {
+            $queued[$item['kind']] = true;
+        }
+        foreach ($pending as $item) {
+            if (isset($done[$item['kind']]) || isset($queued[$item['kind']])) {
+                continue;
+            }
+            $work[] = $item;
+            $queued[$item['kind']] = true;
+        }
+        @unlink($this->pendingBuildPath());
+
+        return $work;
+    }
+
+    /**
+     * @param list<string>|null $kinds
+     */
+    private function spawnAutoBuildProcess(?string $forceKind = null, ?array $kinds = null): bool
     {
         $script = $this->projectRoot . '/scripts/paper_firmware_build.php';
         if (!is_file($script)) {
@@ -3359,12 +3557,18 @@ final class YarboPaperDevice
         }
         $php = PHP_BINARY !== '' ? PHP_BINARY : 'php';
         $log = $this->projectRoot . '/data/paper-firmware-build.log';
+        $extra = '';
+        if ($forceKind !== null) {
+            $extra = ' ' . escapeshellarg('--force=' . $forceKind);
+        } elseif ($kinds !== null && $kinds !== []) {
+            $extra = ' ' . escapeshellarg('--kinds=' . implode(',', $kinds));
+        }
         $command = sprintf(
             'cd %s && %s %s --once%s >> %s 2>&1 < /dev/null &',
             escapeshellarg($this->projectRoot),
             escapeshellarg($php),
             escapeshellarg($script),
-            $forceKind !== null ? ' ' . escapeshellarg('--force=' . $forceKind) : '',
+            $extra,
             escapeshellarg($log)
         );
         $descriptorSpec = [

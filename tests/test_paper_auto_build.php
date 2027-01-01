@@ -45,6 +45,10 @@ assert_true(str_contains($change, 'auto-build'), 'changelog mentions auto-build'
 assert_true(str_contains($docs, 'builds PaperMono / Paper Colour automatically'), 'papermono docs auto-build');
 assert_true(str_contains($colorDocs, 'auto-build'), 'papercolor docs auto-build');
 assert_true(str_contains($index, 'builds automatically in the background'), 'settings hint auto-build');
+assert_true(str_contains($index, 'id="companion-firmware"') && str_contains($index, 'id="companion-firmware-all"'), 'companions firmware section');
+assert_true(str_contains($js, 'function renderCompanionFirmware') && str_contains($js, 'companion-firmware-all'), 'companions firmware list');
+assert_true(str_contains($api, "\$input['all']") && str_contains($src, 'function queueFirmwareBuildAll'), 'update all queues firmware builds');
+assert_true(str_contains($change, '## [5.0.291]'), 'changelog 5.0.291');
 
 $tmp = sys_get_temp_dir() . '/yarbo-paper-auto-build-' . bin2hex(random_bytes(3));
 mkdir($tmp . '/data', 0775, true);
@@ -69,5 +73,20 @@ assert_true(in_array($status['state'], ['queued', 'running', 'failed'], true), '
 $again = $paper->queueAutoBuild();
 assert_true(($again['ok'] ?? false) === true, 'second queue still ok');
 assert_true(($again['queued'] ?? true) === false || ($again['running'] ?? false) === true, 'second queue does not double-spawn when running/queued');
+
+file_put_contents($paper->autoBuildLockPath(), (string) getmypid() . "\n");
+file_put_contents($paper->autoBuildStatusPath(), json_encode([
+    'state' => 'running',
+    'message' => 'Building PaperMono firmware…',
+    'kinds' => ['papermono'],
+    'current' => 'papermono',
+    'updated_at' => gmdate('c'),
+], JSON_PRETTY_PRINT) . "\n");
+$queued = $paper->queueFirmwareBuild('round');
+assert_true(($queued['ok'] ?? false) === true && ($queued['queued'] ?? false) === true, 'second firmware queues while one builds');
+$pending = $paper->autoBuildPublic()['pending'] ?? [];
+assert_true($pending === ['round'], 'queued round waits behind the current build');
+$againRound = $paper->queueFirmwareBuild('round');
+assert_true(($againRound['queued'] ?? true) === false, 'the same firmware is not queued twice');
 
 echo "test_paper_auto_build.php ok\n";

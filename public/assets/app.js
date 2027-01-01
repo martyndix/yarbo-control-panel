@@ -16495,7 +16495,108 @@ function paperBuildFailure(auto, kind) {
     return auto.error ? { error: auto.error, log: auto.log } : null;
 }
 
+function companionFirmwareState(dashboard, kind) {
+    const fw = dashboard?.firmware?.[kind] || {};
+    const auto = dashboard?.auto_build || {};
+    const pending = Array.isArray(auto.pending) ? auto.pending : [];
+    const kinds = Array.isArray(auto.kinds) ? auto.kinds : [];
+    const busy = Boolean(auto.running || auto.state === 'queued' || auto.state === 'running');
+    const failure = paperBuildFailure(auto, kind);
+    if (busy && auto.current === kind) return { key: 'building', label: 'Building' };
+    if (pending.includes(kind) || (busy && kinds.includes(kind) && auto.current && auto.current !== kind)) {
+        return { key: 'queued', label: 'Queued' };
+    }
+    if (failure && (!fw.built || fw.needs_build)) return { key: 'failed', label: 'Build failed' };
+    if (!fw.built || fw.needs_build) return { key: 'needed', label: fw.built ? 'Needs a rebuild' : 'Needs a build' };
+    return { key: 'ready', label: 'Up to date' };
+}
+
+function renderCompanionFirmware(dashboard) {
+    const list = document.getElementById('companion-firmware-list');
+    const all = document.getElementById('companion-firmware-all');
+    if (!list) return;
+    const kinds = ['papermono', 'papercolor', 'round'];
+    if (!dashboard?.firmware) {
+        list.innerHTML = '<p class="hint">Could not read firmware status.</p>';
+        if (all) all.disabled = true;
+        return;
+    }
+    let needs = 0;
+    list.innerHTML = kinds.map((kind) => {
+        const fw = dashboard.firmware[kind] || {};
+        const state = companionFirmwareState(dashboard, kind);
+        if (state.key === 'needed' || state.key === 'failed') needs += 1;
+        const version = escapeHtml(String(fw.version || ''));
+        const busy = state.key === 'building' || state.key === 'queued';
+        const action = state.key === 'ready' ? 'Rebuild' : 'Update';
+        return `<div class="papermono-device-row" data-companion-firmware="${kind}">
+            <div class="papermono-device-meta">
+                <p class="papermono-device-ota-name">${escapeHtml(paperMonoLabel(kind))}</p>
+                <p class="hint"><span class="companion-firmware-state is-${state.key}">${escapeHtml(state.label)}</span> · firmware ${version}</p>
+            </div>
+            <div class="papermono-device-actions">
+                <button type="button" class="btn ${state.key === 'ready' ? 'btn-secondary' : ''}" data-companion-firmware-build="${kind}" ${busy ? 'disabled' : ''}>${busy ? state.label : action}</button>
+            </div>
+        </div>`;
+    }).join('');
+    list.querySelectorAll('[data-companion-firmware-build]').forEach((button) => {
+        button.addEventListener('click', () => startCompanionFirmwareBuild(button.dataset.companionFirmwareBuild, button));
+    });
+    if (all) all.disabled = needs === 0;
+}
+
+function setCompanionFirmwareResult(message, type) {
+    const el = document.getElementById('companion-firmware-result');
+    if (!el) return;
+    el.textContent = message || '';
+    el.className = message ? `settings-cloud-result ${type || ''}`.trim() : 'settings-cloud-result hidden';
+}
+
+async function startCompanionFirmwareBuild(kind, button) {
+    const label = paperMonoLabel(kind);
+    if (button) button.disabled = true;
+    setCompanionFirmwareResult(`Starting the ${label} firmware update…`);
+    try {
+        const res = await fetch('/api/device.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'build_firmware', kind, background: true }),
+        });
+        const data = await parseJsonResponse(res);
+        if (!data.ok) throw new Error(data.error || 'Could not start the firmware update');
+        paperMonoDashboardCache = data.firmware ? data : paperMonoDashboardCache;
+        if (data.firmware) applyPaperMonoKindUi(data);
+        setCompanionFirmwareResult(data.message || `${label} firmware update started.`, 'success');
+    } catch (err) {
+        setCompanionFirmwareResult(err.message || 'Could not start the firmware update', 'error');
+        if (button) button.disabled = false;
+    }
+}
+
+async function startCompanionFirmwareBuildAll(button) {
+    if (button) button.disabled = true;
+    setCompanionFirmwareResult('Queuing firmware updates…');
+    try {
+        const res = await fetch('/api/device.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'build_firmware', all: true }),
+        });
+        const data = await parseJsonResponse(res);
+        if (!data.ok) throw new Error(data.error || 'Could not queue the firmware updates');
+        if (data.firmware) {
+            paperMonoDashboardCache = data;
+            applyPaperMonoKindUi(data);
+        }
+        setCompanionFirmwareResult(data.message || 'Firmware updates queued.', data.needed === false ? '' : 'success');
+    } catch (err) {
+        setCompanionFirmwareResult(err.message || 'Could not queue the firmware updates', 'error');
+        if (button) button.disabled = false;
+    }
+}
+
 function applyPaperMonoKindUi(dashboard) {
+    renderCompanionFirmware(dashboard);
     const kind = paperMonoSelectedKind();
     const label = paperMonoLabel(kind);
     const fw = dashboard?.firmware?.[kind];
@@ -23804,6 +23905,7 @@ els.settingsVestaboardNightPalette?.addEventListener('click', (event) => {
 els.papermonoPortsRefresh?.addEventListener('click', () => refreshPaperMonoPorts());
 els.papermonoInstallTools?.addEventListener('click', (e) => installPaperMonoUsbTools(e.currentTarget));
 els.papermonoBuild?.addEventListener('click', (e) => buildPaperMonoFirmware(e.currentTarget));
+document.getElementById('companion-firmware-all')?.addEventListener('click', (e) => startCompanionFirmwareBuildAll(e.currentTarget));
 els.papermonoFlash?.addEventListener('click', (e) => runPaperMonoUsb('flash', e.currentTarget));
 els.papermonoConfig?.addEventListener('click', (e) => runPaperMonoUsb('configure_usb', e.currentTarget));
 els.papermonoPanelUrl?.addEventListener('input', () => {

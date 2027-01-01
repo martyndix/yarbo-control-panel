@@ -4055,6 +4055,24 @@ html[data-theme="light"] .plan-activity {
 .vestaboard-palette-btn--violet { background: #7b4db3; }
 .vestaboard-palette-btn--white { background: #f3ead2; }
 
+.companion-firmware {
+    margin: 0.85rem 0 1rem;
+}
+
+.companion-firmware-title {
+    margin: 0 0 0.25rem;
+    font-size: 1rem;
+}
+
+.companion-firmware-state.is-ready {
+    color: var(--ok, #1f7a3a);
+}
+
+.companion-firmware-state.is-needed,
+.companion-firmware-state.is-failed {
+    color: var(--warn, #9a5b00);
+}
+
 .papermono-device-list {
     display: grid;
     gap: 0.5rem;

@@ -420,6 +420,9 @@ if ($action === 'setup_kit') {
 }
 
 if ($action === 'build_firmware') {
+    if (!empty($input['all'])) {
+        json_response($devices->queueFirmwareBuildAll());
+    }
     if (!empty($input['background'])) {
         json_response($devices->queueFirmwareBuild($input['kind'] ?? null));
     }
