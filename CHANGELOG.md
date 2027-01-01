@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.291] - 2027-01-01
+
+### Added
+- Companions settings show which firmware is up to date and which still needs a build. **Update** starts that build, and **Update all** queues the rest so they build one at a time.
+
 ## [5.0.290] - 2027-01-01
 
 ### Changed
