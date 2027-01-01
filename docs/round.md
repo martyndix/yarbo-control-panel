@@ -70,7 +70,7 @@ Round firmware `1.4.3-round` reads these from the chosen Round's settings. House
 | **Blinds and covers** | Open, close, stop, or set a position. Hold to confirm open and close |
 | **Camera still** | A still when the chosen camera, or the camera that alerted, sees a person, motion, or both |
 | **Announce to one speaker** | A chosen speaker, or the Radio Player choice |
-| **Kitchen timer** | A countdown that beeps, or turns assigned lights off |
+| **Timer** | A countdown that beeps, or turns assigned lights off. Set the default minutes in Round settings, and change the minutes on the Round |
 | **Night clock** | A dim clock during Vestaboard night hours, or between chosen times, only while the Round is plugged in. Press **PWR** to turn night mode off until those hours end |
 | **Shake or double-tap** | Off until you turn it on. Opens House, Radio, Announce, or All off |
 | **Vestaboard note** | A short note. Night and quiet hours still own the board |

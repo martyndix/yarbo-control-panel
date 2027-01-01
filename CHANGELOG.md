@@ -12,7 +12,7 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ## [5.0.289] - 2027-01-01
 
 ### Changed
-- Round firmware `1.4.3-round` runs the night clock only while the Round is plugged in, and **PWR** turns night mode off until those hours end. Each Round alert has Flash, Beep, and a screen choice. Flash turns the screen on so the ring can pulse. Beep is optional and stays silent during night hours.
+- Round firmware `1.4.3-round` runs the night clock only while the Round is plugged in, and **PWR** turns night mode off until those hours end. Each Round alert has Flash, Beep, and a screen choice. Flash turns the screen on so the ring can pulse. Beep is optional and stays silent during night hours. The Round timer is called Timer. Round settings set the default minutes, and the Round can change the minutes with − and + without replacing that default.
 
 ## [5.0.288] - 2027-01-01
 

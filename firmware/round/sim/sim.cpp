@@ -232,6 +232,22 @@ int main(int argc, char **argv)
     ui.open(S_DEVICE);
     pump(ui);
     save(out + "/device_radio.ppm");
+    ui.open(S_TIMER);
+    pump(ui);
+    save(out + "/timer.ppm");
+    n = sent.size();
+    int minutes = ui.impl->m.prefs.timerMinutes;
+    tap(ui, CX + 90, 270);
+    check(sent.size() == n + 1 && sent.back().second.find("round_timer") != std::string::npos && ui.impl->m.prefs.timerMinutes == minutes + 1,
+          "timer plus adds a minute");
+    ui.commandDone(sent.back().first, true, "");
+    pump(ui);
+    save(out + "/timer_plus.ppm");
+    tap(ui, CX, 360);
+    check(ui.impl->timerOn, "timer start uses the chosen minutes");
+    pump(ui);
+    save(out + "/timer_run.ppm");
+    ui.impl->timerOn = false;
     ui.open(S_ANNOUNCE);
     pump(ui);
     save(out + "/announce_send.ppm");

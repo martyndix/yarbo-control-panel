@@ -128,7 +128,7 @@ assert_true(($features['ok'] ?? false) === true, 'save round features');
 $fp = $features['round_prefs'];
 assert_true($fp['feat_light_level'] === false && $fp['feat_gesture'] === true, 'feature toggles');
 assert_true($fp['gesture'] === 'double_tap' && $fp['gesture_action'] === 'radio', 'gesture custom');
-assert_true($fp['weather_unit'] === 'f' && $fp['timer_minutes'] === 180 && $fp['timer_action'] === 'off', 'feature clamps');
+assert_true($fp['weather_unit'] === 'f' && $fp['timer_minutes'] === 180 && $fp['timer_length'] === 180 && $fp['timer_action'] === 'off', 'feature clamps');
 assert_true($fp['night_clock_brightness'] === 40 && $fp['night_clock_start'] === '22:00', 'night clock clamps');
 assert_true($fp['camera_when'] === 'person' && $fp['accent'] === 'purple', 'feature save keeps earlier settings');
 assert_true($fp['alert_yarbo_beep'] === false, 'feature save keeps alert beep');
@@ -215,6 +215,17 @@ assert_true(str_contains($api, "\$action === 'round_prefs'"), 'round_prefs API')
 assert_true(str_contains($api, 'firmwareFilename($kind)'), 'OTA filename from kind');
 assert_true(str_contains($index, 'value="round"') && str_contains($index, 'id="round-preview"'), 'round admin markup');
 assert_true(str_contains($index, 'data-round-tab="features"') && str_contains($index, 'data-round-pref="feat_night_clock"'), 'round feature settings');
+assert_true(str_contains($index, 'data-round-pref="feat_timer"') && str_contains($index, '>Timer</span>') && str_contains($index, 'Default minutes') && !str_contains($index, 'Kitchen timer'), 'timer is named Timer and has a default');
+$timerSave = (new \Yarbo\YarboRoundCompanion($root))->command($paper->findByToken($a['token']), ['command' => 'round_timer', 'timer_minutes' => 25]);
+assert_true(($timerSave['ok'] ?? false) === true && ($timerSave['timer_length'] ?? 0) === 25, 'round can save timer minutes');
+$afterTimer = $paper->roundPrefsFor($paper->findByToken($a['token']));
+assert_true($afterTimer['timer_length'] === 25 && $afterTimer['timer_minutes'] === 180, 'device length does not replace the default');
+$compactTimer = $compact->invoke($paper, null, false, $paper->findByToken($a['token']));
+assert_true(($compactTimer['timer_minutes'] ?? 0) === 25 && ($compactTimer['timer_length'] ?? 0) === 25, 'round uses the chosen length');
+$kept = $paper->saveRoundPrefs($a['id'], ['feat_plug_watts' => false, 'timer_minutes' => 180, 'timer_length' => 10]);
+assert_true(($kept['round_prefs']['timer_length'] ?? 0) === 25 && ($kept['round_prefs']['timer_minutes'] ?? 0) === 180, 'saving other settings keeps the chosen length');
+$reset = $paper->saveRoundPrefs($a['id'], ['timer_minutes' => 15]);
+assert_true(($reset['round_prefs']['timer_minutes'] ?? 0) === 15 && ($reset['round_prefs']['timer_length'] ?? 0) === 15, 'saving a new default resets the Round length');
 assert_true(str_contains($api, "\$action === 'round_still'"), 'round still endpoint');
 assert_true(str_contains($index, 'Companion HOUSE') && !str_contains($index, 'E-paper companions'), 'renamed sections');
 assert_true(str_contains($js, "action: 'round_prefs'"), 'admin saves round prefs');
@@ -241,6 +252,7 @@ assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/ui.cpp'), 'u.nightClockOff = true'), 'PWR turns night mode off');
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/ui.cpp'), 'if (!a.flash && !on) return;'), 'flash turns the screen on');
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/ui.cpp'), 'a.beep && !nightHours(m)'), 'alert beep skips night hours');
+assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/extras.cpp'), 'timerMinutes'), 'timer minutes can change on the Round');
 assert_true(is_file($repo . '/firmware/round/src/codec/es7210.cpp'), 'ES7210 driver is in the round firmware');
 
 echo "test_round_companion.php ok\n";

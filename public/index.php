@@ -1939,8 +1939,9 @@ $config = require dirname(__DIR__) . '/config.php';
                                                 <p class="hint">Leave the speaker on Radio Player choice to use the speakers already picked there.</p>
                                             </div>
                                             <div class="round-feature">
-                                                <label class="settings-checkbox"><input type="checkbox" data-round-pref="feat_timer"><span>Kitchen timer</span></label>
-                                                <label class="settings-field"><span class="label">Minutes</span><input type="number" data-round-pref="timer_minutes" min="1" max="180" step="1"></label>
+                                                <label class="settings-checkbox"><input type="checkbox" data-round-pref="feat_timer"><span>Timer</span></label>
+                                                <label class="settings-field"><span class="label">Default minutes</span><input type="number" data-round-pref="timer_minutes" min="1" max="180" step="1"></label>
+                                                <p class="hint">The Round can change the minutes on the Timer screen. Saving a new default sets that Round back to it.</p>
                                                 <label class="settings-field"><span class="label">When it finishes</span>
                                                     <select data-round-pref="timer_action"><option value="beep">Beep</option><option value="off">Turn assigned lights off</option></select>
                                                 </label>

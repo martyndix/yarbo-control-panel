@@ -1445,7 +1445,18 @@ final class YarboPaperDevice
             if ($this->deviceKind($device) !== self::KIND_ROUND) {
                 return ['ok' => false, 'error' => 'That device is not a Round companion.'];
             }
-            $device['round_prefs'] = $this->normalizeRoundPrefs($input + $this->roundPrefsFor($device));
+            $before = $this->roundPrefsFor($device);
+            $next = $this->normalizeRoundPrefs($input + $before);
+            $defaultChanged = array_key_exists('timer_minutes', $input)
+                && (int) $next['timer_minutes'] !== (int) $before['timer_minutes'];
+            if ($defaultChanged) {
+                $next['timer_length'] = (int) $next['timer_minutes'];
+            } elseif (array_key_exists('timer_length', $input) && !array_key_exists('timer_minutes', $input)) {
+                $next['timer_length'] = max(1, min(180, (int) $input['timer_length']));
+            } else {
+                $next['timer_length'] = (int) $before['timer_length'];
+            }
+            $device['round_prefs'] = $next;
             $saved = $device;
             unset($device);
             $this->save($store);
@@ -2140,6 +2151,7 @@ final class YarboPaperDevice
                 }
             }
             $round = $this->roundPrefsFor($stored);
+            $round['timer_minutes'] = (int) $round['timer_length'];
             $round['timezone'] = $prefs['timezone'];
             $prefs = $round;
         }
