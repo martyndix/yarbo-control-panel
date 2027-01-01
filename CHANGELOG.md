@@ -12,7 +12,7 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ## [5.0.287] - 2027-01-01
 
 ### Changed
-- Round firmware `1.4.1-round` puts the lock-screen Vestaboard in the middle and keeps it inside the battery ring. The Round settings preview uses the same layout.
+- Round firmware `1.4.1-round` puts the lock-screen Vestaboard in the middle, a little larger, and keeps it inside the battery ring. The date and temperatures sit under the board. When the logo is shown, the time, date, and temperatures are smaller. The Round settings preview uses the same layout.
 
 ## [5.0.286] - 2027-01-01
 

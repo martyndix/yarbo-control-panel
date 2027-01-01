@@ -59,25 +59,36 @@ void buildLock(Ui::Impl &u)
     label(top, pct(d.battery), 14, u.th.dim);
     if (d.charging) icon(top, I_BOLT, 16, u.th.amber);
 
-    int cell = wantBoard && wantLogo ? 18 : 22;
+    int cell = 22;
     int boardY = CX - boardFrameH(cell) / 2;
-    u.clockLabel = centered(u.body, d.clock, wantBoard ? 64 : 92, wantBoard ? 40 : 48, u.th.text, 240);
-    centered(u.body, d.date, wantBoard ? 102 : 150, 18, u.th.dim, 240);
+    int clockPx = wantLogo ? 32 : 44;
+    int clockY = wantBoard && wantLogo ? 100 : (wantBoard ? 68 : 78);
+    u.clockLabel = centered(u.body, d.clock, clockY, clockPx, u.th.text, 240);
     std::string extra;
     if (m.prefs.featLockWeather && !m.weatherTemp.empty()) extra = m.weatherTemp;
     if (m.prefs.featLockRoom && !m.roomTemp.empty()) {
         if (!extra.empty()) extra += "  ";
         extra += m.roomTemp;
     }
-    if (!extra.empty()) centered(u.body, extra, wantBoard ? 118 : 172, 16, u.th.faint, 280);
+    int datePx = wantLogo ? 16 : 18;
+    int extraPx = wantLogo ? 14 : 16;
+    if (!wantBoard) {
+        centered(u.body, d.date, 128, datePx, u.th.dim, 240);
+        if (!extra.empty()) centered(u.body, extra, 150, extraPx, u.th.faint, 280);
+    }
 
     if (wantBoard && wantLogo) {
-        logo(u, boardY - 26, 28);
+        logo(u, 78, 36);
         boardGrid(u, u.body, boardY, cell);
     } else if (wantBoard) {
         boardGrid(u, u.body, boardY, cell);
     } else {
-        logo(u, 262, 120);
+        logo(u, 268, 108);
+    }
+    if (wantBoard) {
+        int below = boardY + boardFrameH(cell) + 10;
+        centered(u.body, d.date, below, datePx, u.th.dim, 240);
+        if (!extra.empty()) centered(u.body, extra, below + datePx + 4, extraPx, u.th.faint, 280);
     }
 
     int unread = m.unread();

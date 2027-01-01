@@ -98,7 +98,7 @@ Commands show on screen straight away. If the panel rejects one, the screen goes
 
 | Screen | What it does |
 | --- | --- |
-| **Lock** | Clock, date, battery arc, Wi-Fi and remote indicator, unread mail, the logo, Vestaboard or both, and weather or room temperature when those features are on. The Vestaboard sits in the middle, inside the battery ring |
+| **Lock** | Clock, date, battery arc, Wi-Fi and remote indicator, unread mail, the logo, Vestaboard or both, and weather or room temperature when those features are on. The Vestaboard sits in the middle, inside the battery ring, with the date and temperatures under it |
 | **Menu** | Up to eight icons around the rim. Drag around the ring to highlight one and see its summary, then tap to open it |
 | **Robots** | Yarbo and Lymow with their pictures, and vacuums |
 | **Yarbo** | A picture of the robot with its attached head, a battery ring with Stop, Dock and Pause, plus Status, Health, Plans and Lights pages. Start is disabled while rain is detected |

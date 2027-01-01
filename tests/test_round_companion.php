@@ -218,6 +218,8 @@ assert_true(str_contains($board, 'es7210_adc_init') && str_contains($board, 'ES7
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/house.cpp'), 'S_TV'), 'house opens the TV screen');
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/house.cpp'), 'S_LEVEL'), 'house can open light level');
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/lock.cpp'), 'CX - boardFrameH(cell) / 2'), 'lock Vestaboard is centred');
+assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/lock.cpp'), 'below + datePx'), 'lock date sits under the Vestaboard');
+assert_true(str_contains((string) file_get_contents($repo . '/public/assets/app.js'), 'round-lock-foot'), 'lock preview puts the date under the Vestaboard');
 assert_true(str_contains((string) file_get_contents($repo . '/public/assets/style.css'), '.round-lock.has-board .round-board'), 'lock preview centres the Vestaboard');
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/model.cpp'), 'feat_night_clock'), 'firmware reads feature flags');
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/model.cpp'), 'home_tv'), 'round sends TV commands');
