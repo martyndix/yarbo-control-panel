@@ -22,7 +22,7 @@ final class YarboPaperDevice
     public const FIRMWARE_VERSION = '0.1.98';
     public const MENU_LABEL_MAX = 20;
     public const FIRMWARE_VERSION_COLOR = '0.2.31-colour';
-    public const FIRMWARE_VERSION_ROUND = '1.4.2-round';
+    public const FIRMWARE_VERSION_ROUND = '1.4.3-round';
     public const ROUND_LOGO_EDGE = 160;
     public const ROUND_QUICK_REPLIES_MAX = 6;
     public const ROUND_QUICK_REPLY_CHARS = 60;
@@ -1332,6 +1332,7 @@ final class YarboPaperDevice
             'access' => 'Access',
         ];
         $prefs['menu_order'] = ['robots', 'note', 'powerwall', 'radio', 'device', 'heat', 'access', 'house'];
+        $prefs['alert_message_flash'] = true;
 
         return $prefs + [
             'lift_to_wake' => true,
@@ -1341,6 +1342,12 @@ final class YarboPaperDevice
             'touch_clicks' => false,
             'quiet_night' => true,
             'quick_replies' => ['On my way', 'OK', 'Yes', 'No', 'Call me'],
+        ] + [
+            'alert_message_beep' => true,
+            'alert_yarbo_beep' => true,
+            'alert_lymow_beep' => true,
+            'alert_powerwall_beep' => true,
+            'alert_night_open_beep' => true,
         ] + YarboRoundCompanion::defaultFeatures();
     }
 
@@ -1363,6 +1370,13 @@ final class YarboPaperDevice
         $out['brightness'] = max(5, min(100, (int) $out['brightness']));
         $out['vestaboard_viewer'] = false;
         $out['timezone'] = '';
+        foreach (['message', 'yarbo', 'lymow', 'powerwall', 'night_open'] as $alertKey) {
+            if (!array_key_exists('alert_' . $alertKey . '_beep', $input)
+                && !empty($out['alert_' . $alertKey . '_light'])
+                && empty($out['alert_' . $alertKey . '_flash'])) {
+                $out['alert_' . $alertKey . '_flash'] = true;
+            }
+        }
         $bool = static function (mixed $value): bool {
             if (is_bool($value)) {
                 return $value;
@@ -1399,6 +1413,11 @@ final class YarboPaperDevice
             'touch_clicks' => $bool($merged['touch_clicks']),
             'quiet_night' => $bool($merged['quiet_night']),
             'quick_replies' => $clean,
+            'alert_message_beep' => $bool($merged['alert_message_beep']),
+            'alert_yarbo_beep' => $bool($merged['alert_yarbo_beep']),
+            'alert_lymow_beep' => $bool($merged['alert_lymow_beep']),
+            'alert_powerwall_beep' => $bool($merged['alert_powerwall_beep']),
+            'alert_night_open_beep' => $bool($merged['alert_night_open_beep']),
         ] + YarboRoundCompanion::normalizeFeatures($merged);
     }
 

@@ -1746,7 +1746,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                 </label>
                             </div>
                             <p class="hint hidden" id="papermono-color-extra">Paper Colour firmware is <code>0.2.31-colour</code> in <code>firmware/papercolor/</code>. The top line follows the module: <strong>YARBO · COLOUR</strong>, <strong>POWERWALL</strong>, <strong>LYMOW</strong>, or <strong>VESTABOARD</strong>. A/B skip modules that are turned off. Tick <strong>Vestaboard viewer only</strong> (Note must be on) to boot a landscape board that fills the 600×400 panel, with the time above, larger flap letters, and the PaperMono-style battery badge (charging bolt when plugged in) at the bottom-left. If the tablet has an IMU it picks landscape left or right; otherwise A/B (or C) flips it. The two RGB LEDs go <strong>red</strong> when a device on the live Vestaboard is in error, and <strong>blue</strong> for Yarbo rain (red wins). Click <strong>Build firmware</strong> on this page before the first flash (or after a panel update).</p>
-                            <p class="hint hidden" id="round-extra">Round firmware is <code>1.4.2-round</code> in <code>firmware/round/</code> for the Waveshare ESP32-S3-Touch-AMOLED-1.75 and 1.75C. It detects the board at boot. Click <strong>Build Round firmware</strong> before the first flash. After that it rebuilds automatically with panel updates.</p>
+                            <p class="hint hidden" id="round-extra">Round firmware is <code>1.4.3-round</code> in <code>firmware/round/</code> for the Waveshare ESP32-S3-Touch-AMOLED-1.75 and 1.75C. It detects the board at boot. Click <strong>Build Round firmware</strong> before the first flash. After that it rebuilds automatically with panel updates.</p>
                             <p id="papermono-fw-status" class="hint">Firmware: checking…</p>
                             <label class="settings-field">
                                 <span class="label">USB serial port</span>
@@ -1947,6 +1947,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                             </div>
                                             <div class="round-feature">
                                                 <label class="settings-checkbox"><input type="checkbox" data-round-pref="feat_night_clock"><span>Night clock</span></label>
+                                                <p class="hint">The night clock runs only while the Round is plugged in. Press <strong>PWR</strong> to turn night mode off until those hours end.</p>
                                                 <label class="settings-field"><span class="label">Night brightness <output data-round-out="night_clock_brightness"></output></span><input type="range" data-round-pref="night_clock_brightness" min="1" max="40" step="1"></label>
                                                 <label class="settings-checkbox"><input type="checkbox" data-round-pref="night_clock_follow"><span>Follow Vestaboard night hours</span></label>
                                                 <div class="round-grid">
@@ -1989,7 +1990,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                         </fieldset>
                                         <fieldset class="settings-theme-fieldset hidden" data-round-pane="alerts">
                                             <legend class="label">Alerts</legend>
-                                            <p class="hint">Flash pulses the coloured ring on the screen. There is no separate alert LED. Wake screen turns the display on so that ring can show. If the screen is off and Wake screen is off, the Round can still beep, and the ring does not flash.</p>
+                                            <p class="hint">Flash pulses the coloured ring on the screen and turns the display on, because the ring cannot flash while the screen is off. There is no separate alert LED. Beep chooses whether the alert makes a sound. Alerts stay silent during night hours. The screen drop-down chooses which page a tap opens.</p>
                                             <div id="round-alerts"></div>
                                         </fieldset>
                                         <fieldset class="settings-theme-fieldset hidden" data-round-pane="mail">

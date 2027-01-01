@@ -106,6 +106,7 @@ struct Ui::Impl {
     uint32_t timerEnds = 0;
     int timerShown = -1;
     bool nightClock = false;
+    bool nightClockOff = false;
     bool heldOff = false;
 
     Impl(Model &model, Host h) : m(model), host(std::move(h)) {}
@@ -203,6 +204,8 @@ void buildLevel(Ui::Impl &u);
 void buildCover(Ui::Impl &u);
 void buildStill(Ui::Impl &u);
 void buildTimer(Ui::Impl &u);
+bool nightClockHours(const Model &m);
 bool nightClockDue(const Model &m);
+bool nightHours(const Model &m);
 
 }  // namespace roundui

@@ -19,10 +19,22 @@ static bool inHours(const std::string &clock, const std::string &start, const st
     return clock >= start || clock < end;
 }
 
-bool nightClockDue(const Model &m)
+bool nightClockHours(const Model &m)
 {
     if (!m.prefs.featNightClock) return false;
     if (m.prefs.nightClockFollow && m.boardOn) return m.night;
+    return inHours(m.dev.clock, m.prefs.nightClockStart, m.prefs.nightClockEnd);
+}
+
+bool nightClockDue(const Model &m)
+{
+    return m.dev.charging && nightClockHours(m);
+}
+
+bool nightHours(const Model &m)
+{
+    if (m.night || m.quiet) return true;
+    if (m.prefs.nightClockFollow && m.boardOn) return false;
     return inHours(m.dev.clock, m.prefs.nightClockStart, m.prefs.nightClockEnd);
 }
 

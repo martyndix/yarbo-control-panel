@@ -263,14 +263,14 @@ void Impl::showAlert(int id)
 {
     if (id < 0 || id >= A_COUNT || screen == S_UPDATE || screen == S_SETUP) return;
     const AlertCfg &a = m.prefs.alerts[id];
-    tone(id == A_MESSAGE ? Tone::Message : Tone::Alert);
-    if (!a.light && !on) return;
+    if (a.beep && !nightHours(m)) tone(id == A_MESSAGE ? Tone::Message : Tone::Alert);
+    if (!a.flash && !on) return;
     if (overlay) lv_obj_delete(overlay);
     overlay = nullptr;
     alert = id;
     alertUntil = now + (id == A_MESSAGE ? 12000 : 30000);
     setAwake(true);
-    if (host.brightness) host.brightness(std::max(10, a.brightness));
+    if (host.brightness) host.brightness(m.prefs.brightness);
     lastInput = now;
     buildAlert(*this);
 }
@@ -386,7 +386,8 @@ void Ui::tick(uint32_t nowMs)
     if (!fixed) {
         uint32_t idle = nowMs - u.lastInput;
         if (!u.locked && idle > (uint32_t) m.prefs.lockAfter * 1000) u.lock();
-        bool night = nightClockDue(m) && u.alert < 0;
+        if (!nightClockHours(m)) u.nightClockOff = false;
+        bool night = nightClockDue(m) && u.alert < 0 && !u.nightClockOff;
         if (night && u.locked && !u.heldOff) {
             if (!u.nightClock) {
                 u.nightClock = true;
@@ -548,6 +549,7 @@ void Ui::togglePower()
     if (u.screen == S_UPDATE) return;
     if (u.on) {
         if (u.screen != S_SETUP) u.lock();
+        if (u.nightClock) u.nightClockOff = true;
         u.heldOff = true;
         u.nightClock = false;
         u.setAwake(false);

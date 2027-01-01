@@ -18,6 +18,7 @@ struct AlertCfg {
     bool on = true;
     std::string color = "red";
     bool flash = true;
+    bool beep = true;
     bool light = true;
     int brightness = 100;
     std::string page = "none";

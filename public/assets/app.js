@@ -16789,8 +16789,7 @@ function renderRoundAlerts() {
             <div class="papermono-alert-opts">
                 <label class="papermono-alert-color"><span class="label">Colour</span><select data-round-alert-key="${k}_color">${colorOpts}</select></label>
                 <label class="settings-checkbox"><input type="checkbox" data-round-alert-key="${k}_flash" ${on('_flash')}><span>Flash</span></label>
-                <label class="settings-checkbox"><input type="checkbox" data-round-alert-key="${k}_light" ${on('_light')}><span>Wake screen</span></label>
-                <label class="papermono-alert-bright"><span class="label">%</span><input type="number" data-round-alert-key="${k}_brightness" min="0" max="100" step="5" value="${Number(roundPrefs[`${k}_brightness`] ?? 100)}"></label>
+                <label class="settings-checkbox"><input type="checkbox" data-round-alert-key="${k}_beep" ${roundPrefs[`${k}_beep`] !== false ? 'checked' : ''}><span>Beep</span></label>
                 <label class="papermono-alert-page"><span class="label">Screen</span><select data-round-alert-key="${k}_page">${pageOpts}</select></label>
             </div>
         </div>`;
@@ -16872,10 +16871,9 @@ function renderRoundPreview() {
         const color = ROUND_ALERT_COLORS[p[`${k}_color`]] || ROUND_ALERT_COLORS.red;
         const name = ROUND_ALERTS.find(([key]) => key === roundAlertPick)?.[1] || 'Alert';
         const page = ROUND_ALERT_PAGES.find(([v]) => v === p[`${k}_page`])?.[1] || 'Stay put';
-        brightness = Number(p[`${k}_brightness`] ?? 100);
         html = `<div class="round-alert-ring ${p[`${k}_flash`] ? 'is-flashing' : ''}" style="border-color:${color}"></div>
             <div class="round-center"><span class="round-warn" style="color:${color}">!</span><strong>${escapeHtml(name)}</strong><span style="color:${color}">${p[`${k}_page`] === 'none' ? 'Tap to dismiss' : `Tap to open ${escapeHtml(page)}`}</span></div>`;
-        caption = p[k] ? `${name} alert${p[`${k}_light`] ? ' · wakes the screen' : ''}` : `${name} alert is off`;
+        caption = p[k] ? `${name} alert${p[`${k}_flash`] ? ' · flash turns the screen on' : ''}${p[`${k}_beep`] !== false ? ' · beeps' : ''}` : `${name} alert is off`;
     }
     el.style.filter = `brightness(${0.35 + 0.65 * Math.min(100, Math.max(0, brightness)) / 100})`;
     el.innerHTML = html;
