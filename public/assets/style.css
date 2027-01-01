@@ -1883,13 +1883,44 @@ h2 .info-tip-btn,
     gap: 5px;
 }
 
+.round-lock.has-board {
+    justify-content: flex-start;
+}
+
+.round-lock-head {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+}
+
+.round-lock.has-board .round-lock-head {
+    position: absolute;
+    top: 18px;
+    left: 28px;
+    right: 28px;
+}
+
 .round-lock-top { color: #8d9097; font-size: 10px; }
 .round-lock-top b { color: var(--round-accent); font-weight: 600; }
 .round-clock { font-size: 46px; font-weight: 300; letter-spacing: -1px; }
-.round-lock.is-both .round-clock { font-size: 34px; }
+.round-lock.has-board .round-clock { font-size: 32px; }
+.round-lock.has-logo .round-clock { font-size: 26px; }
+.round-lock.has-logo .round-dim { font-size: 10px; }
 .round-dim { color: #8d9097; }
 .round-logo { width: 64px; height: 64px; object-fit: contain; }
-.round-lock.is-both .round-logo { width: 34px; height: 34px; }
+.round-lock.is-both .round-logo { width: 28px; height: 28px; }
+.round-lock-top { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.round-lock-foot {
+    position: absolute;
+    left: 28px;
+    right: 28px;
+    top: calc(50% + 42px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+}
 .round-logo--fallback { color: var(--round-accent); }
 .round-logo--fallback svg { width: 100%; height: 100%; }
 .round-unread {
@@ -1901,11 +1932,31 @@ h2 .info-tip-btn,
     font-size: 10px;
 }
 
+.round-lock.has-board .round-unread {
+    position: absolute;
+    left: 50%;
+    bottom: 28px;
+    transform: translateX(-50%);
+}
+
 .round-board {
     display: grid;
     grid-template-columns: repeat(15, 11px);
     gap: 1.5px;
     margin: 3px 0;
+}
+
+.round-lock.has-board .round-board {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    grid-template-columns: repeat(15, 11px);
+    gap: 1.5px;
+    margin: 0;
+    padding: 5px;
+    border-radius: 6px;
+    background: #101010;
 }
 
 .round-board i {
@@ -1918,6 +1969,11 @@ h2 .info-tip-btn,
     font-style: normal;
     font-size: 9px;
     font-weight: 600;
+}
+
+.round-lock.has-board .round-board i {
+    height: 15px;
+    font-size: 9px;
 }
 
 .round-board i.is-tile { background: var(--round-accent); }
