@@ -18,6 +18,7 @@ struct AlertCfg {
     bool on = true;
     std::string color = "red";
     bool flash = true;
+    bool beep = true;
     bool light = true;
     int brightness = 100;
     std::string page = "none";
@@ -205,6 +206,7 @@ std::string radioVolume(int volume);
 std::string automation(const std::string &id);
 std::string note(const std::string &text);
 std::string allOff();
+std::string timerMinutes(int minutes);
 std::string toggle(const std::string &id);
 std::string setpoint(const std::string &id, float celsius);
 std::string vacuum(const Robot &r, const char *vacCmd, bool withMode, bool withAreas);

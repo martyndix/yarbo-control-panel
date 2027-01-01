@@ -36,7 +36,7 @@ Prefs::Prefs()
     }
     for (int i = 0; i < A_COUNT; i++) alerts[i].page = kAlertPages[i];
     alerts[A_MESSAGE].color = "cyan";
-    alerts[A_MESSAGE].flash = false;
+    alerts[A_MESSAGE].flash = true;
     quickReplies = {"On my way", "OK", "Yes", "No", "Call me"};
 }
 
@@ -210,6 +210,7 @@ static void applyPrefs(Prefs &p, JsonObjectConst d)
         a.on = flag(d[k], a.on);
         a.color = raw(d[k + "_color"], a.color.c_str());
         a.flash = flag(d[k + "_flash"], a.flash);
+        a.beep = flag(d[k + "_beep"], a.beep);
         a.light = flag(d[k + "_light"], a.light);
         a.brightness = clampi(num(d[k + "_brightness"], a.brightness), 0, 100);
         a.page = raw(d[k + "_page"], a.page.c_str());
@@ -614,6 +615,14 @@ std::string note(const std::string &text)
 std::string allOff()
 {
     return simple("home_all_off");
+}
+
+std::string timerMinutes(int minutes)
+{
+    JsonDocument doc;
+    base(doc, "round_timer");
+    doc["timer_minutes"] = minutes;
+    return dump(doc);
 }
 
 std::string toggle(const std::string &id) { return simple("home_toggle", "home_id", id); }

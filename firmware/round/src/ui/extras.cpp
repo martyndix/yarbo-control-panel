@@ -19,10 +19,22 @@ static bool inHours(const std::string &clock, const std::string &start, const st
     return clock >= start || clock < end;
 }
 
-bool nightClockDue(const Model &m)
+bool nightClockHours(const Model &m)
 {
     if (!m.prefs.featNightClock) return false;
     if (m.prefs.nightClockFollow && m.boardOn) return m.night;
+    return inHours(m.dev.clock, m.prefs.nightClockStart, m.prefs.nightClockEnd);
+}
+
+bool nightClockDue(const Model &m)
+{
+    return m.dev.charging && nightClockHours(m);
+}
+
+bool nightHours(const Model &m)
+{
+    if (m.night || m.quiet) return true;
+    if (m.prefs.nightClockFollow && m.boardOn) return false;
     return inHours(m.dev.clock, m.prefs.nightClockStart, m.prefs.nightClockEnd);
 }
 
@@ -134,6 +146,19 @@ void buildStill(Ui::Impl &u)
     centered(u.body, u.m.cameraAlertKind == "person" ? "Person" : "Motion", 360, 18, u.th.dim, 240);
 }
 
+static void setTimerMinutes(Ui::Impl *p, int minutes)
+{
+    if (minutes < 1) minutes = 1;
+    if (minutes > 180) minutes = 180;
+    int before = p->m.prefs.timerMinutes;
+    if (minutes == before) return;
+    Model *mm = &p->m;
+    auto set = [mm](int v) {
+        return [mm, v]() { mm->prefs.timerMinutes = v; };
+    };
+    p->optimistic(cmd::timerMinutes(minutes), set(minutes), set(before));
+}
+
 void buildTimer(Ui::Impl &u)
 {
     Ui::Impl *p = &u;
@@ -142,15 +167,27 @@ void buildTimer(Ui::Impl &u)
     if (u.timerOn && u.timerEnds > u.now) left = (int) ((u.timerEnds - u.now + 999) / 1000);
     char shown[16];
     snprintf(shown, sizeof shown, "%d:%02d", left / 60, left % 60);
-    centered(u.body, u.timerOn ? shown : std::to_string(u.m.prefs.timerMinutes) + " min", 160, 48, u.th.text, 260);
-    centered(u.body, u.m.prefs.timerAction == "off" ? "Then turns assigned lights off" : "Then beeps", 220, 16, u.th.dim, 280);
+    centered(u.body, u.timerOn ? shown : std::to_string(u.m.prefs.timerMinutes) + " min", 140, 48, u.th.text, 260);
+    centered(u.body, u.m.prefs.timerAction == "off" ? "Then turns assigned lights off" : "Then beeps", 196, 16, u.th.dim, 280);
+    if (!u.timerOn) {
+        roundBtn(u, u.body, I_MINUS, "", CX - 90, 270, 72, u.th.surface2, u.th.text, [p]() {
+            setTimerMinutes(p, p->m.prefs.timerMinutes - 1);
+        }, [p]() {
+            setTimerMinutes(p, p->m.prefs.timerMinutes - 5);
+        });
+        roundBtn(u, u.body, I_PLUS, "", CX + 90, 270, 72, u.th.surface2, u.th.text, [p]() {
+            setTimerMinutes(p, p->m.prefs.timerMinutes + 1);
+        }, [p]() {
+            setTimerMinutes(p, p->m.prefs.timerMinutes + 5);
+        });
+    }
     if (u.timerOn) {
-        pill(u, u.body, "Stop", CX, 320, 180, true, [p]() {
+        pill(u, u.body, "Stop", CX, 340, 180, true, [p]() {
             p->timerOn = false;
             p->refresh();
         });
     } else {
-        pill(u, u.body, "Start", CX, 320, 180, true, [p]() {
+        pill(u, u.body, "Start", CX, 360, 180, true, [p]() {
             p->timerOn = true;
             p->timerEnds = p->now + (uint32_t) p->m.prefs.timerMinutes * 60000;
             p->refresh();

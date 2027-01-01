@@ -53,12 +53,12 @@ Each Round device has its own settings. Choose it under **Round settings**, or c
 | **Menu** | Which items show, their order and labels, and the page opened after unlocking |
 | **Features** | Each extra control can be turned on or off and customised for that Round. See Features below |
 | **Sound** | Volume, touch clicks, and staying quiet during night and quiet hours |
-| **Alerts** | Message, Yarbo, Lymow, Powerwall and night door/window alerts, each with colour, flash, wake, brightness and the screen it opens. Flash pulses the ring on the screen. The Round has no alert LED, so the ring can flash only while the screen is on |
+| **Alerts** | Message, Yarbo, Lymow, Powerwall and night door/window alerts, each with colour, Flash, Beep, and the screen it opens. Flash pulses the ring and turns the screen on, because the Round has no alert LED. Beep is optional and stays silent during night hours |
 | **Mail** | Up to six quick replies |
 
 ## Features
 
-Round firmware `1.4.2-round` reads these from the chosen Round's settings. House lights, covers, plugs and the TV still need to be assigned under **Companion HOUSE**.
+Round firmware `1.4.3-round` reads these from the chosen Round's settings. House lights, covers, plugs and the TV still need to be assigned under **Companion HOUSE**.
 
 | Feature | What it does |
 | --- | --- |
@@ -70,8 +70,8 @@ Round firmware `1.4.2-round` reads these from the chosen Round's settings. House
 | **Blinds and covers** | Open, close, stop, or set a position. Hold to confirm open and close |
 | **Camera still** | A still when the chosen camera, or the camera that alerted, sees a person, motion, or both |
 | **Announce to one speaker** | A chosen speaker, or the Radio Player choice |
-| **Kitchen timer** | A countdown that beeps, or turns assigned lights off |
-| **Night clock** | A dim clock during Vestaboard night hours, or between chosen times |
+| **Timer** | A countdown that beeps, or turns assigned lights off. Set the default minutes in Round settings, and change the minutes on the Round |
+| **Night clock** | A dim clock during Vestaboard night hours, or between chosen times, only while the Round is plugged in. Press **PWR** to turn night mode off until those hours end |
 | **Shake or double-tap** | Off until you turn it on. Opens House, Radio, Announce, or All off |
 | **Vestaboard note** | A short note. Night and quiet hours still own the board |
 | **Plug watts** | A metering plug on House shows its live watts |
@@ -91,7 +91,7 @@ Assign the 12 House buttons under **Companion HOUSE** in the Home settings. A Hi
 - Swipe left and right to move between pages inside a section.
 - Press **PWR** to lock and turn the screen off, the same way a phone locks. Press **PWR** again to wake the lock screen.
 - After **Screen off after**, the Round locks and turns the screen off. A touch, **PWR**, **BOOT**, or lift to wake brings back the lock screen. It does not return to the page that was open.
-- For a pocket, turn off **Lift to wake**. A touch can still light the lock screen. Swipe up to unlock before any control works. **Night clock** keeps a dim lock screen on during night hours, and **PWR** keeps the screen off until you wake it.
+- For a pocket, turn off **Lift to wake**. A touch can still light the lock screen. Swipe up to unlock before any control works. **Night clock** keeps a dim lock screen on during night hours only while the Round is plugged in. Press **PWR** to turn night mode off and keep the screen off until those hours end.
 - Hold to confirm risky actions such as starting a robot, unlocking a door or powering off.
 
 Commands show on screen straight away. If the panel rejects one, the screen goes back and shows a short message.
@@ -113,7 +113,7 @@ Commands show on screen straight away. If the panel rejects one, the screen goes
 | **Access** | Doors and windows with last-change times, open items first, and hold-to-unlock |
 | **Mail** | Inbox, messages with read receipts, reply and compose to All or one device, quick replies and a keyboard |
 | **Device** | Battery, clock, Home Wi-Fi, Travel Wi-Fi scan, join and clear, Announce, and power off. Radio, timer, Vestaboard note and All off appear when those features are on |
-| **Alerts** | A coloured pulse around the rim with an optional sound. Tap to open the chosen screen |
+| **Alerts** | Flash turns the screen on and pulses a coloured ring. Beep is optional and silent during night hours. Tap to open the chosen screen |
 
 ## Network
 
