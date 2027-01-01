@@ -75,6 +75,7 @@ void Impl::rebuild()
     case S_NOTE: buildNote(*this); break;
     case S_POWER: buildPower(*this); break;
     case S_HOUSE: buildHouse(*this); break;
+    case S_TV: buildTv(*this); break;
     case S_HEAT: buildHeat(*this); break;
     case S_ACCESS: buildAccess(*this); break;
     case S_MAIL: buildMail(*this); break;
@@ -129,6 +130,7 @@ void Impl::back()
     case S_VACUUM: go(S_ROBOTS); return;
     case S_ZONES: go(S_LYMOW); return;
     case S_ROOMS: go(S_VACUUM); return;
+    case S_TV: go(S_HOUSE); return;
     case S_MAIL_VIEW:
     case S_COMPOSE: go(S_MAIL); return;
     case S_KEYBOARD: go(kbReturn); return;

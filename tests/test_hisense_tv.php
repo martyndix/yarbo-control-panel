@@ -5,6 +5,7 @@ declare(strict_types=1);
 require __DIR__ . '/../vendor/autoload.php';
 
 use Yarbo\YarboHisense;
+use Yarbo\YarboHome;
 use Yarbo\YarboHomeAutomations;
 use Yarbo\YarboHub;
 
@@ -611,5 +612,76 @@ assert_true(str_contains($change, '## [5.0.138]'), 'changelog 5.0.138');
 $docs = (string) file_get_contents(__DIR__ . '/../docs/home.md');
 assert_true(str_contains($docs, 'Wake on LAN'), 'docs mention Wake on LAN');
 assert_true(str_contains($docs, 'skips power state'), 'docs mention sourcelist-only power');
+
+$heard = YarboHisense::interpretMessages([[
+    'topic' => '/remoteapp/mobile/broadcast/platform_service/actions/volumechange',
+    'payload' => '{"volume_type":0,"volume_value":18}',
+]]);
+assert_true(($heard['volume'] ?? null) === 18, 'volumechange level ' . json_encode($heard));
+$mutedHeard = YarboHisense::volumeFromPayload(
+    '/remoteapp/mobile/x/platform_service/data/volume',
+    '{"volume_type":2,"volume_value":1}'
+);
+assert_true(($mutedHeard['muted'] ?? null) === true && ($mutedHeard['volume'] ?? null) === null, 'mute flag');
+
+$storePath = $root . '/data/hisense.json';
+$stored = json_decode((string) file_get_contents($storePath), true);
+$stored['tvs']['hisense:192.168.1.50']['on'] = true;
+$stored['tvs']['hisense:192.168.1.50']['volume'] = 18;
+$stored['tvs']['hisense:192.168.1.50']['token'] = 'ACCESS';
+file_put_contents($storePath, json_encode($stored));
+$publishes = [];
+$tv->setTransport(static function (string $host, array $profile, array $outgoing) use (&$publishes): array {
+    foreach ($outgoing as $item) {
+        $publishes[] = $item;
+    }
+    $topics = array_map(static fn (array $item): string => (string) ($item['topic'] ?? ''), $outgoing);
+    $messages = [[
+        'topic' => '/remoteapp/mobile/broadcast/ui_service/state',
+        'payload' => '{"statetype":"remote_launcher"}',
+    ]];
+    if (in_array('changevolume', $topics, true) || in_array('getvolume', $topics, true) || in_array('sendkey', $topics, true)) {
+        $messages[] = [
+            'topic' => '/remoteapp/mobile/x/platform_service/data/volume',
+            'payload' => '{"volume_type":0,"volume_value":22}',
+        ];
+    }
+
+    return ['ok' => true, 'messages' => $messages];
+});
+$setVol = $tv->command('hisense:192.168.1.50', 'volume', ['volume' => 22]);
+assert_true(($setVol['ok'] ?? false) === true && ($setVol['tv']['volume'] ?? null) === 22, 'set volume ' . json_encode($setVol));
+assert_true(in_array('changevolume', array_map(static fn (array $item): string => (string) ($item['topic'] ?? ''), $publishes), true), 'changevolume sent');
+assert_true(in_array('22', array_map(static fn (array $item): string => (string) ($item['payload'] ?? ''), $publishes), true), 'volume payload');
+$publishes = [];
+$up = $tv->command('hisense:192.168.1.50', 'volume_up', []);
+assert_true(($up['ok'] ?? false) === true, 'volume up ' . json_encode($up));
+assert_true(in_array('KEY_VOLUMEUP', array_map(static fn (array $item): string => (string) ($item['payload'] ?? ''), $publishes), true), 'volume up key');
+$publishes = [];
+$mute = $tv->command('hisense:192.168.1.50', 'mute', []);
+assert_true(($mute['ok'] ?? false) === true, 'mute ' . json_encode($mute));
+assert_true(in_array('KEY_MUTE', array_map(static fn (array $item): string => (string) ($item['payload'] ?? ''), $publishes), true), 'mute key');
+assert_true(str_contains((string) file_get_contents(__DIR__ . '/../public/assets/app.js'), 'data-home-tv-volume'), 'Home TV row has volume');
+assert_true(str_contains((string) file_get_contents(__DIR__ . '/../public/api/device.php'), "\$cmd === 'home_tv'"), 'companion TV command');
+assert_true(YarboHome::deviceAcceptsCommand('hisense:192.168.1.50', 'volume', 'tv'), 'home allows TV volume');
+assert_true(str_contains((string) file_get_contents(__DIR__ . '/../CHANGELOG.md'), '## [5.0.285]'), 'changelog 5.0.285');
+assert_true(str_contains((string) file_get_contents(__DIR__ . '/../firmware/round/src/ui/tv.cpp'), 'volume_up'), 'round TV screen');
+
+$paperRoot = $root;
+$homeStore = ['paper' => ['round-tv' => ['hisense:192.168.1.50']], 'hidden' => [], 'names' => [], 'scenes' => []];
+if (is_file($paperRoot . '/data/home.json')) {
+    $existing = json_decode((string) file_get_contents($paperRoot . '/data/home.json'), true);
+    if (is_array($existing)) {
+        $homeStore = array_merge($existing, $homeStore);
+    }
+}
+file_put_contents($paperRoot . '/data/home.json', json_encode($homeStore));
+$paperItems = (new YarboHome($paperRoot))->paperItems('round-tv');
+assert_true(
+    count($paperItems) === 1
+    && ($paperItems[0]['kind'] ?? '') === 'tv'
+    && ($paperItems[0]['volume'] ?? null) === 22,
+    'companion HOUSE includes TV volume ' . json_encode($paperItems)
+);
 
 echo "ok\n";

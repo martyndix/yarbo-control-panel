@@ -42,7 +42,13 @@ struct Prefs {
     Prefs();
 };
 
-struct HomeItem { std::string id, name, kind; bool on = false; };
+struct HomeItem {
+    std::string id, name, kind;
+    bool on = false;
+    int volume = -1;
+    bool muted = false;
+    bool muteKnown = false;
+};
 struct Area { int id = 0; std::string name; bool on = true; };
 struct Robot {
     std::string id, name, room, kind, status, clean = "vacuum";
@@ -142,6 +148,7 @@ std::string asciiFold(const std::string &s);
 namespace cmd {
 std::string simple(const char *command, const char *key = nullptr, const std::string &value = "");
 std::string home(const HomeItem &item);
+std::string tv(const std::string &id, const char *action, int volume = -1);
 std::string toggle(const std::string &id);
 std::string setpoint(const std::string &id, float celsius);
 std::string vacuum(const Robot &r, const char *vacCmd, bool withMode, bool withAreas);

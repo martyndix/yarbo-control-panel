@@ -452,6 +452,9 @@ final class YarboHisense
             ];
         }
         $host = (string) ($row['host'] ?? '');
+        if (in_array($action, ['volume', 'volume_up', 'volume_down', 'mute', 'volume_mute'], true)) {
+            return $this->commandVolume($id, $row, $action, $input);
+        }
         if (!in_array($action, ['on', 'off', 'toggle', 'input'], true)) {
             return ['ok' => false, 'error' => 'That TV command is not supported'];
         }
@@ -565,6 +568,95 @@ final class YarboHisense
     }
 
     /**
+     * Volume uses the same VIDAA login as On/Off. The set only changes level while it is on.
+     *
+     * @param array<string, mixed> $row
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    private function commandVolume(string $id, array $row, string $action, array $input): array
+    {
+        $level = null;
+        if ($action === 'volume') {
+            if (!array_key_exists('volume', $input) || !is_numeric($input['volume'])) {
+                return ['ok' => false, 'error' => 'Pick a volume from 0 to 100', 'tv' => $this->publicRow($row)];
+            }
+            $level = max(0, min(100, (int) $input['volume']));
+        }
+        $host = (string) ($row['host'] ?? '');
+        $locked = $this->lock(true);
+        try {
+            $row = $this->readRow($row, 3.5);
+            if (empty($row['_read_ok'])) {
+                $row = $this->persist($id, $row);
+
+                return ['ok' => false, 'error' => (string) ($row['error'] ?? 'The TV did not answer'), 'tv' => $this->publicRow($row)];
+            }
+            if (!empty($row['needs_pin'])) {
+                $row = $this->persist($id, $row);
+
+                return ['ok' => false, 'error' => 'Enter the code shown on the TV', 'tv' => $this->publicRow($row)];
+            }
+            $on = $row['_read_on'] ?? ($row['on'] ?? null);
+            if ($on === false) {
+                $row = $this->persist($id, $row);
+
+                return ['ok' => false, 'error' => 'Turn the TV on to change the volume', 'tv' => $this->publicRow($row)];
+            }
+            $publishes = [];
+            if ($action === 'volume') {
+                $publishes[] = ['topic' => 'changevolume', 'payload' => (string) $level];
+            } elseif ($action === 'volume_up') {
+                $publishes[] = ['topic' => 'sendkey', 'payload' => 'KEY_VOLUMEUP'];
+            } elseif ($action === 'volume_down') {
+                $publishes[] = ['topic' => 'sendkey', 'payload' => 'KEY_VOLUMEDOWN'];
+            } else {
+                $publishes[] = ['topic' => 'sendkey', 'payload' => 'KEY_MUTE'];
+            }
+            $publishes[] = ['topic' => 'getvolume', 'payload' => ''];
+            $prefer = trim((string) ($row['token'] ?? '')) !== '' ? 'token' : trim((string) ($row['mode'] ?? ''));
+            $sent = $this->exchange($host, $publishes, 2.5, $prefer);
+            if (!($sent['ok'] ?? false)) {
+                $row = $this->persist($id, $row);
+
+                return ['ok' => false, 'error' => (string) ($sent['error'] ?? 'The TV did not take the command'), 'tv' => $this->publicRow($row)];
+            }
+            $again = self::interpretMessages(is_array($sent['messages'] ?? null) ? $sent['messages'] : []);
+            $row = $this->mergeRead($row, $again, (string) ($sent['mode'] ?? ''));
+            if ($action === 'volume' && $level !== null && ($again['volume'] ?? null) === null) {
+                $row['volume'] = $level;
+            }
+            if (in_array($action, ['mute', 'volume_mute'], true) && ($again['muted'] ?? null) === null) {
+                $row['muted'] = empty($row['muted']);
+            }
+            if ($action === 'volume_up' && ($again['volume'] ?? null) === null && isset($row['volume']) && is_numeric($row['volume'])) {
+                $row['volume'] = min(100, (int) $row['volume'] + 1);
+            }
+            if ($action === 'volume_down' && ($again['volume'] ?? null) === null && isset($row['volume']) && is_numeric($row['volume'])) {
+                $row['volume'] = max(0, (int) $row['volume'] - 1);
+            }
+            $row['connected'] = true;
+            $row['needs_pin'] = false;
+            $row['error'] = '';
+            $row['seen_at'] = time();
+            $row['state_at'] = time();
+            $row = $this->persist($id, $row);
+
+            return [
+                'ok' => true,
+                'on' => $row['on'] ?? null,
+                'volume' => $row['volume'] ?? null,
+                'muted' => $row['muted'] ?? null,
+                'tv' => $this->publicRow($row),
+            ];
+        } finally {
+            if ($locked) {
+                $this->unlock();
+            }
+        }
+    }
+
+    /**
      * Read retained power and the input list when the saved picture is old.
      * The automation runner calls this so a remote or Apple Home change is visible.
      *
@@ -661,6 +753,7 @@ final class YarboHisense
             ['topic' => 'login_each_other_info', 'payload' => $login],
             ['topic' => 'gettvstate', 'payload' => ''],
             ['topic' => 'sourcelist', 'payload' => ''],
+            ['topic' => 'getvolume', 'payload' => ''],
         ], $wait, $prefer !== '' && $prefer !== 'legacy' ? $prefer : '');
         $row['state_at'] = time();
         if (!($state['ok'] ?? false)) {
@@ -691,6 +784,7 @@ final class YarboHisense
                     $again = $this->exchange($host, [
                         ['topic' => 'gettvstate', 'payload' => ''],
                         ['topic' => 'sourcelist', 'payload' => ''],
+                        ['topic' => 'getvolume', 'payload' => ''],
                     ], $wait, 'token');
                     if (!empty($again['ok'])) {
                         $againMessages = is_array($again['messages'] ?? null) ? $again['messages'] : [];
@@ -801,6 +895,12 @@ final class YarboHisense
         if (($parsed['source_id'] ?? '') !== '') {
             $row['source_id'] = $parsed['source_id'];
             $row['source_name'] = $parsed['source_name'] ?? '';
+        }
+        if (array_key_exists('volume', $parsed) && $parsed['volume'] !== null) {
+            $row['volume'] = (int) $parsed['volume'];
+        }
+        if (array_key_exists('muted', $parsed) && $parsed['muted'] !== null) {
+            $row['muted'] = (bool) $parsed['muted'];
         }
         if ($mode !== '') {
             $row['mode'] = $mode;
@@ -922,7 +1022,7 @@ final class YarboHisense
 
     /**
      * @param list<array<string, mixed>> $messages
-     * @return array{on: ?bool, source_id: string, source_name: string, sources: list<array{id: string, name: string}>, token: string, refresh_token: string, needs_pin: bool, pin_result: ?int}
+     * @return array{on: ?bool, source_id: string, source_name: string, sources: list<array{id: string, name: string}>, token: string, refresh_token: string, needs_pin: bool, pin_result: ?int, volume: ?int, muted: ?bool}
      */
     public static function interpretMessages(array $messages): array
     {
@@ -934,6 +1034,8 @@ final class YarboHisense
         $refreshToken = '';
         $needsPin = false;
         $pinResult = null;
+        $volume = null;
+        $muted = null;
         foreach ($messages as $message) {
             if (!is_array($message)) {
                 continue;
@@ -971,6 +1073,13 @@ final class YarboHisense
             if (str_contains($topic, 'authentication') && !str_contains($topic, 'authenticationcode')) {
                 $needsPin = true;
             }
+            $heardVolume = self::volumeFromPayload($topic, $message['payload'] ?? '', $json);
+            if ($heardVolume['volume'] !== null) {
+                $volume = $heardVolume['volume'];
+            }
+            if ($heardVolume['muted'] !== null) {
+                $muted = $heardVolume['muted'];
+            }
             $state = is_array($json) ? (self::flattenState($json) ?? $json) : ['statetype' => $rawPayload];
             $power = self::powerFromState($state);
             if ($power !== null) {
@@ -994,7 +1103,58 @@ final class YarboHisense
             'refresh_token' => $refreshToken,
             'needs_pin' => $needsPin && $sources === [] && $token === '',
             'pin_result' => $pinResult,
+            'volume' => $volume,
+            'muted' => $muted,
         ];
+    }
+
+    /**
+     * VIDAA reports level as volume_value. volume_type 2 is the mute flag.
+     *
+     * @return array{volume: ?int, muted: ?bool}
+     */
+    public static function volumeFromPayload(string $topic, mixed $payload, mixed $json = null): array
+    {
+        $topic = strtolower($topic);
+        $volumeTopic = str_contains($topic, 'volume');
+        if (!is_array($json)) {
+            $json = self::decodePayload($payload);
+        }
+        $volume = null;
+        $muted = null;
+        if (is_array($json)) {
+            $type = array_key_exists('volume_type', $json) && is_numeric($json['volume_type'])
+                ? (int) $json['volume_type']
+                : null;
+            $value = null;
+            foreach (['volume_value', 'volume', 'value'] as $key) {
+                if (array_key_exists($key, $json) && is_numeric($json[$key])) {
+                    $value = (int) $json[$key];
+                    break;
+                }
+            }
+            if ($type === 2 && $value !== null) {
+                $muted = $value !== 0;
+            } elseif ($value !== null && ($volumeTopic || array_key_exists('volume_value', $json) || array_key_exists('volume_type', $json))) {
+                $volume = max(0, min(100, $value));
+            }
+            if (array_key_exists('mute', $json) || array_key_exists('muted', $json)) {
+                $flag = $json['mute'] ?? $json['muted'];
+                if (is_bool($flag) || is_numeric($flag) || is_string($flag)) {
+                    $muted = filter_var($flag, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+                    if ($muted === null && is_numeric($flag)) {
+                        $muted = (int) $flag !== 0;
+                    }
+                }
+            }
+        } elseif ($volumeTopic) {
+            $text = trim((string) $payload);
+            if ($text !== '' && is_numeric($text)) {
+                $volume = max(0, min(100, (int) $text));
+            }
+        }
+
+        return ['volume' => $volume, 'muted' => $muted];
     }
 
     /**
@@ -1313,10 +1473,13 @@ final class YarboHisense
                 $base . '/platform_service/data/gettoken',
                 $base . '/platform_service/data/state',
                 $base . '/platform_service/data/sourcelist',
+                $base . '/platform_service/data/volume',
                 $base . '/ui_service/data/login_each_other_info',
                 '/remoteapp/mobile/broadcast/ui_service/state',
                 '/remoteapp/mobile/broadcast/ui_service/data/state',
                 '/remoteapp/mobile/broadcast/platform_service/actions/tvsleep',
+                '/remoteapp/mobile/broadcast/platform_service/actions/volumechange',
+                '/remoteapp/mobile/broadcast/platform_service/actions/volumemute',
             ] as $topic) {
                 $client->subscribe($topic, static function (string $topic, string $payload) use (&$messages): void {
                     $messages[] = ['topic' => $topic, 'payload' => $payload];
@@ -1324,6 +1487,7 @@ final class YarboHisense
             }
             $wantSources = false;
             $wantState = false;
+            $wantVolume = false;
             $doingPin = false;
             foreach ($publishes as $publish) {
                 $asked = (string) ($publish['topic'] ?? '');
@@ -1332,6 +1496,12 @@ final class YarboHisense
                 }
                 if ($asked === 'gettvstate') {
                     $wantState = true;
+                }
+                if (in_array($asked, ['getvolume', 'changevolume'], true)) {
+                    $wantVolume = true;
+                }
+                if ($asked === 'sendkey' && in_array((string) ($publish['payload'] ?? ''), ['KEY_VOLUMEUP', 'KEY_VOLUMEDOWN', 'KEY_MUTE'], true)) {
+                    $wantVolume = true;
                 }
                 if ($asked === 'authenticationcode') {
                     $doingPin = true;
@@ -1342,7 +1512,9 @@ final class YarboHisense
             $client->loopOnce($started, true);
             $publishAction = static function (string $action, string $payload) use ($client, $clientId): void {
                 $services = $action === 'sendkey' ? ['remote_service'] : ['ui_service'];
-                if (in_array($action, ['gettvstate', 'sourcelist', 'gettoken', 'login_each_other_info'], true)) {
+                if (in_array($action, ['changevolume', 'getvolume'], true)) {
+                    $services = ['platform_service'];
+                } elseif (in_array($action, ['gettvstate', 'sourcelist', 'gettoken', 'login_each_other_info'], true)) {
                     $services[] = 'platform_service';
                 }
                 foreach ($services as $service) {
@@ -1358,6 +1530,7 @@ final class YarboHisense
             }
             $pinFollowUp = false;
             $stateRepublished = false;
+            $pictureReadyAt = null;
             $deadline = microtime(true) + $wait;
             while (microtime(true) < $deadline) {
                 $client->loopOnce($started, true);
@@ -1380,8 +1553,17 @@ final class YarboHisense
                 }
                 $gotSources = !$wantSources || $parsed['sources'] !== [];
                 $gotState = !$wantState || $parsed['on'] !== null;
-                if ($gotSources && $gotState) {
+                $gotVolume = !$wantVolume || $parsed['volume'] !== null || $parsed['muted'] !== null;
+                if ($gotSources && $gotState && $gotVolume) {
                     break;
+                }
+                // Some sets never answer getvolume. Keep the power picture and stop shortly after it arrives.
+                if ($gotSources && $gotState && $wantVolume) {
+                    if ($pictureReadyAt === null) {
+                        $pictureReadyAt = microtime(true);
+                    } elseif ((microtime(true) - $pictureReadyAt) >= 0.6) {
+                        break;
+                    }
                 }
                 // Sourcelist often arrives first; ask for power once more before the wait ends.
                 if (
@@ -1393,7 +1575,10 @@ final class YarboHisense
                     $stateRepublished = true;
                     $publishAction('gettvstate', '');
                 }
-                if (!$wantSources && !$wantState && ($parsed['on'] !== null || $parsed['token'] !== '')) {
+                if (!$wantSources && !$wantState && !$wantVolume && ($parsed['on'] !== null || $parsed['token'] !== '')) {
+                    break;
+                }
+                if (!$wantSources && !$wantState && $wantVolume && $gotVolume) {
                     break;
                 }
             }
@@ -2065,6 +2250,8 @@ final class YarboHisense
             'inputs' => $sources,
             'input' => (string) ($row['source_id'] ?? ''),
             'input_name' => (string) ($row['source_name'] ?? ''),
+            'volume' => isset($row['volume']) && is_numeric($row['volume']) ? max(0, min(100, (int) $row['volume'])) : null,
+            'muted' => array_key_exists('muted', $row) && $row['muted'] !== null ? (bool) $row['muted'] : null,
             'needs_pin' => !empty($row['needs_pin']),
             'paired' => trim((string) ($row['token'] ?? '')) !== '',
             'status' => $status,

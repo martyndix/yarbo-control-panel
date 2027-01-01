@@ -4467,6 +4467,26 @@ html[data-theme="dark"] .papermono-presence.is-online.is-remote {
     justify-content: flex-end;
 }
 
+.home-tv-volume {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.28rem;
+}
+
+.home-tv-volume-label {
+    min-width: 2.4rem;
+    font-size: 0.72rem;
+    font-weight: 650;
+    color: var(--muted);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+
+.home-tv-volume input[type="range"] {
+    width: 5.5rem;
+    max-width: 28vw;
+}
+
 .home-device-actions input[type="range"] {
     width: 5.5rem;
     max-width: 28vw;

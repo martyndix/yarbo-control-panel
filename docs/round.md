@@ -59,7 +59,7 @@ The timezone is shared with the other companions. PaperMono and Paper Colour kee
 
 The header logo upload is shared. Round devices get a copy that keeps transparency. If you uploaded a logo before this version, upload it again so that copy is created.
 
-Assign the 12 House buttons under **Companion HOUSE** in the Home settings.
+Assign the 12 House buttons under **Companion HOUSE** in the Home settings. A Hisense TV on that list opens On/Off, volume, and mute.
 
 ## Navigation
 
@@ -83,7 +83,7 @@ Commands show on screen straight away. If the panel rejects one, the screen goes
 | **Vacuum** | Status, cleaning mode, room selection and controls |
 | **Note** | The 3×15 Vestaboard with swipeable view chips. Views stay locked during night and quiet hours |
 | **Power** | Powerwall charge ring with solar, home load and grid flow |
-| **House** | The assigned lights, scenes and doors |
+| **House** | The assigned lights, scenes and doors. Tap a Hisense TV for On/Off, volume − / +, and mute |
 | **Heat** | Swipe between heaters, set the temperature with the dial or −/+, and switch Heat/Off |
 | **Access** | Doors and windows with last-change times, open items first, and hold-to-unlock |
 | **Mail** | Inbox, messages with read receipts, reply and compose to All or one device, quick replies and a keyboard |
@@ -102,7 +102,7 @@ The panel converts the audio to 22.05 kHz mono PCM, and the device fetches it in
 
 The Radio Player volume slider sets the loudness. The Sound settings for the device cover alerts and touch sounds. While audio plays, the lock screen and the Device screen show what is playing. Tap that to open the Now Playing screen, where **Stop here** stops audio on that device and leaves other speakers playing.
 
-Round firmware `1.3.1-round` can also send an announcement. The microphone path uses the ES7210 on both the 1.75 and the 1.75C. Open **Announce** from Device or Radio, hold the button, and speak for up to 20 seconds. The device uploads the recording to `POST /api/device.php?action=announce`. The panel plays it on the speakers already chosen in the Radio Player. If none are chosen, it plays on every available speaker. A radio station that was playing resumes afterwards. This also works over remote access.
+Round firmware `1.3.2-round` can also send an announcement. The microphone path uses the ES7210 on both the 1.75 and the 1.75C. Open **Announce** from Device or Radio, hold the button, and speak for up to 20 seconds. The device uploads the recording to `POST /api/device.php?action=announce`. The panel plays it on the speakers already chosen in the Radio Player. If none are chosen, it plays on every available speaker. A radio station that was playing resumes afterwards. This also works over remote access.
 
 ## Development
 

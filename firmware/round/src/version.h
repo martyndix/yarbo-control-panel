@@ -1,6 +1,6 @@
 #pragma once
 
-#define ROUND_FW_VERSION "1.3.1-round"
+#define ROUND_FW_VERSION "1.3.2-round"
 #define ROUND_SCREEN 466
 #define ROUND_POLL_MS 5000UL
 #define ROUND_SLEEP_POLL_MS 30000UL

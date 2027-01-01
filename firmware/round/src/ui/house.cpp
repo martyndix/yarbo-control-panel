@@ -21,6 +21,16 @@ void buildHouse(Ui::Impl &u)
             });
             continue;
         }
+        if (h.kind == "tv") {
+            std::string sub = h.on ? "On" : "Off";
+            if (h.on && h.muteKnown && h.muted) sub = "Muted";
+            else if (h.on && h.volume >= 0) sub = "Volume " + std::to_string(h.volume);
+            row(u, l, I_SPEAKER, h.name, "Tap for volume", sub, h.on, u.th.accent, [p, item]() {
+                p->tvId = item.id;
+                p->go(S_TV);
+            });
+            continue;
+        }
         bool scene = h.kind == "scene";
         row(u, l, scene ? I_SPARK : I_BULB, h.name, scene ? "Scene" : "", h.on ? "On" : "Off", h.on, u.th.accent, [p, item]() {
             Model *mm = &p->m;
