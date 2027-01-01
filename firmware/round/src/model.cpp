@@ -165,6 +165,7 @@ static void applyPrefs(Prefs &p, JsonObjectConst d)
     p.featTimer = flag(d["feat_timer"], p.featTimer);
     p.timerMinutes = clampi(num(d["timer_minutes"], p.timerMinutes), 1, 180);
     p.timerAction = raw(d["timer_action"], p.timerAction.c_str());
+    if (p.timerAction != "flash" && p.timerAction != "both" && p.timerAction != "off") p.timerAction = "beep";
     p.featNightClock = flag(d["feat_night_clock"], p.featNightClock);
     p.nightClockBrightness = clampi(num(d["night_clock_brightness"], p.nightClockBrightness), 1, 40);
     p.nightClockFollow = flag(d["night_clock_follow"], p.nightClockFollow);

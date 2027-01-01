@@ -265,6 +265,7 @@ void Impl::showAlert(int id)
     const AlertCfg &a = m.prefs.alerts[id];
     if (a.beep && !nightHours(m)) tone(id == A_MESSAGE ? Tone::Message : Tone::Alert);
     if (!a.flash && !on) return;
+    timerDone = false;
     if (overlay) lv_obj_delete(overlay);
     overlay = nullptr;
     alert = id;
@@ -283,6 +284,28 @@ void Impl::closeAlert()
     if (host.brightness) host.brightness(nightClock ? m.prefs.nightClockBrightness : m.prefs.brightness);
 }
 
+void Impl::showTimerDone()
+{
+    if (screen == S_UPDATE || screen == S_SETUP || alert >= 0) return;
+    if (overlay) lv_obj_delete(overlay);
+    overlay = nullptr;
+    timerDone = true;
+    timerDoneUntil = now + 30000;
+    setAwake(true);
+    if (host.brightness) host.brightness(m.prefs.brightness);
+    lastInput = now;
+    buildTimerDone(*this);
+}
+
+void Impl::closeTimerDone()
+{
+    if (!timerDone) return;
+    if (overlay) lv_obj_delete(overlay);
+    overlay = nullptr;
+    timerDone = false;
+    if (host.brightness) host.brightness(nightClock ? m.prefs.nightClockBrightness : m.prefs.brightness);
+}
+
 void Impl::setAwake(bool awake)
 {
     if (awake == on) return;
@@ -296,6 +319,7 @@ void Impl::setAwake(bool awake)
         sleepAt = now;
         flushHeat();
         if (alert >= 0) closeAlert();
+        if (timerDone) closeTimerDone();
     }
     if (host.display) host.display(awake);
 }
@@ -330,7 +354,7 @@ static void indevEvent(lv_event_t *e)
     }
     if (!u->pressing) return;
     u->pressing = false;
-    if (u->alert >= 0 || u->screen == S_KEYBOARD) return;
+    if (u->alert >= 0 || u->timerDone || u->screen == S_KEYBOARD) return;
     int dx = p.x - u->pressX, dy = p.y - u->pressY;
     if (u->screen == S_LOCK) {
         if (dy < -60 && abs(dy) > abs(dx)) u->unlock();
@@ -381,13 +405,14 @@ void Ui::tick(uint32_t nowMs)
         u.toastBox = nullptr;
     }
     if (u.alert >= 0 && after(nowMs, u.alertUntil)) u.closeAlert();
+    if (u.timerDone && after(nowMs, u.timerDoneUntil)) u.closeTimerDone();
 
     bool fixed = u.screen == S_SETUP || u.screen == S_UPDATE;
     if (!fixed) {
         uint32_t idle = nowMs - u.lastInput;
         if (!u.locked && idle > (uint32_t) m.prefs.lockAfter * 1000) u.lock();
         if (!nightClockHours(m)) u.nightClockOff = false;
-        bool night = nightClockDue(m) && u.alert < 0 && !u.nightClockOff;
+        bool night = nightClockDue(m) && u.alert < 0 && !u.timerDone && !u.nightClockOff;
         if (night && u.locked && !u.heldOff) {
             if (!u.nightClock) {
                 u.nightClock = true;
@@ -400,20 +425,18 @@ void Ui::tick(uint32_t nowMs)
             if (u.on && u.host.brightness) u.host.brightness(m.prefs.brightness);
             u.dirty = true;
         }
-        if (u.on && u.alert < 0 && !night && idle > (uint32_t) m.prefs.screenOff * 1000) {
+        if (u.on && u.alert < 0 && !u.timerDone && !night && idle > (uint32_t) m.prefs.screenOff * 1000) {
             if (!u.locked) u.lock();
             u.setAwake(false);
         }
         if (u.timerOn && after(nowMs, u.timerEnds)) {
             u.timerOn = false;
-            if (m.prefs.timerAction == "off") {
-                u.send(cmd::simple("home_all_off"));
-                u.toast("Timer finished");
-            } else {
-                u.tone(Tone::Alert);
-                u.toast("Timer finished");
-            }
+            bool flash = m.prefs.timerAction == "flash" || m.prefs.timerAction == "both" || m.prefs.timerAction == "off";
+            bool beep = m.prefs.timerAction != "flash";
+            if (beep) u.tone(Tone::Alert);
             u.setAwake(true);
+            if (flash) u.showTimerDone();
+            else u.toast("Timer finished");
             u.dirty = true;
         }
     }

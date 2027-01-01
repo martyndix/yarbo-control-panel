@@ -48,7 +48,7 @@ assert_true($paper->kindLabel('round') === 'Round', 'round label');
 assert_true($paper->isHardwareKind('round'), 'round is hardware');
 assert_true(!$paper->isHardwareKind('web'), 'web is not hardware');
 assert_true($paper->deviceKind(['id' => 'x', 'kind' => 'papermono', 'fw_reported' => '1.3.0-round']) === 'round', 'kind from firmware');
-assert_true($paper->firmwareVersionForKind('round') === '1.4.3-round', 'round version');
+assert_true($paper->firmwareVersionForKind('round') === '1.4.4-round', 'round version');
 $version = (string) file_get_contents($repo . '/firmware/round/src/version.h');
 assert_true(str_contains($version, '"' . YarboPaperDevice::FIRMWARE_VERSION_ROUND . '"'), 'firmware version matches panel');
 $ini = (string) file_get_contents($repo . '/firmware/round/platformio.ini');
@@ -58,7 +58,7 @@ assert_true(str_contains($ini, '[env:round]'), 'round env');
 assert_true(str_contains($ini, trim($monoPlatform[1] ?? 'missing')), 'same PlatformIO platform as PaperMono');
 
 $dash = $paper->dashboard();
-assert_true(($dash['firmware']['round']['version'] ?? '') === '1.4.3-round', 'dashboard round firmware');
+assert_true(($dash['firmware']['round']['version'] ?? '') === '1.4.4-round', 'dashboard round firmware');
 assert_true(isset($dash['round_defaults']['accent']), 'dashboard round defaults');
 assert_true(($dash['round_defaults']['feat_light_level'] ?? false) === true, 'light level defaults on');
 assert_true(($dash['round_defaults']['feat_gesture'] ?? true) === false, 'gesture defaults off');
@@ -119,7 +119,7 @@ $features = $paper->saveRoundPrefs($a['id'], [
     'gesture_action' => 'radio',
     'weather_unit' => 'f',
     'timer_minutes' => 400,
-    'timer_action' => 'off',
+    'timer_action' => 'flash',
     'night_clock_brightness' => 90,
     'night_clock_start' => '25:00',
     'camera_when' => 'person',
@@ -128,7 +128,9 @@ assert_true(($features['ok'] ?? false) === true, 'save round features');
 $fp = $features['round_prefs'];
 assert_true($fp['feat_light_level'] === false && $fp['feat_gesture'] === true, 'feature toggles');
 assert_true($fp['gesture'] === 'double_tap' && $fp['gesture_action'] === 'radio', 'gesture custom');
-assert_true($fp['weather_unit'] === 'f' && $fp['timer_minutes'] === 180 && $fp['timer_length'] === 180 && $fp['timer_action'] === 'off', 'feature clamps');
+assert_true($fp['weather_unit'] === 'f' && $fp['timer_minutes'] === 180 && $fp['timer_length'] === 180 && $fp['timer_action'] === 'flash', 'feature clamps');
+assert_true($paper->normalizeRoundPrefs(['timer_action' => 'both'])['timer_action'] === 'both', 'timer can beep and flash');
+assert_true($paper->normalizeRoundPrefs(['timer_action' => 'off'])['timer_action'] === 'both', 'old timer switch-off becomes both');
 assert_true($fp['night_clock_brightness'] === 40 && $fp['night_clock_start'] === '22:00', 'night clock clamps');
 assert_true($fp['camera_when'] === 'person' && $fp['accent'] === 'purple', 'feature save keeps earlier settings');
 assert_true($fp['alert_yarbo_beep'] === false, 'feature save keeps alert beep');
@@ -155,7 +157,7 @@ assert_true(!isset($forMono['accent']), 'mono compact unchanged');
 
 // OTA
 assert_true(str_ends_with($paper->firmwarePath('round'), 'firmware/round/.pio/build/round/firmware.bin'), 'round binary path');
-assert_true($paper->firmwareFilename('round') === 'round-1.4.3-round.bin', 'round OTA filename');
+assert_true($paper->firmwareFilename('round') === 'round-1.4.4-round.bin', 'round OTA filename');
 foreach ([YarboPaperDevice::FIRMWARE_RELATIVE, YarboPaperDevice::FIRMWARE_FACTORY_RELATIVE] as $rel) {
     @mkdir(dirname($root . '/' . $rel), 0775, true);
     file_put_contents($root . '/' . $rel, str_repeat('M', 2048));
@@ -170,8 +172,8 @@ foreach ([YarboPaperDevice::FIRMWARE_RELATIVE_ROUND, YarboPaperDevice::FIRMWARE_
 $queued = $paper->requestOta($a['id']);
 assert_true(($queued['ok'] ?? false) === true, 'round OTA queued: ' . json_encode($queued));
 $ota = $paper->compactStatus('round', $paper->findByToken($a['token']));
-assert_true(($ota['ota_pending'] ?? false) === true && $ota['firmware_latest'] === '1.4.3-round', 'round OTA compact');
-$paper->touch($a['id'], '1.4.3-round', 90, true, false);
+assert_true(($ota['ota_pending'] ?? false) === true && $ota['firmware_latest'] === '1.4.4-round', 'round OTA compact');
+$paper->touch($a['id'], '1.4.4-round', 90, true, false);
 assert_true(empty($paper->findByToken($a['token'])['ota_pending']), 'round OTA completes');
 assert_true($paper->roundPrefsFor($paper->findByToken($a['token']))['accent'] === 'purple', 'settings survive OTA');
 
@@ -216,6 +218,9 @@ assert_true(str_contains($api, 'firmwareFilename($kind)'), 'OTA filename from ki
 assert_true(str_contains($index, 'value="round"') && str_contains($index, 'id="round-preview"'), 'round admin markup');
 assert_true(str_contains($index, 'data-round-tab="features"') && str_contains($index, 'data-round-pref="feat_night_clock"'), 'round feature settings');
 assert_true(str_contains($index, 'data-round-pref="feat_timer"') && str_contains($index, '>Timer</span>') && str_contains($index, 'Default minutes') && !str_contains($index, 'Kitchen timer'), 'timer is named Timer and has a default');
+assert_true(str_contains($index, 'Flash screen') && str_contains($index, '>Both</option>') && !str_contains($index, 'Turn assigned lights off'), 'timer ends with beep, flash, or both');
+$timerUi = (string) file_get_contents($repo . '/firmware/round/src/ui/ui.cpp');
+assert_true(str_contains($timerUi, 'u.showTimerDone()') && substr_count($timerUi, 'home_all_off') === 1, 'timer finish flashes instead of switching lights off');
 $timerSave = (new \Yarbo\YarboRoundCompanion($root))->command($paper->findByToken($a['token']), ['command' => 'round_timer', 'timer_minutes' => 25]);
 assert_true(($timerSave['ok'] ?? false) === true && ($timerSave['timer_length'] ?? 0) === 25, 'round can save timer minutes');
 $afterTimer = $paper->roundPrefsFor($paper->findByToken($a['token']));

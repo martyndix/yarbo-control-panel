@@ -105,6 +105,8 @@ struct Ui::Impl {
     bool timerOn = false;
     uint32_t timerEnds = 0;
     int timerShown = -1;
+    bool timerDone = false;
+    uint32_t timerDoneUntil = 0;
     bool nightClock = false;
     bool nightClockOff = false;
     bool heldOff = false;
@@ -127,6 +129,8 @@ struct Ui::Impl {
     void keyboard(const std::string &title, const std::string &initial, int maxLen, std::function<void(const std::string &)> done);
     void showAlert(int id);
     void closeAlert();
+    void showTimerDone();
+    void closeTimerDone();
     void setAwake(bool awake);
     void tone(Tone t);
     Robot *robot();
@@ -200,6 +204,7 @@ void buildWifi(Ui::Impl &u);
 void buildRadio(Ui::Impl &u);
 void buildAnnounce(Ui::Impl &u);
 void buildAlert(Ui::Impl &u);
+void buildTimerDone(Ui::Impl &u);
 void buildLevel(Ui::Impl &u);
 void buildCover(Ui::Impl &u);
 void buildStill(Ui::Impl &u);
