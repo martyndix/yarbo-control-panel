@@ -533,7 +533,7 @@ final class YarboUnifiRadio
      *
      * @return array<string, mixed>
      */
-    public function playRoundAnnounce(string $wav, string $fromName = ''): array
+    public function playRoundAnnounce(string $wav, string $fromName = '', string $speaker = ''): array
     {
         if (!$this->unifi->speakersEnabled()) {
             return ['ok' => false, 'error' => 'Speakers are turned off in Settings → UniFi'];
@@ -547,8 +547,11 @@ final class YarboUnifiRadio
             return ['ok' => false, 'error' => $bad];
         }
 
-        $targets = $this->normalizeTargetIds($this->status()['targets'] ?? []);
-        if ($targets === []) {
+        $speaker = trim($speaker);
+        $targets = $speaker !== ''
+            ? $this->normalizeTargetIds([$speaker])
+            : $this->normalizeTargetIds($this->status()['targets'] ?? []);
+        if ($targets === [] && $speaker === '') {
             $targets = $this->readySpeakerIds();
         }
         if ($targets === []) {

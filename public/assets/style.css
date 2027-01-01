@@ -1764,6 +1764,47 @@ h2 .info-tip-btn,
     margin: 0;
 }
 
+.round-device-bar {
+    max-width: 28rem;
+}
+
+.round-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin: 0 0 0.75rem;
+}
+
+.round-tabs .is-active {
+    border-color: var(--accent);
+    color: var(--text);
+    background: rgba(61, 154, 95, 0.2);
+}
+
+.round-feature {
+    padding: 0.7rem 0.8rem;
+    margin: 0 0 0.55rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.02);
+}
+
+.round-feature.is-off {
+    opacity: 0.62;
+}
+
+.round-save-bar {
+    margin-top: 0.85rem;
+}
+
+.round-feature .hint {
+    margin: 0.25rem 0 0.45rem;
+}
+
+.round-feature .settings-field {
+    margin-top: 0.35rem;
+}
+
 .round-layout {
     display: grid;
     grid-template-columns: 280px minmax(0, 1fr);

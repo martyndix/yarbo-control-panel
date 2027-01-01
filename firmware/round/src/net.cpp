@@ -22,7 +22,7 @@ String wifiPass, guestPass, devName = "Round", logoHash;
 Preferences prefs;
 bool fsOk = false;
 
-enum class JobKind { Post, Announce, Plans, Scan, Join, Clear, Config };
+enum class JobKind { Post, Announce, Still, Plans, Scan, Join, Clear, Config };
 struct Job {
     JobKind kind;
     uint32_t id = 0;
@@ -487,7 +487,9 @@ void doAnnounce(const Job &j)
     board::micDiscard();
 
     HTTPClient http;
-    int code = paperNetPostBytes(http, apiPath("announce"), wav, total, "audio/wav", 45000);
+    String path = apiPath("announce");
+    if (!j.a.empty()) path += "&speaker=" + String(j.a.c_str());
+    int code = paperNetPostBytes(http, path, wav, total, "audio/wav", 45000);
     String body = code > 0 ? http.getString() : String();
     http.end();
     heap_caps_free(wav);
@@ -500,6 +502,24 @@ void doAnnounce(const Job &j)
     }
     emit(std::move(e));
     pollNow = true;
+}
+
+void doStill(const Job &j)
+{
+    Event e;
+    e.kind = EventKind::Still;
+    if (!ready() || j.a.empty()) {
+        emit(std::move(e));
+        return;
+    }
+    HTTPClient http;
+    String path = apiPath("round_still") + "&camera=" + String(j.a.c_str());
+    int code = paperNetGet(http, path, 20000);
+    std::string data = code == 200 ? readBody(http, 80 * 1024, 20000) : std::string();
+    http.end();
+    e.ok = data.size() >= 8 && data.compare(0, 4, "RLG1") == 0;
+    e.body = std::move(data);
+    emit(std::move(e));
 }
 
 void doPost(const Job &j)
@@ -795,6 +815,7 @@ void task(void *)
             switch (j.kind) {
             case JobKind::Post: doPost(j); break;
             case JobKind::Announce: doAnnounce(j); break;
+            case JobKind::Still: doStill(j); break;
             case JobKind::Plans: doPlans(j.flag); break;
             case JobKind::Scan: doScan(); break;
             case JobKind::Config: applyConfig(j.a); break;
@@ -846,7 +867,8 @@ void begin()
 void muteRadio() { radioMuted = true; }
 
 void post(uint32_t id, const std::string &payload) { Job j{JobKind::Post}; j.id = id; j.a = payload; queue(std::move(j)); }
-void announce(uint32_t id) { Job j{JobKind::Announce}; j.id = id; queue(std::move(j)); }
+void announce(uint32_t id, const std::string &speaker) { Job j{JobKind::Announce}; j.id = id; j.a = speaker; queue(std::move(j)); }
+void fetchStill(const std::string &camera) { Job j{JobKind::Still}; j.a = camera; queue(std::move(j)); }
 void loadPlans(bool refresh) { Job j{JobKind::Plans}; j.flag = refresh; queue(std::move(j)); }
 void scanWifi() { queue(Job{JobKind::Scan}); }
 void joinTravel(const std::string &ssid, const std::string &pass) { Job j{JobKind::Join}; j.a = ssid; j.b = pass; queue(std::move(j)); }

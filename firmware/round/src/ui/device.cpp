@@ -20,6 +20,31 @@ void buildDevice(Ui::Impl &u)
         p->announceReturn = S_DEVICE;
         p->go(S_ANNOUNCE);
     });
+    if (u.m.prefs.featRadio) {
+        row(u, l, I_PLAY, "Radio", "Stations and this speaker", "", false, u.th.accent, [p]() {
+            p->radioReturn = S_DEVICE;
+            p->go(S_RADIO);
+        });
+    }
+    if (u.m.prefs.featTimer) {
+        std::string sub = p->timerOn ? "Running" : std::to_string(u.m.prefs.timerMinutes) + " min";
+        row(u, l, I_SUN, "Timer", sub, "", p->timerOn, u.th.amber, [p]() { p->go(S_TIMER); });
+    }
+    if (u.m.prefs.featVestaboardNote) {
+        row(u, l, I_PENCIL, "Note", "Write a short Vestaboard note", "", false, u.th.accent, [p]() {
+            p->keyboard("Note", "", 45, [p](const std::string &text) {
+                if (text.empty()) return;
+                p->send(cmd::note(text));
+                p->toast("Sending note");
+            });
+        });
+    }
+    if (u.m.prefs.featAllOff) {
+        row(u, l, I_POWER, "All off", "Hold to switch assigned lights off", "", false, u.th.amber, nullptr, [p]() {
+            p->send(cmd::simple("home_all_off"));
+            p->toast("Turning assigned lights off");
+        });
+    }
     kv(u, l, "Battery", pct(d.battery) + (d.charging ? " charging" : ""));
     kv(u, l, "Clock", d.clock + (d.date.empty() ? "" : "  " + d.date));
     kv(u, l, "Connection", d.linkStatus.empty() ? "Offline" : d.linkStatus);

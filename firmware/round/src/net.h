@@ -8,7 +8,7 @@
 
 namespace net {
 
-enum class EventKind { Status, Plans, Logo, Command, Scan, Link, OtaStart, OtaFailed, Radio };
+enum class EventKind { Status, Plans, Logo, Still, Command, Scan, Link, OtaStart, OtaFailed, Radio };
 
 struct Event {
     EventKind kind = EventKind::Link;
@@ -25,7 +25,8 @@ struct Event {
 
 void begin();
 void post(uint32_t id, const std::string &payload);
-void announce(uint32_t id);
+void announce(uint32_t id, const std::string &speaker = "");
+void fetchStill(const std::string &camera);
 void loadPlans(bool refresh);
 void scanWifi();
 void joinTravel(const std::string &ssid, const std::string &pass);

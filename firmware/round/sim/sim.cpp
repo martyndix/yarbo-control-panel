@@ -124,7 +124,7 @@ int main(int argc, char **argv)
     h.micRecording = [&]() { return talking; };
     h.micLevel = []() { return 42; };
     h.micMs = [&]() { return talking ? clockMs - talkAt : held; };
-    h.sendAnnounce = [&](uint32_t id) { announced = id; };
+    h.sendAnnounce = [&](uint32_t id, const std::string &) { announced = id; };
     Ui ui(m, h);
     ui.begin();
     pump(ui);
@@ -162,7 +162,7 @@ int main(int argc, char **argv)
     drag(ui, 233, 140, 233, 340);
     pump(ui);
     bool before = m.home[0].on;
-    tap(ui, 233, 120);
+    tap(ui, 233, 190);
     check(m.home[0].on != before && !sent.empty(), "house toggle is optimistic");
     ui.commandDone(sent.back().first, false, "Device offline");
     pump(ui);
@@ -241,7 +241,7 @@ int main(int argc, char **argv)
     check(ui.screen() == S_RADIO, "lock chip opens radio");
     save(out + "/radio.ppm");
     n = sent.size();
-    tap(ui, 233, 318);
+    tap(ui, 233, 372);
     check(sent.size() == n + 1 && sent.back().second.find("radio_stop") != std::string::npos && ui.screen() == S_LOCK,
           "stop here returns to lock");
     pump(ui, 3000);

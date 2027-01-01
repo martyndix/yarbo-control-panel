@@ -462,22 +462,67 @@ bool backPressed()
     return edge(digitalRead(PIN_BOOT) == LOW, was, at);
 }
 
-bool lifted()
+static bool motionDelta(float &d)
 {
     static float lx = 0, ly = 0, lz = 0;
     static bool primed = false;
     static uint32_t last = 0;
-    if (!imuOk || millis() - last < 150) return false;
-    last = millis();
+    static float lastD = 0;
+    uint32_t now = millis();
+    if (!imuOk) return false;
+    if (now - last < 40) {
+        d = lastD;
+        return primed;
+    }
+    last = now;
     float x, y, z;
     if (!imu.getAccelerometer(x, y, z)) return false;
-    float d = fabsf(x - lx) + fabsf(y - ly) + fabsf(z - lz);
+    d = fabsf(x - lx) + fabsf(y - ly) + fabsf(z - lz);
     lx = x; ly = y; lz = z;
+    lastD = d;
     if (!primed) {
         primed = true;
         return false;
     }
+    return true;
+}
+
+bool lifted()
+{
+    static uint32_t last = 0;
+    if (millis() - last < 150) return false;
+    last = millis();
+    float d = 0;
+    if (!motionDelta(d)) return false;
     return d > 0.35f;
+}
+
+bool shaken()
+{
+    static uint32_t cool = 0;
+    float d = 0;
+    if (!motionDelta(d) || d < 1.4f) return false;
+    if (millis() - cool < 1200) return false;
+    cool = millis();
+    return true;
+}
+
+bool doubleTapped()
+{
+    static uint32_t first = 0;
+    static uint32_t cool = 0;
+    float d = 0;
+    if (!motionDelta(d)) return false;
+    uint32_t now = millis();
+    if (now - cool < 800) return false;
+    if (d < 0.55f || d > 1.35f) return false;
+    if (first && now - first > 80 && now - first < 450) {
+        first = 0;
+        cool = now;
+        return true;
+    }
+    first = now;
+    return false;
 }
 
 void powerOff()

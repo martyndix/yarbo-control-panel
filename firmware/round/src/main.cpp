@@ -106,6 +106,10 @@ static void handle(net::Event &e)
     case net::EventKind::Plans:
         applyPlans(model, e.body.data(), e.body.size());
         break;
+    case net::EventKind::Still:
+        if (e.ok) applyStill(model, (const uint8_t *) e.body.data(), e.body.size());
+        ui->stillArrived(e.ok);
+        break;
     case net::EventKind::Logo:
         if (e.ok) {
             applyLogo(model, (const uint8_t *) e.body.data(), e.body.size());
@@ -213,7 +217,8 @@ void setup()
     h.micRecording = []() { return board::micRecording(); };
     h.micLevel = []() { return board::micLevel(); };
     h.micMs = []() { return board::micMs(); };
-    h.sendAnnounce = [](uint32_t id) { net::announce(id); };
+    h.sendAnnounce = [](uint32_t id, const std::string &speaker) { net::announce(id, speaker); };
+    h.fetchStill = [](const std::string &camera) { net::fetchStill(camera); };
     h.tone = [](Tone t) { board::sound((board::Sound) t, model.prefs.volume); };
     h.brightness = [](int pct) { board::setBrightness(pct); };
     h.display = [](bool on) {
@@ -244,6 +249,10 @@ void loop()
         else ui->wake();
     }
     if (!ui->awake() && model.prefs.liftToWake && board::lifted()) ui->wake();
+    if (model.prefs.featGesture) {
+        bool hit = model.prefs.gesture == "double_tap" ? board::doubleTapped() : board::shaken();
+        if (hit) ui->gesture();
+    }
 
     if (now - lastPower > 5000) {
         lastPower = now;

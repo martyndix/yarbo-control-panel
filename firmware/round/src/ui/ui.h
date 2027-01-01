@@ -27,13 +27,15 @@ struct Host {
     std::function<bool()> micRecording;
     std::function<int()> micLevel;
     std::function<uint32_t()> micMs;
-    std::function<void(uint32_t id)> sendAnnounce;
+    std::function<void(uint32_t id, const std::string &speaker)> sendAnnounce;
+    std::function<void(const std::string &camera)> fetchStill;
 };
 
 enum Screen {
     S_SETUP, S_LOCK, S_MENU, S_ROBOTS, S_YARBO, S_LYMOW, S_VACUUM, S_NOTE, S_POWER,
     S_HOUSE, S_TV, S_HEAT, S_ACCESS, S_MAIL, S_MAIL_VIEW, S_COMPOSE, S_KEYBOARD, S_DEVICE,
-    S_WIFI, S_UPDATE, S_ZONES, S_ROOMS, S_RADIO, S_ANNOUNCE
+    S_WIFI, S_UPDATE, S_ZONES, S_ROOMS, S_RADIO, S_ANNOUNCE,
+    S_LEVEL, S_COVER, S_STILL, S_TIMER
 };
 
 class Ui {
@@ -51,6 +53,8 @@ public:
     void showAlert(int id);
     void toast(const std::string &text);
     void radioChanged(bool on, const std::string &name, bool announce, int volume);
+    void stillArrived(bool ok);
+    void gesture();
     Screen screen() const;
 
     struct Impl;

@@ -51,7 +51,8 @@ void Ui::Impl::finishTalk()
     announceCmd = nextCmd++;
     announceSending = true;
     pending.push_back({announceCmd, nullptr, nullptr, 0});
-    host.sendAnnounce(announceCmd);
+    std::string speaker = m.prefs.featAnnounceSpeaker ? (announceSpeaker.empty() ? m.prefs.announceSpeaker : announceSpeaker) : "";
+    host.sendAnnounce(announceCmd, speaker);
     dirty = true;
 }
 
@@ -82,7 +83,27 @@ void buildAnnounce(Ui::Impl &u)
     }, LV_EVENT_ALL, p);
     u.talkStatus = centered(u.body, u.announceSending ? "Sending" : "Hold to talk", 292, 24, u.th.text, 300);
     u.talkTime = centered(u.body, "", 328, 18, u.th.dim, 220);
-    centered(u.body, "Plays on the Radio Player speakers", 372, 14, u.th.faint, 300);
+    std::string where = "Plays on the Radio Player speakers";
+    if (u.m.prefs.featAnnounceSpeaker) {
+        std::string pick = u.announceSpeaker.empty() ? u.m.prefs.announceSpeaker : u.announceSpeaker;
+        where = "Radio Player speakers";
+        for (auto &s : u.m.speakers) if (s.id == pick) where = s.name;
+        if (!u.m.speakers.empty()) {
+            lv_obj_t *chips = chipRow(u.body, 360, 300);
+            chip(u, chips, "Player", pick.empty(), [p]() {
+                p->announceSpeaker.clear();
+                p->refresh();
+            });
+            for (auto &s : u.m.speakers) {
+                NamedId item = s;
+                chip(u, chips, item.name, pick == item.id, [p, item]() {
+                    p->announceSpeaker = item.id;
+                    p->refresh();
+                });
+            }
+        }
+    }
+    if (!u.m.prefs.featAnnounceSpeaker || u.m.speakers.empty()) centered(u.body, where, 372, 14, u.th.faint, 300);
     if (u.talking) u.updateTalk();
 }
 

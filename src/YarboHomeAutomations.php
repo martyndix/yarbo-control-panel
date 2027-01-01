@@ -625,6 +625,42 @@ final class YarboHomeAutomations
     }
 
     /**
+     * Run a saved automation now. Editing stays on the web panel.
+     *
+     * @return array<string, mixed>
+     */
+    public function runNow(string $id): array
+    {
+        $id = trim($id);
+        if ($id === '') {
+            return ['ok' => false, 'error' => 'Pick an automation'];
+        }
+        foreach ($this->load()['automations'] as $rule) {
+            if (!is_array($rule) || (string) ($rule['id'] ?? '') !== $id) {
+                continue;
+            }
+            if (empty($rule['enabled'])) {
+                return ['ok' => false, 'error' => 'That automation is turned off'];
+            }
+            $actions = is_array($rule['actions'] ?? null) ? $rule['actions'] : [];
+            if ($actions === []) {
+                return ['ok' => false, 'error' => 'That automation has nothing to run'];
+            }
+            $result = $this->runActions($actions, [
+                'via' => 'round',
+                'name' => (string) ($rule['name'] ?? 'Automation'),
+            ]);
+            if (!($result['ok'] ?? false)) {
+                return ['ok' => false, 'error' => (string) ($result['error'] ?? 'Automation failed')];
+            }
+
+            return ['ok' => true, 'id' => $id, 'name' => (string) ($rule['name'] ?? '')];
+        }
+
+        return ['ok' => false, 'error' => 'Unknown automation'];
+    }
+
+    /**
      * One evaluation pass. Pass $snapshot in tests; the sidecar omits it.
      *
      * @param list<array<string, mixed>>|null $snapshot

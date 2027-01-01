@@ -2154,6 +2154,47 @@ final class YarboVestaboard
     }
 
     /**
+     * A short note from a Round companion. Night and quiet hours keep the board.
+     *
+     * @return array<string, mixed>
+     */
+    public function sendRoundNote(string $text): array
+    {
+        $text = trim($text);
+        if ($text === '') {
+            return ['ok' => false, 'error' => 'Type a short note'];
+        }
+        if ($this->isNightHours() || $this->isQuietHours()) {
+            return ['ok' => false, 'error' => 'The Note is in night or quiet hours'];
+        }
+        $words = preg_split('/\s+/', strtoupper($text)) ?: [];
+        $lines = ['', '', ''];
+        $row = 0;
+        foreach ($words as $word) {
+            $word = substr($word, 0, self::COLS);
+            if ($word === '') {
+                continue;
+            }
+            $next = $lines[$row] === '' ? $word : $lines[$row] . ' ' . $word;
+            if (strlen($next) <= self::COLS) {
+                $lines[$row] = $next;
+                continue;
+            }
+            $row++;
+            if ($row > 2) {
+                break;
+            }
+            $lines[$row] = $word;
+        }
+        $codes = [];
+        foreach ($lines as $line) {
+            $codes[] = $this->encodeLine($line);
+        }
+
+        return $this->sendLayout(['lines' => $lines, 'codes' => $codes], true, [], true);
+    }
+
+    /**
      * @param array{lines: list<string>, codes: list<list<int>>} $layout
      * @param array<string, mixed> $override
      * @return array<string, mixed>

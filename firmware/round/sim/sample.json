@@ -122,9 +122,38 @@
    "kind": "tv",
    "on": true,
    "volume": 18,
-   "muted": false
+   "muted": false,
+   "input": "hdmi1",
+   "input_name": "HDMI 1",
+   "inputs": [{"id": "hdmi1", "name": "HDMI 1"}, {"id": "tv", "name": "TV"}]
+  },
+  {
+   "id": "c1",
+   "name": "Lounge blind",
+   "kind": "cover",
+   "on": true,
+   "open_pct": 40
+  },
+  {
+   "id": "p1",
+   "name": "Kettle",
+   "kind": "plug",
+   "on": true,
+   "power_w": 12.4
   }
  ],
+ "feat_light_level": true,
+ "feat_tv_input": true,
+ "feat_radio": true,
+ "feat_lock_weather": true,
+ "feat_lock_room": true,
+ "feat_covers": true,
+ "feat_all_off": true,
+ "feat_plug_watts": true,
+ "round_weather": {"temp": "12C", "label": "Cloudy"},
+ "round_room": {"name": "Kitchen", "temp": "19C"},
+ "round_stations": [{"id": "bbc", "name": "BBC Radio 4"}],
+ "round_radio_volume": 40,
  "robot_items": [
   {
    "id": "yarbo",

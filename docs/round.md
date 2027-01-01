@@ -51,9 +51,32 @@ Each Round device has its own settings. Choose it under **Round settings**, or c
 | --- | --- |
 | **Display** | Brightness, screen-off timeout, lock timeout, rotation, lock-screen content, lift to wake, accent colour |
 | **Menu** | Which items show, their order and labels, and the page opened after unlocking |
+| **Features** | Each extra control can be turned on or off and customised for that Round. See Features below |
 | **Sound** | Volume, touch clicks, and staying quiet during night and quiet hours |
 | **Alerts** | Message, Yarbo, Lymow, Powerwall and night door/window alerts, each with colour, flash, wake, brightness and the screen it opens |
 | **Mail** | Up to six quick replies |
+
+## Features
+
+Round firmware `1.4.0-round` reads these from the chosen Round's settings. House lights, covers, plugs and the TV still need to be assigned under **Companion HOUSE**.
+
+| Feature | What it does |
+| --- | --- |
+| **Light level** | Tap a light to switch it. Hold a dimmable light to set the level |
+| **TV input** | The TV screen lists the inputs the Hisense reports |
+| **Radio on this speaker** | Pick a station, set this speaker's volume, and play |
+| **Weather on the lock screen** | Outside temperature in Celsius or Fahrenheit, from the Home location |
+| **Room temperature** | A chosen room sensor, or the first room with a temperature |
+| **Blinds and covers** | Open, close, stop, or set a position. Hold to confirm open and close |
+| **Camera still** | A still when the chosen camera, or the camera that alerted, sees a person, motion, or both |
+| **Announce to one speaker** | A chosen speaker, or the Radio Player choice |
+| **Kitchen timer** | A countdown that beeps, or turns assigned lights off |
+| **Night clock** | A dim clock during Vestaboard night hours, or between chosen times |
+| **Shake or double-tap** | Off until you turn it on. Opens House, Radio, Announce, or All off |
+| **Vestaboard note** | A short note. Night and quiet hours still own the board |
+| **Plug watts** | A metering plug on House shows its live watts |
+| **Run a saved automation** | House lists automations that are on. Hold to run one. Editing stays on the web panel |
+| **All off** | Hold to switch off the lights and plugs assigned to that Round |
 
 The timezone is shared with the other companions. PaperMono and Paper Colour keep their own shared settings.
 
@@ -75,7 +98,7 @@ Commands show on screen straight away. If the panel rejects one, the screen goes
 
 | Screen | What it does |
 | --- | --- |
-| **Lock** | Clock, date, battery arc, Wi-Fi and remote indicator, unread mail, and the logo, Vestaboard or both |
+| **Lock** | Clock, date, battery arc, Wi-Fi and remote indicator, unread mail, the logo, Vestaboard or both, and weather or room temperature when those features are on |
 | **Menu** | Up to eight icons around the rim. Drag around the ring to highlight one and see its summary, then tap to open it |
 | **Robots** | Yarbo and Lymow with their pictures, and vacuums |
 | **Yarbo** | A picture of the robot with its attached head, a battery ring with Stop, Dock and Pause, plus Status, Health, Plans and Lights pages. Start is disabled while rain is detected |
@@ -83,11 +106,11 @@ Commands show on screen straight away. If the panel rejects one, the screen goes
 | **Vacuum** | Status, cleaning mode, room selection and controls |
 | **Note** | The 3×15 Vestaboard with swipeable view chips. Views stay locked during night and quiet hours |
 | **Power** | Powerwall charge ring with solar, home load and grid flow |
-| **House** | The assigned lights, scenes and doors. Tap a Hisense TV for On/Off, volume − / +, and mute |
+| **House** | The assigned lights, scenes, doors, covers and plugs. Tap a Hisense TV for On/Off, volume − / +, mute, and inputs when that feature is on |
 | **Heat** | Swipe between heaters, set the temperature with the dial or −/+, and switch Heat/Off |
 | **Access** | Doors and windows with last-change times, open items first, and hold-to-unlock |
 | **Mail** | Inbox, messages with read receipts, reply and compose to All or one device, quick replies and a keyboard |
-| **Device** | Battery, clock, Home Wi-Fi, Travel Wi-Fi scan, join and clear, Announce, and power off |
+| **Device** | Battery, clock, Home Wi-Fi, Travel Wi-Fi scan, join and clear, Announce, and power off. Radio, timer, Vestaboard note and All off appear when those features are on |
 | **Alerts** | A coloured pulse around the rim with an optional sound. Tap to open the chosen screen |
 
 ## Network
@@ -102,7 +125,7 @@ The panel converts the audio to 22.05 kHz mono PCM, and the device fetches it in
 
 The Radio Player volume slider sets the loudness. The Sound settings for the device cover alerts and touch sounds. While audio plays, the lock screen and the Device screen show what is playing. Tap that to open the Now Playing screen, where **Stop here** stops audio on that device and leaves other speakers playing.
 
-Round firmware `1.3.2-round` can also send an announcement. The microphone path uses the ES7210 on both the 1.75 and the 1.75C. Open **Announce** from Device or Radio, hold the button, and speak for up to 20 seconds. The device uploads the recording to `POST /api/device.php?action=announce`. The panel plays it on the speakers already chosen in the Radio Player. If none are chosen, it plays on every available speaker. A radio station that was playing resumes afterwards. This also works over remote access.
+Round firmware `1.3.1-round` and later can also send an announcement. The microphone path uses the ES7210 on both the 1.75 and the 1.75C. Open **Announce** from Device or Radio, hold the button, and speak for up to 20 seconds. The device uploads the recording to `POST /api/device.php?action=announce`. The panel plays it on the speakers already chosen in the Radio Player, or on the one speaker chosen in that Round's settings. If none are chosen, it plays on every available speaker. A radio station that was playing resumes afterwards. This also works over remote access.
 
 ## Development
 
