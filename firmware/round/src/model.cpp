@@ -149,6 +149,34 @@ static void applyPrefs(Prefs &p, JsonObjectConst d)
     p.volume = clampi(num(d["volume"], p.volume), 0, 100);
     p.touchClicks = flag(d["touch_clicks"], p.touchClicks);
     p.quietNight = flag(d["quiet_night"], p.quietNight);
+    p.featLightLevel = flag(d["feat_light_level"], p.featLightLevel);
+    p.featTvInput = flag(d["feat_tv_input"], p.featTvInput);
+    p.featRadio = flag(d["feat_radio"], p.featRadio);
+    p.featLockWeather = flag(d["feat_lock_weather"], p.featLockWeather);
+    p.weatherUnit = raw(d["weather_unit"], p.weatherUnit.c_str());
+    p.featLockRoom = flag(d["feat_lock_room"], p.featLockRoom);
+    p.roomSensorId = raw(d["room_sensor_id"], p.roomSensorId.c_str());
+    p.featCovers = flag(d["feat_covers"], p.featCovers);
+    p.featCamera = flag(d["feat_camera"], p.featCamera);
+    p.cameraId = raw(d["camera_id"], p.cameraId.c_str());
+    p.cameraWhen = raw(d["camera_when"], p.cameraWhen.c_str());
+    p.featAnnounceSpeaker = flag(d["feat_announce_speaker"], p.featAnnounceSpeaker);
+    p.announceSpeaker = raw(d["announce_speaker"], p.announceSpeaker.c_str());
+    p.featTimer = flag(d["feat_timer"], p.featTimer);
+    p.timerMinutes = clampi(num(d["timer_minutes"], p.timerMinutes), 1, 180);
+    p.timerAction = raw(d["timer_action"], p.timerAction.c_str());
+    p.featNightClock = flag(d["feat_night_clock"], p.featNightClock);
+    p.nightClockBrightness = clampi(num(d["night_clock_brightness"], p.nightClockBrightness), 1, 40);
+    p.nightClockFollow = flag(d["night_clock_follow"], p.nightClockFollow);
+    p.nightClockStart = raw(d["night_clock_start"], p.nightClockStart.c_str());
+    p.nightClockEnd = raw(d["night_clock_end"], p.nightClockEnd.c_str());
+    p.featGesture = flag(d["feat_gesture"], p.featGesture);
+    p.gesture = raw(d["gesture"], p.gesture.c_str());
+    p.gestureAction = raw(d["gesture_action"], p.gestureAction.c_str());
+    p.featVestaboardNote = flag(d["feat_vestaboard_note"], p.featVestaboardNote);
+    p.featPlugWatts = flag(d["feat_plug_watts"], p.featPlugWatts);
+    p.featAutomation = flag(d["feat_automation"], p.featAutomation);
+    p.featAllOff = flag(d["feat_all_off"], p.featAllOff);
     for (int i = 0; i < M_COUNT; i++) {
         p.labels[i] = str(d["menu_labels"][kMenuKeys[i]], p.labels[i]);
         p.visible[i] = flag(d["menu_visible"][kMenuKeys[i]], p.visible[i]);
@@ -259,7 +287,45 @@ ApplyResult applyStatus(Model &m, const char *json, size_t len)
             h.muteKnown = true;
             h.muted = flag(o["muted"], false);
         }
+        h.brightness = o["brightness"].isNull() ? -1 : clampi(num(o["brightness"], -1), 0, 100);
+        h.dimmable = flag(o["dimmable"], false);
+        h.watts = o["power_w"].isNull() ? -1 : o["power_w"].as<float>();
+        h.openPct = o["open_pct"].isNull() ? -1 : clampi(num(o["open_pct"], -1), 0, 100);
+        h.input = raw(o["input"]);
+        h.inputName = str(o["input_name"]);
+        for (JsonObjectConst in : o["inputs"].as<JsonArrayConst>()) {
+            std::string iid = raw(in["id"]);
+            std::string iname = str(in["name"]);
+            if (!iid.empty() && h.inputs.size() < 8) h.inputs.push_back({iid, iname});
+        }
         if (!h.id.empty() && m.home.size() < 12) m.home.push_back(h);
+    }
+
+    m.weatherTemp = str(d["round_weather"]["temp"]);
+    m.weatherLabel = str(d["round_weather"]["label"]);
+    m.roomName = str(d["round_room"]["name"]);
+    m.roomTemp = str(d["round_room"]["temp"]);
+    m.radioStation = raw(d["round_radio_station"]);
+    m.radioStationVolume = clampi(num(d["round_radio_volume"], m.radioStationVolume), 0, 100);
+    auto named = [](JsonArrayConst arr, std::vector<NamedId> &out, size_t cap) {
+        out.clear();
+        for (JsonObjectConst o : arr) {
+            NamedId n{raw(o["id"]), str(o["name"])};
+            if (!n.id.empty() && out.size() < cap) out.push_back(n);
+        }
+    };
+    named(d["round_stations"].as<JsonArrayConst>(), m.stations, 8);
+    named(d["round_speakers"].as<JsonArrayConst>(), m.speakers, 12);
+    named(d["round_automations"].as<JsonArrayConst>(), m.automations, 8);
+    named(d["round_cameras"].as<JsonArrayConst>(), m.cameras, 12);
+    std::string alertId = raw(d["round_camera_alert"]["id"]);
+    long alertAt = d["round_camera_alert"]["at"].is<long>() ? d["round_camera_alert"]["at"].as<long>() : 0;
+    if (alertId != m.cameraAlertId || alertAt != m.cameraAlertAt) {
+        m.cameraAlertId = alertId;
+        m.cameraAlertName = str(d["round_camera_alert"]["name"]);
+        m.cameraAlertKind = raw(d["round_camera_alert"]["kind"]);
+        m.cameraAlertAt = alertAt;
+        if (!alertId.empty()) res.cameraAlert = true;
     }
 
     m.robots.clear();
@@ -405,6 +471,22 @@ bool applyPlans(Model &m, const char *json, size_t len)
     return true;
 }
 
+bool applyStill(Model &m, const uint8_t *data, size_t len)
+{
+    if (!data || len < 8 || memcmp(data, "RLG1", 4) != 0) return false;
+    int w = data[4] | (data[5] << 8);
+    int h = data[6] | (data[7] << 8);
+    if (w <= 0 || h <= 0 || w > 240 || h > 240) return false;
+    size_t need = 8 + (size_t) w * (size_t) h * 2;
+    if (len < need) return false;
+    m.still.resize((size_t) w * (size_t) h);
+    memcpy(m.still.data(), data + 8, m.still.size() * 2);
+    m.stillW = w;
+    m.stillH = h;
+    m.revision++;
+    return true;
+}
+
 bool applyLogo(Model &m, const uint8_t *data, size_t len)
 {
     if (len < 8 || memcmp(data, "RLG1", 4) != 0) return false;
@@ -472,14 +554,66 @@ std::string home(const HomeItem &item)
     return simple(item.kind == "scene" ? "home_scene" : "home_toggle", "home_id", item.id);
 }
 
-std::string tv(const std::string &id, const char *action, int volume)
+std::string tv(const std::string &id, const char *action, int volume, const std::string &input)
 {
     JsonDocument doc;
     base(doc, "home_tv");
     doc["home_id"] = id;
     doc["home_action"] = action;
     if (volume >= 0) doc["volume"] = volume;
+    if (!input.empty()) doc["input"] = input;
     return dump(doc);
+}
+
+std::string level(const std::string &id, int brightness)
+{
+    JsonDocument doc;
+    base(doc, "home_level");
+    doc["home_id"] = id;
+    doc["brightness"] = brightness;
+    return dump(doc);
+}
+
+std::string cover(const std::string &id, const char *action, int openPct)
+{
+    JsonDocument doc;
+    base(doc, "home_cover");
+    doc["home_id"] = id;
+    doc["home_action"] = action;
+    if (openPct >= 0) doc["open_pct"] = openPct;
+    return dump(doc);
+}
+
+std::string radioPlay(const std::string &station, int volume)
+{
+    JsonDocument doc;
+    base(doc, "radio_play");
+    doc["station_id"] = station;
+    doc["volume"] = volume;
+    return dump(doc);
+}
+
+std::string radioVolume(int volume)
+{
+    JsonDocument doc;
+    base(doc, "radio_volume");
+    doc["volume"] = volume;
+    return dump(doc);
+}
+
+std::string automation(const std::string &id)
+{
+    return simple("round_automation", "automation_id", id);
+}
+
+std::string note(const std::string &text)
+{
+    return simple("vestaboard_note", "text", text);
+}
+
+std::string allOff()
+{
+    return simple("home_all_off");
 }
 
 std::string toggle(const std::string &id) { return simple("home_toggle", "home_id", id); }

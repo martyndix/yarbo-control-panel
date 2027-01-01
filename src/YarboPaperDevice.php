@@ -22,7 +22,7 @@ final class YarboPaperDevice
     public const FIRMWARE_VERSION = '0.1.98';
     public const MENU_LABEL_MAX = 20;
     public const FIRMWARE_VERSION_COLOR = '0.2.31-colour';
-    public const FIRMWARE_VERSION_ROUND = '1.3.2-round';
+    public const FIRMWARE_VERSION_ROUND = '1.4.0-round';
     public const ROUND_LOGO_EDGE = 160;
     public const ROUND_QUICK_REPLIES_MAX = 6;
     public const ROUND_QUICK_REPLY_CHARS = 60;
@@ -196,6 +196,7 @@ final class YarboPaperDevice
             'web_client' => $this->publicDevice($this->webClient()),
             'prefs' => $this->publicPrefs(),
             'round_defaults' => $this->defaultRoundPrefs(),
+            'round_choices' => (new YarboRoundCompanion($this->projectRoot))->choices(),
             'paper_remote' => (new YarboPaperRemote($this->projectRoot))->publicView(),
             'suggested_panel_url' => YarboPaperRemote::suggestLanPanelUrl(),
         ] + $this->logoPublicView();
@@ -1340,7 +1341,7 @@ final class YarboPaperDevice
             'touch_clicks' => false,
             'quiet_night' => true,
             'quick_replies' => ['On my way', 'OK', 'Yes', 'No', 'Call me'],
-        ];
+        ] + YarboRoundCompanion::defaultFeatures();
     }
 
     /**
@@ -1398,7 +1399,7 @@ final class YarboPaperDevice
             'touch_clicks' => $bool($merged['touch_clicks']),
             'quiet_night' => $bool($merged['quiet_night']),
             'quick_replies' => $clean,
-        ];
+        ] + YarboRoundCompanion::normalizeFeatures($merged);
     }
 
     /**
@@ -1992,6 +1993,10 @@ final class YarboPaperDevice
                 $out['clock_epoch'] = $now->getTimestamp();
                 $out['clock_offset'] = $now->getOffset();
             }
+            $out += (new YarboRoundCompanion($this->projectRoot))->compactExtras(
+                $this->roundPrefsFor($forDevice),
+                $forDevice
+            );
         }
 
         return $out;

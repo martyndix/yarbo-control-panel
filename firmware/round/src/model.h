@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace roundui {
@@ -39,6 +40,34 @@ struct Prefs {
     bool quietNight = true;
     std::vector<std::string> quickReplies;
     AlertCfg alerts[A_COUNT];
+    bool featLightLevel = true;
+    bool featTvInput = true;
+    bool featRadio = true;
+    bool featLockWeather = true;
+    std::string weatherUnit = "c";
+    bool featLockRoom = true;
+    std::string roomSensorId;
+    bool featCovers = true;
+    bool featCamera = true;
+    std::string cameraId;
+    std::string cameraWhen = "both";
+    bool featAnnounceSpeaker = true;
+    std::string announceSpeaker;
+    bool featTimer = true;
+    int timerMinutes = 10;
+    std::string timerAction = "beep";
+    bool featNightClock = true;
+    int nightClockBrightness = 8;
+    bool nightClockFollow = true;
+    std::string nightClockStart = "22:00";
+    std::string nightClockEnd = "07:00";
+    bool featGesture = false;
+    std::string gesture = "shake";
+    std::string gestureAction = "house";
+    bool featVestaboardNote = true;
+    bool featPlugWatts = true;
+    bool featAutomation = true;
+    bool featAllOff = true;
     Prefs();
 };
 
@@ -48,7 +77,15 @@ struct HomeItem {
     int volume = -1;
     bool muted = false;
     bool muteKnown = false;
+    int brightness = -1;
+    bool dimmable = false;
+    float watts = -1;
+    int openPct = -1;
+    std::string input;
+    std::string inputName;
+    std::vector<std::pair<std::string, std::string>> inputs;
 };
+struct NamedId { std::string id, name; };
 struct Area { int id = 0; std::string name; bool on = true; };
 struct Robot {
     std::string id, name, room, kind, status, clean = "vacuum";
@@ -123,6 +160,16 @@ struct Model {
     std::string latest, remoteUrl;
     uint32_t revision = 0;
     bool haveStatus = false;
+    std::string weatherTemp, weatherLabel;
+    std::string roomName, roomTemp;
+    std::vector<NamedId> stations, speakers, automations, cameras;
+    std::string radioStation;
+    int radioStationVolume = 60;
+    std::string cameraAlertId, cameraAlertName, cameraAlertKind;
+    long cameraAlertAt = 0;
+    std::vector<uint16_t> still;
+    int stillW = 0, stillH = 0;
+    std::string stillFor;
 
     int unread() const;
     bool boardLocked() const;
@@ -133,6 +180,7 @@ struct Model {
 struct ApplyResult {
     bool ok = false;
     bool newMessage = false;
+    bool cameraAlert = false;
     int raised[A_COUNT] = {};
     int raisedCount = 0;
 };
@@ -140,6 +188,7 @@ struct ApplyResult {
 ApplyResult applyStatus(Model &m, const char *json, size_t len);
 bool applyPlans(Model &m, const char *json, size_t len);
 bool applyLogo(Model &m, const uint8_t *data, size_t len);
+bool applyStill(Model &m, const uint8_t *data, size_t len);
 char boardGlyph(int code);
 uint32_t boardColor(int code);
 std::string asciiFold(const std::string &s);
@@ -148,7 +197,14 @@ std::string asciiFold(const std::string &s);
 namespace cmd {
 std::string simple(const char *command, const char *key = nullptr, const std::string &value = "");
 std::string home(const HomeItem &item);
-std::string tv(const std::string &id, const char *action, int volume = -1);
+std::string tv(const std::string &id, const char *action, int volume = -1, const std::string &input = "");
+std::string level(const std::string &id, int brightness);
+std::string cover(const std::string &id, const char *action, int openPct = -1);
+std::string radioPlay(const std::string &station, int volume);
+std::string radioVolume(int volume);
+std::string automation(const std::string &id);
+std::string note(const std::string &text);
+std::string allOff();
 std::string toggle(const std::string &id);
 std::string setpoint(const std::string &id, float celsius);
 std::string vacuum(const Robot &r, const char *vacCmd, bool withMode, bool withAreas);

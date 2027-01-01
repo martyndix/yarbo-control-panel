@@ -9,6 +9,14 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.286] - 2027-01-01
+
+### Added
+- Round firmware `1.4.0-round` adds optional House, radio, lock-screen, camera, timer, night clock, gesture, Vestaboard note, plug watts, automation, and All off controls. Each Round keeps its own on/off switches and custom choices under **Settings → Companions → Round settings**.
+
+### Changed
+- Round settings are grouped into Display, Menu, Features, Sound, Alerts, and Mail, with the preview beside the chosen group.
+
 ## [5.0.285] - 2027-01-01
 
 ### Added

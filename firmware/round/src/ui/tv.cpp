@@ -57,7 +57,7 @@ void buildTv(Ui::Impl &u)
             p->optimistic(cmd::tv(id, "volume_up"), set(next), set(before));
         });
         bool muted = tv->muteKnown && tv->muted;
-        pill(u, u.body, muted ? "Unmute" : "Mute", CX, 318, 160, false, [p, id, muted]() {
+        pill(u, u.body, muted ? "Unmute" : "Mute", CX, tv->inputs.empty() || !m.prefs.featTvInput ? 318 : 292, 160, false, [p, id, muted]() {
             Model *mm = &p->m;
             auto set = [mm, id](bool known, bool value) {
                 return [mm, id, known, value]() {
@@ -74,8 +74,20 @@ void buildTv(Ui::Impl &u)
         });
     }
 
+    if (tv->on && m.prefs.featTvInput && !tv->inputs.empty()) {
+        lv_obj_t *chips = chipRow(u.body, 330, 320);
+        for (auto &in : tv->inputs) {
+            std::string inputId = in.first;
+            bool selected = tv->input == inputId;
+            chip(u, chips, in.second, selected, [p, id, inputId]() {
+                p->send(cmd::tv(id, "input", -1, inputId));
+                p->toast("Changing input");
+            });
+        }
+    }
+
     bool on = tv->on;
-    lv_obj_t *b = button(u, u.body, CX, 390, 180, 52, on ? u.th.accent : u.th.surface2, [p, id, on]() {
+    lv_obj_t *b = button(u, u.body, CX, tv->on && m.prefs.featTvInput && !tv->inputs.empty() ? 412 : 390, 180, 44, on ? u.th.accent : u.th.surface2, [p, id, on]() {
         Model *mm = &p->m;
         auto set = [mm, id](bool v) {
             return [mm, id, v]() {

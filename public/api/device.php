@@ -137,8 +137,41 @@ if ($method === 'POST' && $action === 'announce') {
     }
     $root = dirname(__DIR__, 2);
     $radio = new \Yarbo\YarboUnifiRadio($root, new \Yarbo\YarboUnifi($root));
-    $result = $radio->playRoundAnnounce($wav, (string) ($device['name'] ?? 'Round'));
+    $speaker = trim((string) ($_GET['speaker'] ?? ''));
+    $prefs = $devices->roundPrefsFor($device);
+    if ($speaker === '' && !empty($prefs['feat_announce_speaker'])) {
+        $speaker = trim((string) ($prefs['announce_speaker'] ?? ''));
+    }
+    if ($speaker !== '' && empty($prefs['feat_announce_speaker'])) {
+        $speaker = '';
+    }
+    $result = $radio->playRoundAnnounce($wav, (string) ($device['name'] ?? 'Round'), $speaker);
     json_response($result, ($result['ok'] ?? false) ? 200 : 400);
+}
+
+if ($method === 'GET' && $action === 'round_still') {
+    $device = $devices->findByToken(device_token_from_request());
+    if ($device === null || $devices->deviceKind($device) !== YarboPaperDevice::KIND_ROUND) {
+        json_response(['ok' => false, 'error' => 'Invalid Round token'], 401);
+    }
+    $prefs = $devices->roundPrefsFor($device);
+    if (empty($prefs['feat_camera'])) {
+        json_response(['ok' => false, 'error' => 'Camera stills are turned off'], 400);
+    }
+    device_touch_seen($devices, $device, false);
+    $camera = trim((string) ($_GET['camera'] ?? ''));
+    if ($camera === '') {
+        $camera = trim((string) ($prefs['camera_id'] ?? ''));
+    }
+    $pixels = (new \Yarbo\YarboRoundCompanion(dirname(__DIR__, 2)))->stillPixels($camera);
+    if ($pixels === null) {
+        json_response(['ok' => false, 'error' => 'No picture from that camera'], 404);
+    }
+    header('Content-Type: application/octet-stream');
+    header('Cache-Control: no-store');
+    header('Content-Length: ' . (string) strlen($pixels));
+    echo $pixels;
+    exit;
 }
 
 if ($method === 'GET' && $action === 'audio') {
@@ -446,10 +479,16 @@ if ($action === 'command') {
         (new \Yarbo\YarboHome(dirname(__DIR__, 2)))->paperCommand($homeId);
         exit;
     }
+    if ($devices->deviceKind($device) === YarboPaperDevice::KIND_ROUND) {
+        $extra = (new \Yarbo\YarboRoundCompanion(dirname(__DIR__, 2)))->command($device, $input);
+        if (is_array($extra)) {
+            json_response($extra, ($extra['ok'] ?? false) ? 200 : 400);
+        }
+    }
     if ($cmd === 'home_tv') {
         $homeId = (string) ($input['home_id'] ?? $input['id'] ?? '');
         $tvCmd = strtolower(trim((string) ($input['home_action'] ?? $input['tv_cmd'] ?? '')));
-        $allowedTv = ['on', 'off', 'toggle', 'volume', 'volume_up', 'volume_down', 'mute', 'volume_mute'];
+        $allowedTv = ['on', 'off', 'toggle', 'volume', 'volume_up', 'volume_down', 'mute', 'volume_mute', 'input'];
         if ($homeId === '' || !in_array($tvCmd, $allowedTv, true)) {
             json_response(['ok' => false, 'error' => 'Unsupported TV command'], 400);
         }
@@ -463,6 +502,17 @@ if ($action === 'command') {
                 json_response(['ok' => false, 'error' => 'Pick a volume from 0 to 100'], 400);
             }
             $payload['volume'] = (int) $input['volume'];
+        }
+        if ($tvCmd === 'input') {
+            $prefs = $devices->roundPrefsFor($device);
+            if ($devices->deviceKind($device) === YarboPaperDevice::KIND_ROUND && empty($prefs['feat_tv_input'])) {
+                json_response(['ok' => false, 'error' => 'TV inputs are turned off'], 400);
+            }
+            $inputId = trim((string) ($input['input'] ?? ''));
+            if ($inputId === '') {
+                json_response(['ok' => false, 'error' => 'Pick an input'], 400);
+            }
+            $payload['input'] = $inputId;
         }
         device_json_ack_continue(['ok' => true, 'command' => $cmd, 'home_action' => $tvCmd]);
         (new \Yarbo\YarboHome(dirname(__DIR__, 2)))->command($payload);

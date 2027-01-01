@@ -19,6 +19,8 @@ bool charging();
 bool powerPressed();
 bool backPressed();
 bool lifted();
+bool shaken();
+bool doubleTapped();
 void powerOff();
 void sound(Sound s, int volume);
 bool streamAvailable();

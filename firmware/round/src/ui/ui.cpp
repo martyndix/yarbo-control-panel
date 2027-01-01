@@ -86,6 +86,10 @@ void Impl::rebuild()
     case S_WIFI: buildWifi(*this); break;
     case S_RADIO: buildRadio(*this); break;
     case S_ANNOUNCE: buildAnnounce(*this); break;
+    case S_LEVEL: buildLevel(*this); break;
+    case S_COVER: buildCover(*this); break;
+    case S_STILL: buildStill(*this); break;
+    case S_TIMER: buildTimer(*this); break;
     }
     if (list) {
         lv_obj_update_layout(list);
@@ -130,7 +134,11 @@ void Impl::back()
     case S_VACUUM: go(S_ROBOTS); return;
     case S_ZONES: go(S_LYMOW); return;
     case S_ROOMS: go(S_VACUUM); return;
-    case S_TV: go(S_HOUSE); return;
+    case S_TV:
+    case S_LEVEL:
+    case S_COVER: go(S_HOUSE); return;
+    case S_STILL: lock(); return;
+    case S_TIMER: go(S_DEVICE); return;
     case S_MAIL_VIEW:
     case S_COMPOSE: go(S_MAIL); return;
     case S_KEYBOARD: go(kbReturn); return;
@@ -272,7 +280,7 @@ void Impl::closeAlert()
     if (overlay) lv_obj_delete(overlay);
     overlay = nullptr;
     alert = -1;
-    if (host.brightness) host.brightness(m.prefs.brightness);
+    if (host.brightness) host.brightness(nightClock ? m.prefs.nightClockBrightness : m.prefs.brightness);
 }
 
 void Impl::setAwake(bool awake)
@@ -280,6 +288,7 @@ void Impl::setAwake(bool awake)
     if (awake == on) return;
     on = awake;
     if (awake) {
+        heldOff = false;
         lastInput = now;
         dirty = true;
         if (host.brightness) host.brightness(m.prefs.brightness);
@@ -377,7 +386,32 @@ void Ui::tick(uint32_t nowMs)
     if (!fixed) {
         uint32_t idle = nowMs - u.lastInput;
         if (!u.locked && idle > (uint32_t) m.prefs.lockAfter * 1000) u.lock();
-        if (u.on && u.alert < 0 && idle > (uint32_t) m.prefs.screenOff * 1000) u.setAwake(false);
+        bool night = nightClockDue(m) && u.alert < 0;
+        if (night && u.locked && !u.heldOff) {
+            if (!u.nightClock) {
+                u.nightClock = true;
+                u.dirty = true;
+            }
+            if (!u.on) u.setAwake(true);
+            if (u.host.brightness) u.host.brightness(m.prefs.nightClockBrightness);
+        } else if (u.nightClock) {
+            u.nightClock = false;
+            if (u.on && u.host.brightness) u.host.brightness(m.prefs.brightness);
+            u.dirty = true;
+        }
+        if (u.on && u.alert < 0 && !night && idle > (uint32_t) m.prefs.screenOff * 1000) u.setAwake(false);
+        if (u.timerOn && after(nowMs, u.timerEnds)) {
+            u.timerOn = false;
+            if (m.prefs.timerAction == "off") {
+                u.send(cmd::simple("home_all_off"));
+                u.toast("Timer finished");
+            } else {
+                u.tone(Tone::Alert);
+                u.toast("Timer finished");
+            }
+            u.setAwake(true);
+            u.dirty = true;
+        }
     }
     if (!u.on) return;
 
@@ -393,6 +427,13 @@ void Ui::tick(uint32_t nowMs)
     }
     if (u.dirty && !u.pressing && !u.talking) u.rebuild();
     if (u.screen == S_ANNOUNCE) u.updateTalk();
+    if (u.screen == S_TIMER && u.timerOn) {
+        int left = u.timerEnds > nowMs ? (int) ((u.timerEnds - nowMs) / 1000) : 0;
+        if (left != u.timerShown) {
+            u.timerShown = left;
+            u.dirty = true;
+        }
+    }
     if (u.clockLabel && u.lastClock != m.dev.clock) {
         u.lastClock = m.dev.clock;
         lv_label_set_text(u.clockLabel, m.dev.clock.c_str());
@@ -408,7 +449,9 @@ void Ui::statusApplied(const ApplyResult &r)
     if (!u.pendingHeatId.empty()) {
         for (auto &h : u.m.heat) if (h.id == u.pendingHeatId) h.set = u.heatTarget;
     }
-    if (u.on && u.alert < 0 && u.host.brightness) u.host.brightness(u.m.prefs.brightness);
+    if (u.on && u.alert < 0 && u.host.brightness) {
+        u.host.brightness(u.nightClock ? u.m.prefs.nightClockBrightness : u.m.prefs.brightness);
+    }
     if (r.raisedCount > 0) {
         int pick = r.raised[0];
         for (int i = 0; i < r.raisedCount; i++) {
@@ -419,6 +462,47 @@ void Ui::statusApplied(const ApplyResult &r)
         }
         u.showAlert(pick);
     }
+    if (r.cameraAlert && u.m.prefs.featCamera && !u.m.cameraAlertId.empty()) {
+        u.stillWait = true;
+        u.m.still.clear();
+        u.m.stillFor = u.m.cameraAlertId;
+        if (u.host.fetchStill) u.host.fetchStill(u.m.cameraAlertId);
+        u.setAwake(true);
+        u.locked = false;
+        u.go(S_STILL);
+    }
+}
+
+void Ui::stillArrived(bool ok)
+{
+    Impl &u = *impl;
+    u.stillWait = false;
+    if (!ok) u.toast("No camera picture");
+    u.dirty = true;
+}
+
+void Ui::gesture()
+{
+    Impl &u = *impl;
+    if (!u.m.prefs.featGesture || u.screen == S_SETUP || u.screen == S_UPDATE) return;
+    u.setAwake(true);
+    u.lastInput = u.now;
+    u.locked = false;
+    const std::string &act = u.m.prefs.gestureAction;
+    if (act == "radio") {
+        u.radioReturn = S_MENU;
+        u.go(S_RADIO);
+    } else if (act == "announce") {
+        u.announceReturn = S_DEVICE;
+        u.go(S_ANNOUNCE);
+    } else if (act == "all_off" && u.m.prefs.featAllOff) {
+        u.send(cmd::simple("home_all_off"));
+        u.toast("Turning assigned lights off");
+        u.go(S_HOUSE);
+    } else {
+        u.openMenu(M_HOUSE);
+    }
+    u.rebuild();
 }
 
 void Ui::commandDone(uint32_t id, bool ok, const std::string &error)
@@ -461,8 +545,11 @@ void Ui::togglePower()
     if (u.screen == S_UPDATE) return;
     if (u.on) {
         if (u.screen != S_SETUP) u.lock();
+        u.heldOff = true;
+        u.nightClock = false;
         u.setAwake(false);
     } else {
+        u.heldOff = false;
         u.setAwake(true);
     }
 }

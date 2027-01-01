@@ -16608,6 +16608,7 @@ let roundPrefs = null;
 let roundDeviceId = '';
 let roundDirty = false;
 let roundView = 'lock';
+let roundTab = 'display';
 let roundMenuPick = 0;
 let roundAlertPick = 'yarbo';
 let roundTimezoneHome = null;
@@ -16694,9 +16695,57 @@ function fillRoundForm() {
     form.querySelectorAll('input[name="round-accent"]').forEach((el) => { el.checked = el.value === roundPrefs.accent; });
     const replies = document.getElementById('round-quick-replies');
     if (replies) replies.value = (roundPrefs.quick_replies || []).join('\n');
+    fillRoundChoices(paperMonoDashboardCache);
     renderRoundMenuList();
     renderRoundAlerts();
+    setRoundTab(roundTab);
+    syncRoundFeatureCards();
     renderRoundPreview();
+}
+
+function syncRoundFeatureCards() {
+    document.querySelectorAll('.round-feature').forEach((card) => {
+        const toggle = card.querySelector('input[type="checkbox"][data-round-pref^="feat_"]');
+        const on = !toggle || toggle.checked;
+        card.classList.toggle('is-off', !on);
+        card.querySelectorAll('input, select, textarea').forEach((el) => {
+            if (el === toggle) return;
+            el.disabled = !on;
+        });
+    });
+    const follow = document.querySelector('[data-round-pref="night_clock_follow"]');
+    const nightOn = document.querySelector('[data-round-pref="feat_night_clock"]')?.checked;
+    document.querySelectorAll('[data-round-pref="night_clock_start"], [data-round-pref="night_clock_end"]').forEach((el) => {
+        el.disabled = !nightOn || Boolean(follow?.checked);
+    });
+}
+
+function fillRoundChoices(dashboard) {
+    const choices = dashboard?.round_choices || {};
+    const fill = (id, rows, emptyLabel) => {
+        const select = document.getElementById(id);
+        if (!select) return;
+        const key = select.dataset.roundPref;
+        const current = String(roundPrefs?.[key] ?? '');
+        const options = [`<option value="">${emptyLabel}</option>`].concat((rows || []).map((row) => (
+            `<option value="${escapeHtml(row.id)}">${escapeHtml(row.name || row.id)}</option>`
+        )));
+        select.innerHTML = options.join('');
+        select.value = [...select.options].some((opt) => opt.value === current) ? current : '';
+    };
+    fill('round-room-sensor', choices.rooms, 'First room with a temperature');
+    fill('round-camera', choices.cameras, 'The camera that just alerted');
+    fill('round-announce-speaker', choices.speakers, 'Radio Player choice');
+}
+
+function setRoundTab(tab) {
+    roundTab = tab || 'display';
+    document.querySelectorAll('[data-round-tab]').forEach((btn) => {
+        btn.classList.toggle('is-active', btn.dataset.roundTab === roundTab);
+    });
+    document.querySelectorAll('[data-round-pane]').forEach((pane) => {
+        pane.classList.toggle('hidden', pane.dataset.roundPane !== roundTab);
+    });
 }
 
 function renderRoundMenuList() {
@@ -16783,11 +16832,15 @@ function renderRoundPreview() {
         const logo = roundLogoUrl
             ? `<img class="round-logo" src="${escapeHtml(roundLogoUrl)}&kind=round" alt="">`
             : `<span class="round-logo round-logo--fallback">${roundIcon('house')}</span>`;
+        const extras = [];
+        if (p.feat_lock_weather) extras.push(p.weather_unit === 'f' ? '54F' : '12C');
+        if (p.feat_lock_room) extras.push('Room 19C');
         html = `<svg class="round-ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48" class="track" pathLength="100" stroke-dasharray="83 100" transform="rotate(120 50 50)"/><circle cx="50" cy="50" r="48" class="fill" pathLength="100" stroke-dasharray="68 100" transform="rotate(120 50 50)"/></svg>
             <div class="round-lock ${showLogo && showBoard ? 'is-both' : ''}">
                 <div class="round-lock-top"><b>Wi-Fi</b> 82%</div>
                 <div class="round-clock">${escapeHtml(clock)}</div>
                 <div class="round-dim">${escapeHtml(date)}</div>
+                ${extras.length ? `<div class="round-dim">${escapeHtml(extras.join(' · '))}</div>` : ''}
                 ${showLogo ? logo : ''}
                 ${showBoard ? roundBoardHtml() : ''}
                 <div class="round-unread">1 new</div>
@@ -16838,6 +16891,7 @@ function onRoundInput(event) {
         roundPrefs[key] = t.type === 'checkbox' ? t.checked : (t.type === 'number' || t.type === 'range' || key === 'rotation' ? Number(t.value) : t.value);
         if (key === 'lock_screen') roundView = 'lock';
         if (key === 'unlock_page') roundView = 'menu';
+        if (key.startsWith('feat_') || key === 'night_clock_follow') syncRoundFeatureCards();
     } else if (t.name === 'round-accent') {
         roundPrefs.accent = t.value;
     } else if (t.dataset.roundVisible) {
@@ -16942,6 +16996,7 @@ function bindRoundSettings() {
         setRoundResult('Defaults loaded. Save to apply them.');
     });
     document.querySelectorAll('[data-round-view]').forEach((b) => b.addEventListener('click', () => setRoundView(b.dataset.roundView)));
+    document.querySelectorAll('[data-round-tab]').forEach((b) => b.addEventListener('click', () => setRoundTab(b.dataset.roundTab)));
     document.getElementById('round-preview')?.addEventListener('click', (event) => {
         const pick = event.target.closest('[data-round-pick]');
         if (!pick) return;

@@ -1727,7 +1727,7 @@ $config = require dirname(__DIR__) . '/config.php';
 
                         <section class="settings-section" id="settings-papermono-section" data-settings-pane="papermono">
                             <h3 class="settings-subtitle">Companions <span class="settings-beta-badge">Optional</span></h3>
-                            <p class="hint" id="papermono-kind-hint">Choose the device you plugged in. That choice is what gets flashed. Paper Colour is a different binary and a different on-screen UI (no touch, A/B/C keys). Round is the circular AMOLED companion.</p>
+                            <p class="hint" id="papermono-kind-hint">Choose the device you are setting up. That choice is what gets flashed. Round settings sit below the device choice. PaperMono and Paper Colour share the companion settings further down.</p>
                             <div class="papermono-kind-switch companion-kind-switch" role="radiogroup" aria-label="Companion hardware">
                                 <label class="papermono-kind-card is-active">
                                     <input type="radio" name="papermono-kind" value="papermono" checked>
@@ -1746,7 +1746,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                 </label>
                             </div>
                             <p class="hint hidden" id="papermono-color-extra">Paper Colour firmware is <code>0.2.31-colour</code> in <code>firmware/papercolor/</code>. The top line follows the module: <strong>YARBO · COLOUR</strong>, <strong>POWERWALL</strong>, <strong>LYMOW</strong>, or <strong>VESTABOARD</strong>. A/B skip modules that are turned off. Tick <strong>Vestaboard viewer only</strong> (Note must be on) to boot a landscape board that fills the 600×400 panel, with the time above, larger flap letters, and the PaperMono-style battery badge (charging bolt when plugged in) at the bottom-left. If the tablet has an IMU it picks landscape left or right; otherwise A/B (or C) flips it. The two RGB LEDs go <strong>red</strong> when a device on the live Vestaboard is in error, and <strong>blue</strong> for Yarbo rain (red wins). Click <strong>Build firmware</strong> on this page before the first flash (or after a panel update).</p>
-                            <p class="hint hidden" id="round-extra">Round firmware is <code>1.3.2-round</code> in <code>firmware/round/</code> for the Waveshare ESP32-S3-Touch-AMOLED-1.75 and 1.75C. It detects the board at boot. Click <strong>Build Round firmware</strong> before the first flash. After that it rebuilds automatically with panel updates.</p>
+                            <p class="hint hidden" id="round-extra">Round firmware is <code>1.4.0-round</code> in <code>firmware/round/</code> for the Waveshare ESP32-S3-Touch-AMOLED-1.75 and 1.75C. It detects the board at boot. Click <strong>Build Round firmware</strong> before the first flash. After that it rebuilds automatically with panel updates.</p>
                             <p id="papermono-fw-status" class="hint">Firmware: checking…</p>
                             <label class="settings-field">
                                 <span class="label">USB serial port</span>
@@ -1842,11 +1842,13 @@ $config = require dirname(__DIR__) . '/config.php';
                             <p class="hint">Saved with companion settings, or from Messages next to Settings.</p>
                             <h4 class="settings-subtitle" id="round-settings-heading">Round settings</h4>
                             <div id="round-settings" class="round-settings hidden">
-                                <p class="hint">Each Round companion has its own settings. Changes reach the device on its next poll.</p>
-                                <label class="settings-field">
-                                    <span class="label">Device</span>
-                                    <select id="round-device"></select>
-                                </label>
+                                <p class="hint">Pick a Round, change a group, then save. Each device keeps its own settings, and they reach it on the next poll.</p>
+                                <div class="round-device-bar">
+                                    <label class="settings-field">
+                                        <span class="label">Device</span>
+                                        <select id="round-device"></select>
+                                    </label>
+                                </div>
                                 <p class="hint hidden" id="round-device-empty">No Round companion is paired yet. You can try the preview now. Flash or download a setup kit, then save settings for that device.</p>
                                 <div class="round-layout">
                                     <div class="round-preview-wrap">
@@ -1860,7 +1862,15 @@ $config = require dirname(__DIR__) . '/config.php';
                                         <p class="hint" id="round-preview-caption"></p>
                                     </div>
                                     <div class="round-form" id="round-form">
-                                        <fieldset class="settings-theme-fieldset">
+                                        <div class="round-tabs" role="tablist" aria-label="Round setting groups">
+                                            <button type="button" class="btn btn-secondary btn-compact is-active" data-round-tab="display">Display</button>
+                                            <button type="button" class="btn btn-secondary btn-compact" data-round-tab="menu">Menu</button>
+                                            <button type="button" class="btn btn-secondary btn-compact" data-round-tab="features">Features</button>
+                                            <button type="button" class="btn btn-secondary btn-compact" data-round-tab="sound">Sound</button>
+                                            <button type="button" class="btn btn-secondary btn-compact" data-round-tab="alerts">Alerts</button>
+                                            <button type="button" class="btn btn-secondary btn-compact" data-round-tab="mail">Mail</button>
+                                        </div>
+                                        <fieldset class="settings-theme-fieldset" data-round-pane="display">
                                             <legend class="label">Display</legend>
                                             <div class="round-grid">
                                                 <label class="settings-field"><span class="label">Brightness <output data-round-out="brightness"></output></span><input type="range" data-round-pref="brightness" min="5" max="100" step="5"></label>
@@ -1882,28 +1892,111 @@ $config = require dirname(__DIR__) . '/config.php';
                                                 <?php endforeach; ?>
                                             </div>
                                         </fieldset>
-                                        <fieldset class="settings-theme-fieldset">
+                                        <fieldset class="settings-theme-fieldset hidden" data-round-pane="menu">
                                             <legend class="label">Menu</legend>
                                             <label class="settings-field"><span class="label">Open after unlocking</span><select data-round-pref="unlock_page" id="round-unlock-page"></select></label>
                                             <div id="round-menu-list" class="paper-menu-list"></div>
                                         </fieldset>
-                                        <fieldset class="settings-theme-fieldset">
+                                        <fieldset class="settings-theme-fieldset hidden" data-round-pane="features">
+                                            <legend class="label">Features</legend>
+                                            <p class="hint">Turn a feature on, then set how it behaves. House lights, covers, plugs and the TV still need to be assigned under Companion HOUSE.</p>
+                                            <div class="round-feature">
+                                                <label class="settings-checkbox"><input type="checkbox" data-round-pref="feat_light_level"><span>Light level</span></label>
+                                                <p class="hint">Tap a light to switch it. Hold a dimmable light to set the level.</p>
+                                            </div>
+                                            <div class="round-feature">
+                                                <label class="settings-checkbox"><input type="checkbox" data-round-pref="feat_tv_input"><span>TV input</span></label>
+                                                <p class="hint">The TV screen lists the inputs the Hisense reports.</p>
+                                            </div>
+                                            <div class="round-feature">
+                                                <label class="settings-checkbox"><input type="checkbox" data-round-pref="feat_radio"><span>Radio on this speaker</span></label>
+                                                <p class="hint">Pick a station, set this speaker’s volume, and play. The Radio Player still owns the station list.</p>
+                                            </div>
+                                            <div class="round-feature">
+                                                <label class="settings-checkbox"><input type="checkbox" data-round-pref="feat_lock_weather"><span>Weather on the lock screen</span></label>
+                                                <label class="settings-field"><span class="label">Weather unit</span>
+                                                    <select data-round-pref="weather_unit"><option value="c">Celsius</option><option value="f">Fahrenheit</option></select>
+                                                </label>
+                                            </div>
+                                            <div class="round-feature">
+                                                <label class="settings-checkbox"><input type="checkbox" data-round-pref="feat_lock_room"><span>Room temperature on the lock screen</span></label>
+                                                <label class="settings-field"><span class="label">Room sensor</span><select data-round-pref="room_sensor_id" id="round-room-sensor"></select></label>
+                                            </div>
+                                            <div class="round-feature">
+                                                <label class="settings-checkbox"><input type="checkbox" data-round-pref="feat_covers"><span>Blinds and covers</span></label>
+                                                <p class="hint">Open, close, stop, or set a position. Hold to confirm open and close.</p>
+                                            </div>
+                                            <div class="round-feature">
+                                                <label class="settings-checkbox"><input type="checkbox" data-round-pref="feat_camera"><span>Camera still on an alert</span></label>
+                                                <label class="settings-field"><span class="label">Camera</span><select data-round-pref="camera_id" id="round-camera"></select></label>
+                                                <label class="settings-field"><span class="label">Show a still when</span>
+                                                    <select data-round-pref="camera_when"><option value="both">A person or motion</option><option value="person">A person</option><option value="motion">Motion</option></select>
+                                                </label>
+                                            </div>
+                                            <div class="round-feature">
+                                                <label class="settings-checkbox"><input type="checkbox" data-round-pref="feat_announce_speaker"><span>Announce to one speaker</span></label>
+                                                <label class="settings-field"><span class="label">Speaker</span><select data-round-pref="announce_speaker" id="round-announce-speaker"></select></label>
+                                                <p class="hint">Leave the speaker on Radio Player choice to use the speakers already picked there.</p>
+                                            </div>
+                                            <div class="round-feature">
+                                                <label class="settings-checkbox"><input type="checkbox" data-round-pref="feat_timer"><span>Kitchen timer</span></label>
+                                                <label class="settings-field"><span class="label">Minutes</span><input type="number" data-round-pref="timer_minutes" min="1" max="180" step="1"></label>
+                                                <label class="settings-field"><span class="label">When it finishes</span>
+                                                    <select data-round-pref="timer_action"><option value="beep">Beep</option><option value="off">Turn assigned lights off</option></select>
+                                                </label>
+                                            </div>
+                                            <div class="round-feature">
+                                                <label class="settings-checkbox"><input type="checkbox" data-round-pref="feat_night_clock"><span>Night clock</span></label>
+                                                <label class="settings-field"><span class="label">Night brightness <output data-round-out="night_clock_brightness"></output></span><input type="range" data-round-pref="night_clock_brightness" min="1" max="40" step="1"></label>
+                                                <label class="settings-checkbox"><input type="checkbox" data-round-pref="night_clock_follow"><span>Follow Vestaboard night hours</span></label>
+                                                <div class="round-grid">
+                                                    <label class="settings-field"><span class="label">Night clock from</span><input type="time" data-round-pref="night_clock_start"></label>
+                                                    <label class="settings-field"><span class="label">Night clock until</span><input type="time" data-round-pref="night_clock_end"></label>
+                                                </div>
+                                            </div>
+                                            <div class="round-feature">
+                                                <label class="settings-checkbox"><input type="checkbox" data-round-pref="feat_gesture"><span>Shake or double-tap</span></label>
+                                                <label class="settings-field"><span class="label">Gesture</span>
+                                                    <select data-round-pref="gesture"><option value="shake">Shake</option><option value="double_tap">Double-tap</option></select>
+                                                </label>
+                                                <label class="settings-field"><span class="label">Gesture opens</span>
+                                                    <select data-round-pref="gesture_action"><option value="house">House</option><option value="radio">Radio</option><option value="announce">Announce</option><option value="all_off">All off</option></select>
+                                                </label>
+                                            </div>
+                                            <div class="round-feature">
+                                                <label class="settings-checkbox"><input type="checkbox" data-round-pref="feat_vestaboard_note"><span>Write a Vestaboard note</span></label>
+                                                <p class="hint">A short note, up to three lines. Night and quiet hours still own the board.</p>
+                                            </div>
+                                            <div class="round-feature">
+                                                <label class="settings-checkbox"><input type="checkbox" data-round-pref="feat_plug_watts"><span>Plug watts</span></label>
+                                                <p class="hint">A metering plug on House shows its live watts.</p>
+                                            </div>
+                                            <div class="round-feature">
+                                                <label class="settings-checkbox"><input type="checkbox" data-round-pref="feat_automation"><span>Run a saved automation</span></label>
+                                                <p class="hint">House lists saved automations. Hold to run one. Editing stays on the web panel.</p>
+                                            </div>
+                                            <div class="round-feature">
+                                                <label class="settings-checkbox"><input type="checkbox" data-round-pref="feat_all_off"><span>All off</span></label>
+                                                <p class="hint">Hold All off to switch off the lights and plugs assigned to this Round.</p>
+                                            </div>
+                                        </fieldset>
+                                        <fieldset class="settings-theme-fieldset hidden" data-round-pane="sound">
                                             <legend class="label">Sound</legend>
                                             <p class="hint">These settings cover alerts and touch sounds. Radio and announcements follow the volume in the Radio Player.</p>
                                             <label class="settings-field"><span class="label">Volume <output data-round-out="volume"></output></span><input type="range" data-round-pref="volume" min="0" max="100" step="5"></label>
                                             <label class="settings-checkbox"><input type="checkbox" data-round-pref="touch_clicks"><span>Touch clicks</span></label>
                                             <label class="settings-checkbox"><input type="checkbox" data-round-pref="quiet_night"><span>Stay quiet during night and quiet hours</span></label>
                                         </fieldset>
-                                        <fieldset class="settings-theme-fieldset">
+                                        <fieldset class="settings-theme-fieldset hidden" data-round-pane="alerts">
                                             <legend class="label">Alerts</legend>
                                             <p class="hint">An alert pulses the rim in its colour. Tapping it opens the chosen screen.</p>
                                             <div id="round-alerts"></div>
                                         </fieldset>
-                                        <fieldset class="settings-theme-fieldset">
+                                        <fieldset class="settings-theme-fieldset hidden" data-round-pane="mail">
                                             <legend class="label">Mail</legend>
                                             <label class="settings-field"><span class="label">Quick replies (one per line, up to 6)</span><textarea id="round-quick-replies" rows="6" spellcheck="false"></textarea></label>
                                         </fieldset>
-                                        <div class="papermono-actions">
+                                        <div class="papermono-actions round-save-bar">
                                             <button type="button" class="btn" id="round-save">Save Round settings</button>
                                             <button type="button" class="btn btn-secondary" id="round-reset">Reset to defaults</button>
                                         </div>

@@ -97,6 +97,16 @@ struct Ui::Impl {
     uint32_t sleepAt = 0;
     lv_image_dsc_t logoDsc{};
     std::vector<uint16_t> logoCopy;
+    std::string homePick;
+    std::string announceSpeaker;
+    bool stillWait = false;
+    lv_image_dsc_t stillDsc{};
+    std::vector<uint16_t> stillCopy;
+    bool timerOn = false;
+    uint32_t timerEnds = 0;
+    int timerShown = -1;
+    bool nightClock = false;
+    bool heldOff = false;
 
     Impl(Model &model, Host h) : m(model), host(std::move(h)) {}
 
@@ -189,5 +199,10 @@ void buildWifi(Ui::Impl &u);
 void buildRadio(Ui::Impl &u);
 void buildAnnounce(Ui::Impl &u);
 void buildAlert(Ui::Impl &u);
+void buildLevel(Ui::Impl &u);
+void buildCover(Ui::Impl &u);
+void buildStill(Ui::Impl &u);
+void buildTimer(Ui::Impl &u);
+bool nightClockDue(const Model &m);
 
 }  // namespace roundui

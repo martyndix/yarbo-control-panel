@@ -32,6 +32,10 @@ void buildLock(Ui::Impl &u)
 {
     Model &m = u.m;
     Device &d = m.dev;
+    if (u.nightClock) {
+        u.clockLabel = centered(u.body, d.clock, 190, 64, u.th.dim, 280);
+        return;
+    }
     lv_color_t bc = d.battery >= 0 && d.battery <= 15 && !d.charging ? u.th.red : u.th.accent;
     arc(u.body, 454, 8, d.battery, bc, u.th.surface, 120, 60);
 
@@ -50,6 +54,13 @@ void buildLock(Ui::Impl &u)
 
     u.clockLabel = centered(u.body, d.clock, wantBoard && wantLogo ? 72 : 92, 48, u.th.text, 240);
     centered(u.body, d.date, wantBoard && wantLogo ? 128 : 150, 18, u.th.dim, 240);
+    std::string extra;
+    if (m.prefs.featLockWeather && !m.weatherTemp.empty()) extra = m.weatherTemp;
+    if (m.prefs.featLockRoom && !m.roomTemp.empty()) {
+        if (!extra.empty()) extra += "  ";
+        extra += m.roomTemp;
+    }
+    if (!extra.empty()) centered(u.body, extra, wantBoard && wantLogo ? 150 : 172, 16, u.th.faint, 280);
 
     if (wantBoard && wantLogo) {
         logo(u, 190, 64);

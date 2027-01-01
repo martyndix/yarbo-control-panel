@@ -8351,6 +8351,14 @@ final class YarboHome
                     ? max(0, min(100, (int) $item['volume']))
                     : null;
                 $row['muted'] = array_key_exists('muted', $item) && $item['muted'] !== null ? (bool) $item['muted'] : null;
+                $row['inputs'] = is_array($item['inputs'] ?? null) ? $item['inputs'] : [];
+                $row['input'] = (string) ($item['input'] ?? '');
+                $row['input_name'] = (string) ($item['input_name'] ?? '');
+            }
+            foreach (['brightness', 'dimmable', 'power_w', 'open_pct'] as $extra) {
+                if (array_key_exists($extra, $item)) {
+                    $row[$extra] = $item[$extra];
+                }
             }
             $out[] = $row;
             if (count($out) >= self::PAPER_MAX) {
@@ -8447,6 +8455,18 @@ final class YarboHome
         }
 
         return $out;
+    }
+
+    /**
+     * Temperature sensors and heaters for the Round lock screen.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function paperClimateDevices(): array
+    {
+        $live = $this->devicesWithLiveState();
+
+        return is_array($live['devices'] ?? null) ? $live['devices'] : [];
     }
 
     /**
@@ -8995,6 +9015,36 @@ final class YarboHome
                 ? max(0, min(100, (int) $device['volume']))
                 : null;
             $item['muted'] = array_key_exists('muted', $device) && $device['muted'] !== null ? (bool) $device['muted'] : null;
+            $inputs = [];
+            foreach (is_array($device['inputs'] ?? null) ? $device['inputs'] : [] as $input) {
+                if (!is_array($input)) {
+                    continue;
+                }
+                $sid = trim((string) ($input['id'] ?? ''));
+                $sname = trim((string) ($input['name'] ?? ''));
+                if ($sid === '' || $sname === '') {
+                    continue;
+                }
+                $inputs[] = ['id' => $sid, 'name' => $sname];
+                if (count($inputs) >= 8) {
+                    break;
+                }
+            }
+            $item['inputs'] = $inputs;
+            $item['input'] = trim((string) ($device['input'] ?? ''));
+            $item['input_name'] = trim((string) ($device['input_name'] ?? ''));
+        }
+        if (isset($device['brightness']) && is_numeric($device['brightness'])) {
+            $item['brightness'] = max(0, min(100, (int) $device['brightness']));
+        }
+        if (array_key_exists('dimmable', $device)) {
+            $item['dimmable'] = (bool) $device['dimmable'];
+        }
+        if (isset($device['power_w']) && is_numeric($device['power_w'])) {
+            $item['power_w'] = round((float) $device['power_w'], 1);
+        }
+        if (isset($device['open_pct']) && is_numeric($device['open_pct'])) {
+            $item['open_pct'] = max(0, min(100, (int) $device['open_pct']));
         }
 
         return $item;
