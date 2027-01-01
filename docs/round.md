@@ -53,12 +53,12 @@ Each Round device has its own settings. Choose it under **Round settings**, or c
 | **Menu** | Which items show, their order and labels, and the page opened after unlocking |
 | **Features** | Each extra control can be turned on or off and customised for that Round. See Features below |
 | **Sound** | Volume, touch clicks, and staying quiet during night and quiet hours |
-| **Alerts** | Message, Yarbo, Lymow, Powerwall and night door/window alerts, each with colour, flash, wake, brightness and the screen it opens |
+| **Alerts** | Message, Yarbo, Lymow, Powerwall and night door/window alerts, each with colour, flash, wake, brightness and the screen it opens. Flash pulses the ring on the screen. The Round has no alert LED, so the ring can flash only while the screen is on |
 | **Mail** | Up to six quick replies |
 
 ## Features
 
-Round firmware `1.4.1-round` reads these from the chosen Round's settings. House lights, covers, plugs and the TV still need to be assigned under **Companion HOUSE**.
+Round firmware `1.4.2-round` reads these from the chosen Round's settings. House lights, covers, plugs and the TV still need to be assigned under **Companion HOUSE**.
 
 | Feature | What it does |
 | --- | --- |
@@ -89,7 +89,9 @@ Assign the 12 House buttons under **Companion HOUSE** in the Home settings. A Hi
 - Swipe up on the lock screen to unlock.
 - Swipe right from the left edge, or press **BOOT**, to go back.
 - Swipe left and right to move between pages inside a section.
-- Press **PWR** to sleep or wake the screen. Touching or lifting the device also wakes it.
+- Press **PWR** to lock and turn the screen off, the same way a phone locks. Press **PWR** again to wake the lock screen.
+- After **Screen off after**, the Round locks and turns the screen off. A touch, **PWR**, **BOOT**, or lift to wake brings back the lock screen. It does not return to the page that was open.
+- For a pocket, turn off **Lift to wake**. A touch can still light the lock screen. Swipe up to unlock before any control works. **Night clock** keeps a dim lock screen on during night hours, and **PWR** keeps the screen off until you wake it.
 - Hold to confirm risky actions such as starting a robot, unlocking a door or powering off.
 
 Commands show on screen straight away. If the panel rejects one, the screen goes back and shows a short message.

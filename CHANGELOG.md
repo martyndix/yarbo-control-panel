@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.288] - 2027-01-01
+
+### Changed
+- Round firmware `1.4.2-round` locks and turns the screen off after the screen-off timeout, and waking shows the lock screen. Alert Flash is the ring on the screen. The Round has no alert LED, so the ring flashes only while the screen is on.
+
 ## [5.0.287] - 2027-01-01
 
 ### Changed
