@@ -8,7 +8,7 @@ Firmware for the **Waveshare ESP32-S3-Touch-AMOLED-1.75** and the cased **1.75C*
 | **Screen** | 466×466 CO5300 AMOLED, CST9217 touch |
 | **Power** | AXP2101 battery management |
 | **Motion** | QMI8658, used for lift to wake |
-| **Sound** | ES8311 speaker and microphone |
+| **Sound** | ES8311 speaker and ES7210 microphones |
 | **Network** | 2.4 GHz Wi-Fi. There is no LoRa radio, so Mail uses Wi-Fi only. |
 
 One firmware image supports both revisions. At boot it looks for the original board's TCA9554 expander and PCF85063 clock chip. If neither answers, it uses the 1.75C pins for display reset, touch reset and the audio clock. The 16 MB partition layout fits both boards.
@@ -102,7 +102,7 @@ The panel converts the audio to 22.05 kHz mono PCM, and the device fetches it in
 
 The Radio Player volume slider sets the loudness. The Sound settings for the device cover alerts and touch sounds. While audio plays, the lock screen and the Device screen show what is playing. Tap that to open the Now Playing screen, where **Stop here** stops audio on that device and leaves other speakers playing.
 
-Round firmware `1.3.0-round` can also send an announcement. Open **Announce** from Device or Radio, hold the button, and speak for up to 20 seconds. The device uploads the recording to `POST /api/device.php?action=announce`. The panel plays it on the speakers already chosen in the Radio Player. If none are chosen, it plays on every available speaker. A radio station that was playing resumes afterwards. This also works over remote access.
+Round firmware `1.3.1-round` can also send an announcement. The microphone path uses the ES7210 on both the 1.75 and the 1.75C. Open **Announce** from Device or Radio, hold the button, and speak for up to 20 seconds. The device uploads the recording to `POST /api/device.php?action=announce`. The panel plays it on the speakers already chosen in the Radio Player. If none are chosen, it plays on every available speaker. A radio station that was playing resumes afterwards. This also works over remote access.
 
 ## Development
 

@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.284] - 2027-01-01
+
+### Fixed
+- Round firmware `1.3.1-round` records Announce from the ES7210 microphones on the Waveshare 1.75 and 1.75C. The previous image listened on the microphone pin but never started that chip, so a recording could be silent. Speaker playback is unchanged.
+
 ## [5.0.283] - 2026-12-31
 
 ### Fixed
