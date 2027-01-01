@@ -236,6 +236,19 @@ final class YarboRoundCompanion
             'radio_play' => $this->need($prefs, 'feat_radio', function () use ($device, $input, $prefs): array {
                 return $this->radioPlay($device, $input, $prefs);
             }),
+            'round_timer' => $this->need($prefs, 'feat_timer', function () use ($paper, $device, $input): array {
+                if (!isset($input['timer_minutes']) || !is_numeric($input['timer_minutes'])) {
+                    return ['ok' => false, 'error' => 'Pick a timer length'];
+                }
+                $saved = $paper->saveRoundPrefs((string) ($device['id'] ?? ''), [
+                    'timer_minutes' => max(1, min(180, (int) $input['timer_minutes'])),
+                ]);
+                if (!($saved['ok'] ?? false)) {
+                    return ['ok' => false, 'error' => (string) ($saved['error'] ?? 'Could not save the timer')];
+                }
+
+                return ['ok' => true, 'timer_minutes' => (int) ($saved['round_prefs']['timer_minutes'] ?? 10)];
+            }),
             'radio_volume' => $this->need($prefs, 'feat_radio', function () use ($device, $input): array {
                 if (!isset($input['volume']) || !is_numeric($input['volume'])) {
                     return ['ok' => false, 'error' => 'Pick a volume from 0 to 100'];
