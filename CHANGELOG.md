@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.294] - 2027-01-02
+
+### Changed
+- Companion logo upload measures the image, trims empty margins, and scales the artwork for the lock screens. E-paper gets a 240×240 PNG. Round keeps transparency and gets a logo up to 200×108. A logo already saved is rewritten the next time a tablet downloads it.
+
 ## [5.0.293] - 2027-01-02
 
 ### Fixed

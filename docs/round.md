@@ -80,7 +80,7 @@ Round firmware `1.4.4-round` reads these from the chosen Round's settings. House
 
 The timezone is shared with the other companions. PaperMono and Paper Colour keep their own shared settings.
 
-The header logo upload is shared. Round devices get a copy that keeps transparency. If you uploaded a logo before this version, upload it again so that copy is created.
+The header logo upload is shared. Round devices get a copy that keeps transparency, trims empty margins, and fits the lock screen at up to 200×108. An older saved logo is rewritten the next time a tablet downloads it.
 
 Assign the 12 House buttons under **Companion HOUSE** in the Home settings. A Hisense TV on that list opens On/Off, volume, and mute.
 
