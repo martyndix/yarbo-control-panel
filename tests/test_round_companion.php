@@ -48,7 +48,7 @@ assert_true($paper->kindLabel('round') === 'Round', 'round label');
 assert_true($paper->isHardwareKind('round'), 'round is hardware');
 assert_true(!$paper->isHardwareKind('web'), 'web is not hardware');
 assert_true($paper->deviceKind(['id' => 'x', 'kind' => 'papermono', 'fw_reported' => '1.3.0-round']) === 'round', 'kind from firmware');
-assert_true($paper->firmwareVersionForKind('round') === '1.4.7-round', 'round version');
+assert_true($paper->firmwareVersionForKind('round') === '1.4.8-round', 'round version');
 $version = (string) file_get_contents($repo . '/firmware/round/src/version.h');
 assert_true(str_contains($version, '"' . YarboPaperDevice::FIRMWARE_VERSION_ROUND . '"'), 'firmware version matches panel');
 $ini = (string) file_get_contents($repo . '/firmware/round/platformio.ini');
@@ -58,7 +58,7 @@ assert_true(str_contains($ini, '[env:round]'), 'round env');
 assert_true(str_contains($ini, trim($monoPlatform[1] ?? 'missing')), 'same PlatformIO platform as PaperMono');
 
 $dash = $paper->dashboard();
-assert_true(($dash['firmware']['round']['version'] ?? '') === '1.4.7-round', 'dashboard round firmware');
+assert_true(($dash['firmware']['round']['version'] ?? '') === '1.4.8-round', 'dashboard round firmware');
 assert_true(isset($dash['round_defaults']['accent']), 'dashboard round defaults');
 assert_true(($dash['round_defaults']['feat_light_level'] ?? false) === true, 'light level defaults on');
 assert_true(($dash['round_defaults']['feat_gesture'] ?? true) === false, 'gesture defaults off');
@@ -139,6 +139,15 @@ assert_true(($off['ok'] ?? true) === false && str_contains((string) ($off['error
 
 $bad = $paper->normalizeRoundPrefs(['accent' => 'plaid', 'rotation' => 45]);
 assert_true($bad['accent'] === 'mint' && $bad['rotation'] === 0, 'invalid values fall back');
+assert_true($paper->normalizeRoundPrefs(['accent' => '#1A2B3C'])['accent'] === '#1a2b3c', 'custom accent colour is kept');
+assert_true($paper->normalizeRoundPrefs(['accent' => 'ff8800'])['accent'] === '#ff8800', 'custom accent can omit the hash');
+$colourOff = (new \Yarbo\YarboRoundCompanion($root))->command($paper->findByToken($a['token']), ['command' => 'home_colour', 'home_id' => 'l1', 'hex' => '#ff8800']);
+assert_true(($colourOff['ok'] ?? true) === false && str_contains((string) ($colourOff['error'] ?? ''), 'turned off'), 'disabled light feature rejects colour');
+$kelvinOff = (new \Yarbo\YarboRoundCompanion($root))->command($paper->findByToken($a['token']), ['command' => 'home_kelvin', 'home_id' => 'l2', 'kelvin' => 3200]);
+assert_true(($kelvinOff['ok'] ?? true) === false && str_contains((string) ($kelvinOff['error'] ?? ''), 'turned off'), 'disabled light feature rejects colour temperature');
+$paper->saveRoundPrefs($a['id'], ['feat_light_level' => true]);
+$badColour = (new \Yarbo\YarboRoundCompanion($root))->command($paper->findByToken($a['token']), ['command' => 'home_colour', 'home_id' => 'l1', 'hex' => 'nope']);
+assert_true(($badColour['ok'] ?? true) === false && str_contains((string) ($badColour['error'] ?? ''), 'colour'), 'colour command needs a hex colour');
 assert_true(($paper->saveRoundPrefs($mono['id'], ['accent' => 'blue'])['ok'] ?? true) === false, 'mono rejects round prefs');
 assert_true(($paper->saveRoundPrefs('nope', [])['ok'] ?? true) === false, 'unknown device rejected');
 
@@ -157,7 +166,7 @@ assert_true(!isset($forMono['accent']), 'mono compact unchanged');
 
 // OTA
 assert_true(str_ends_with($paper->firmwarePath('round'), 'firmware/round/.pio/build/round/firmware.bin'), 'round binary path');
-assert_true($paper->firmwareFilename('round') === 'round-1.4.7-round.bin', 'round OTA filename');
+assert_true($paper->firmwareFilename('round') === 'round-1.4.8-round.bin', 'round OTA filename');
 foreach ([YarboPaperDevice::FIRMWARE_RELATIVE, YarboPaperDevice::FIRMWARE_FACTORY_RELATIVE] as $rel) {
     @mkdir(dirname($root . '/' . $rel), 0775, true);
     file_put_contents($root . '/' . $rel, str_repeat('M', 2048));
@@ -172,8 +181,8 @@ foreach ([YarboPaperDevice::FIRMWARE_RELATIVE_ROUND, YarboPaperDevice::FIRMWARE_
 $queued = $paper->requestOta($a['id']);
 assert_true(($queued['ok'] ?? false) === true, 'round OTA queued: ' . json_encode($queued));
 $ota = $paper->compactStatus('round', $paper->findByToken($a['token']));
-assert_true(($ota['ota_pending'] ?? false) === true && $ota['firmware_latest'] === '1.4.7-round', 'round OTA compact');
-$paper->touch($a['id'], '1.4.7-round', 90, true, false);
+assert_true(($ota['ota_pending'] ?? false) === true && $ota['firmware_latest'] === '1.4.8-round', 'round OTA compact');
+$paper->touch($a['id'], '1.4.8-round', 90, true, false);
 assert_true(empty($paper->findByToken($a['token'])['ota_pending']), 'round OTA completes');
 assert_true($paper->roundPrefsFor($paper->findByToken($a['token']))['accent'] === 'purple', 'settings survive OTA');
 
@@ -264,8 +273,13 @@ assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src
 assert_true(str_contains((string) file_get_contents($repo . '/public/assets/style.css'), '.round-lock.is-both .round-logo { width: 46px; height: 46px; }'), 'lock preview shows the larger both-mode logo');
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/wifi.cpp'), 'Enter network name'), 'travel Wi-Fi can take a typed network');
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/extras.cpp'), 'buildCameras'), 'round can glance at a camera');
+assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/model.cpp'), 'home_colour'), 'round colour picker sends a colour');
+assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/model.cpp'), 'home_kelvin'), 'round warmth slider sends a colour temperature');
+assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/extras.cpp'), 'Saturation'), 'round colour screen has a saturation slider');
+assert_true(str_contains((string) file_get_contents($repo . '/public/index.php'), 'round-accent-custom'), 'round settings include an accent colour picker');
+assert_true(str_contains((string) file_get_contents($repo . '/public/index.php'), 'Hold a colour light'), 'light level hint mentions colour lights');
 assert_true(str_contains((string) file_get_contents($repo . '/public/assets/app.js'), 'round_find'), 'panel can locate a round');
-$paper->touch($a['id'], '1.4.7-round', 90, true, false);
+$paper->touch($a['id'], '1.4.8-round', 90, true, false);
 $night = $paper->roundNightHours($paper->findByToken($a['token']));
 if ($night) {
     $warned = $paper->requestRoundFind($a['id']);
@@ -278,5 +292,57 @@ assert_true(($findStatus['round_find'] ?? false) === true, 'compact asks the rou
 $paper->clearRoundFind($a['id']);
 $cleared = $paper->compactStatus('round', $paper->findByToken($a['token']));
 assert_true(empty($cleared['round_find']), 'locate clears after the round answers');
+
+file_put_contents($root . '/data/home.json', json_encode([
+    'names' => [],
+    'room_defs' => [],
+    'rooms' => [],
+    'group_defs' => [],
+    'groups' => [],
+    'scenes' => [],
+    'paper' => ['round-house' => ['2:1', '3:1', 'unifi:light:yard']],
+    'hidden' => [],
+    'device_order' => [],
+    'last_devices' => [
+        [
+            'id' => '2:1',
+            'name' => 'Lamp',
+            'kind' => 'light',
+            'on' => true,
+            'brightness' => 55,
+            'dimmable' => true,
+            'colorable' => true,
+            'color_hex' => '#3366ff',
+        ],
+        [
+            'id' => '3:1',
+            'name' => 'Strip',
+            'kind' => 'light',
+            'on' => true,
+            'brightness' => 30,
+            'dimmable' => true,
+            'color_ct' => true,
+            'color_temp' => 3200,
+            'color_temp_min' => 2200,
+            'color_temp_max' => 5000,
+        ],
+        [
+            'id' => 'unifi:light:yard',
+            'name' => 'Yard',
+            'kind' => 'light',
+            'source' => 'unifi',
+            'on' => true,
+            'colorable' => true,
+            'color_hex' => '#ffffff',
+        ],
+    ],
+], JSON_UNESCAPED_SLASHES));
+$house = [];
+foreach ((new YarboHome($root))->paperItems('round-house') as $row) {
+    $house[$row['id']] = $row;
+}
+assert_true(($house['2:1']['colorable'] ?? false) === true && ($house['2:1']['color_hex'] ?? '') === '#3366ff', 'companion house includes colour lights');
+assert_true(($house['3:1']['color_ct'] ?? false) === true && ($house['3:1']['color_temp'] ?? 0) === 3200, 'companion house includes colour temperature');
+assert_true(empty($house['unifi:light:yard']['colorable']) && empty($house['unifi:light:yard']['color_hex']), 'unifi lights stay without a colour picker');
 
 echo "test_round_companion.php ok\n";

@@ -291,6 +291,13 @@ ApplyResult applyStatus(Model &m, const char *json, size_t len)
         }
         h.brightness = o["brightness"].isNull() ? -1 : clampi(num(o["brightness"], -1), 0, 100);
         h.dimmable = flag(o["dimmable"], false);
+        h.colorable = flag(o["colorable"], false);
+        h.colorCt = flag(o["color_ct"], false);
+        h.colorHex = raw(o["color_hex"]);
+        h.colorTemp = o["color_temp"].isNull() ? -1 : num(o["color_temp"], -1);
+        h.colorTempMin = o["color_temp_min"].isNull() ? 2000 : num(o["color_temp_min"], 2000);
+        h.colorTempMax = o["color_temp_max"].isNull() ? 6500 : num(o["color_temp_max"], 6500);
+        if (h.colorTempMax < h.colorTempMin) std::swap(h.colorTempMin, h.colorTempMax);
         h.watts = o["power_w"].isNull() ? -1 : o["power_w"].as<float>();
         h.openPct = o["open_pct"].isNull() ? -1 : clampi(num(o["open_pct"], -1), 0, 100);
         h.input = raw(o["input"]);
@@ -576,6 +583,24 @@ std::string level(const std::string &id, int brightness)
     base(doc, "home_level");
     doc["home_id"] = id;
     doc["brightness"] = brightness;
+    return dump(doc);
+}
+
+std::string colour(const std::string &id, const std::string &hex)
+{
+    JsonDocument doc;
+    base(doc, "home_colour");
+    doc["home_id"] = id;
+    doc["hex"] = hex;
+    return dump(doc);
+}
+
+std::string kelvin(const std::string &id, int kelvin)
+{
+    JsonDocument doc;
+    base(doc, "home_kelvin");
+    doc["home_id"] = id;
+    doc["kelvin"] = kelvin;
     return dump(doc);
 }
 

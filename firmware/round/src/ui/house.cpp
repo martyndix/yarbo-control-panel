@@ -63,14 +63,16 @@ void buildHouse(Ui::Impl &u)
         std::string right = h.on ? "On" : "Off";
         if (!scene && m.prefs.featLightLevel && (h.dimmable || h.brightness >= 0) && h.brightness >= 0) {
             right = h.on ? std::to_string(h.brightness) + "%" : "Off";
-            sub = "Hold for level";
         }
+        if (!scene && m.prefs.featLightLevel && h.colorable) sub = "Hold for colour";
+        else if (!scene && m.prefs.featLightLevel && h.colorCt) sub = "Hold for warmth";
+        else if (!scene && m.prefs.featLightLevel && (h.dimmable || h.brightness >= 0)) sub = "Hold for level";
         if (!scene && m.prefs.featPlugWatts && h.watts >= 0) {
             char watts[16];
             snprintf(watts, sizeof watts, h.watts >= 10 ? "%.0f W" : "%.1f W", h.watts);
             sub = watts;
         }
-        bool canLevel = !scene && m.prefs.featLightLevel && (h.dimmable || h.brightness >= 0);
+        bool canLevel = !scene && m.prefs.featLightLevel && (h.dimmable || h.brightness >= 0 || h.colorable || h.colorCt);
         row(u, l, scene ? I_SPARK : I_BULB, h.name, sub, right, h.on, u.th.accent, [p, item]() {
             Model *mm = &p->m;
             std::string id = item.id;

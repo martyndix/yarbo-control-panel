@@ -80,6 +80,12 @@ struct HomeItem {
     bool muteKnown = false;
     int brightness = -1;
     bool dimmable = false;
+    bool colorable = false;
+    bool colorCt = false;
+    std::string colorHex;
+    int colorTemp = -1;
+    int colorTempMin = 2000;
+    int colorTempMax = 6500;
     float watts = -1;
     int openPct = -1;
     std::string input;
@@ -202,6 +208,8 @@ std::string simple(const char *command, const char *key = nullptr, const std::st
 std::string home(const HomeItem &item);
 std::string tv(const std::string &id, const char *action, int volume = -1, const std::string &input = "");
 std::string level(const std::string &id, int brightness);
+std::string colour(const std::string &id, const std::string &hex);
+std::string kelvin(const std::string &id, int kelvin);
 std::string cover(const std::string &id, const char *action, int openPct = -1);
 std::string radioPlay(const std::string &station, int volume);
 std::string radioVolume(int volume);

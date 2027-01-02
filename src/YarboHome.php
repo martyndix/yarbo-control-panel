@@ -7278,6 +7278,11 @@ final class YarboHome
                 'color_hex' => (string) ($row['color_hex'] ?? ''),
                 'available' => (bool) ($row['available'] ?? true),
             ];
+            foreach (['color_temp', 'color_temp_min', 'color_temp_max'] as $kelvinKey) {
+                if (isset($row[$kelvinKey]) && is_numeric($row[$kelvinKey])) {
+                    $slim[$kelvinKey] = (int) $row[$kelvinKey];
+                }
+            }
             $kind = strtolower((string) ($row['kind'] ?? ''));
             if ($kind === self::KIND_HEATER || YarboMatterFabric::nameLooksHeater((string) ($row['name'] ?? '') . ' ' . (string) ($row['product'] ?? ''))) {
                 $slim['has_thermostat'] = (bool) ($row['has_thermostat'] ?? false)
@@ -8355,7 +8360,7 @@ final class YarboHome
                 $row['input'] = (string) ($item['input'] ?? '');
                 $row['input_name'] = (string) ($item['input_name'] ?? '');
             }
-            foreach (['brightness', 'dimmable', 'power_w', 'open_pct'] as $extra) {
+            foreach (['brightness', 'dimmable', 'power_w', 'open_pct', 'colorable', 'color_ct', 'color_hex', 'color_temp', 'color_temp_min', 'color_temp_max'] as $extra) {
                 if (array_key_exists($extra, $item)) {
                     $row[$extra] = $item[$extra];
                 }
@@ -9045,6 +9050,32 @@ final class YarboHome
         }
         if (isset($device['open_pct']) && is_numeric($device['open_pct'])) {
             $item['open_pct'] = max(0, min(100, (int) $device['open_pct']));
+        }
+        $isUnifi = YarboUnifi::isHomeId($id) || strtolower((string) ($device['source'] ?? '')) === YarboUnifi::SOURCE;
+        $isLight = self::isRoomLight($device) && !$isUnifi;
+        $colorable = $isLight && (
+            !empty($device['colorable'])
+            || !empty($device['color_hs'])
+            || !empty($device['color_xy'])
+        );
+        if ($colorable) {
+            $item['colorable'] = true;
+            $hex = $this->normalizeHex((string) ($device['color_hex'] ?? ''));
+            if ($hex !== null) {
+                $item['color_hex'] = $hex;
+            }
+        }
+        if ($isLight && !empty($device['color_ct'])) {
+            $item['color_ct'] = true;
+            if (isset($device['color_temp']) && is_numeric($device['color_temp'])) {
+                $item['color_temp'] = (int) $device['color_temp'];
+            }
+            $item['color_temp_min'] = isset($device['color_temp_min']) && is_numeric($device['color_temp_min'])
+                ? (int) $device['color_temp_min']
+                : 2000;
+            $item['color_temp_max'] = isset($device['color_temp_max']) && is_numeric($device['color_temp_max'])
+                ? (int) $device['color_temp_max']
+                : 6500;
         }
 
         return $item;

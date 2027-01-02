@@ -1,6 +1,6 @@
 # Round AMOLED companion
 
-Firmware `1.4.7-round` for the **Waveshare ESP32-S3-Touch-AMOLED-1.75** and the cased **1.75C**. It gives the same features as [PaperMono](papermono.md) in an interface designed for a round screen.
+Firmware `1.4.8-round` for the **Waveshare ESP32-S3-Touch-AMOLED-1.75** and the cased **1.75C**. It gives the same features as [PaperMono](papermono.md) in an interface designed for a round screen.
 
 | | |
 | --- | --- |
@@ -49,7 +49,7 @@ Each Round device has its own settings. Choose it under **Round settings**, or c
 
 | Group | Options |
 | --- | --- |
-| **Display** | Brightness, screen-off timeout, lock timeout, rotation, lock-screen content, lift to wake, accent colour |
+| **Display** | Brightness, screen-off timeout, lock timeout, rotation, lock-screen content, lift to wake, accent colour (a saved preset, or any colour from the picker) |
 | **Menu** | Which items show, their order and labels, and the page opened after unlocking |
 | **Features** | Each extra control can be turned on or off and customised for that Round. See Features below |
 | **Sound** | Volume, touch clicks, and staying quiet during night and quiet hours |
@@ -62,7 +62,7 @@ Round firmware `1.4.4-round` reads these from the chosen Round's settings. House
 
 | Feature | What it does |
 | --- | --- |
-| **Light level** | Tap a light to switch it. Hold a dimmable light to set the level |
+| **Light level** | Tap a light to switch it. Hold a dimmable light to set the level. Hold a colour light to pick a colour, or a colour-temperature light to slide warm to cool |
 | **TV input** | The TV screen lists the inputs the Hisense reports |
 | **Radio on this speaker** | Pick a station, set this speaker's volume, and play |
 | **Weather on the lock screen** | Outside temperature in Celsius or Fahrenheit, from the Home location |

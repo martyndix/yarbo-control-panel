@@ -16691,6 +16691,20 @@ function applyPaperMonoKindUi(dashboard) {
 }
 
 const ROUND_ACCENTS = { mint: '#3ee0a8', blue: '#4da3ff', purple: '#b48cff', amber: '#ffb84d', coral: '#ff7a6b', white: '#f2f2f2' };
+
+function roundAccentHex(accent) {
+    if (ROUND_ACCENTS[accent]) return ROUND_ACCENTS[accent];
+    if (/^#[0-9a-f]{6}$/i.test(String(accent || ''))) return String(accent).toLowerCase();
+    return ROUND_ACCENTS.mint;
+}
+
+function roundAccentFromPicker(hex) {
+    const value = String(hex || '').toLowerCase();
+    for (const [name, preset] of Object.entries(ROUND_ACCENTS)) {
+        if (preset === value) return name;
+    }
+    return value;
+}
 const ROUND_ALERT_COLORS = { red: '#ff4b4b', green: '#3ddc84', blue: '#4d8dff', yellow: '#ffd43b', cyan: '#35d6e8', magenta: '#e15cff', white: '#f5f5f5' };
 const ROUND_MENU = {
     robots: ['Robots', '<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 8V5"/><circle cx="9.5" cy="13" r="1"/><circle cx="14.5" cy="13" r="1"/>', 'Yarbo 76%'],
@@ -16794,6 +16808,15 @@ function fillRoundForm() {
         else el.value = String(roundPrefs[key] ?? '');
     });
     form.querySelectorAll('input[name="round-accent"]').forEach((el) => { el.checked = el.value === roundPrefs.accent; });
+    const customAccent = document.getElementById('round-accent-custom');
+    if (customAccent) {
+        const hex = roundAccentHex(roundPrefs.accent);
+        customAccent.value = hex;
+        customAccent.closest('.round-accent-custom')?.classList.toggle('is-picked', !ROUND_ACCENTS[roundPrefs.accent]);
+        const swatch = customAccent.nextElementSibling;
+        if (swatch && !ROUND_ACCENTS[roundPrefs.accent]) swatch.style.background = hex;
+        else if (swatch) swatch.style.background = '';
+    }
     const replies = document.getElementById('round-quick-replies');
     if (replies) replies.value = (roundPrefs.quick_replies || []).join('\n');
     fillRoundChoices(paperMonoDashboardCache);
@@ -16917,7 +16940,7 @@ function renderRoundPreview() {
     if (!el || !roundPrefs) return;
     const p = roundPrefs;
     document.querySelectorAll('[data-round-out]').forEach((o) => { o.textContent = `${p[o.dataset.roundOut]}%`; });
-    const accent = ROUND_ACCENTS[p.accent] || ROUND_ACCENTS.mint;
+    const accent = roundAccentHex(p.accent);
     el.style.setProperty('--round-accent', accent);
     el.style.transform = `rotate(${Number(p.rotation) || 0}deg)`;
     let brightness = Number(p.brightness) || 70;
@@ -16997,6 +17020,15 @@ function onRoundInput(event) {
         if (key.startsWith('feat_') || key === 'night_clock_follow') syncRoundFeatureCards();
     } else if (t.name === 'round-accent') {
         roundPrefs.accent = t.value;
+        const customAccent = document.getElementById('round-accent-custom');
+        customAccent?.closest('.round-accent-custom')?.classList.remove('is-picked');
+        if (customAccent?.nextElementSibling) customAccent.nextElementSibling.style.background = '';
+    } else if (t.id === 'round-accent-custom') {
+        roundPrefs.accent = roundAccentFromPicker(t.value);
+        const custom = !ROUND_ACCENTS[roundPrefs.accent];
+        document.querySelectorAll('input[name="round-accent"]').forEach((el) => { el.checked = el.value === roundPrefs.accent; });
+        t.closest('.round-accent-custom')?.classList.toggle('is-picked', custom);
+        if (t.nextElementSibling) t.nextElementSibling.style.background = custom ? roundAccentHex(roundPrefs.accent) : '';
     } else if (t.dataset.roundVisible) {
         roundPrefs.menu_visible = { ...roundPrefs.menu_visible, [t.dataset.roundVisible]: t.checked };
         roundView = 'menu';

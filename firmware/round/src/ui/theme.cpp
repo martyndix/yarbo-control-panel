@@ -1,6 +1,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "icons.h"
 #include "ui_internal.h"
@@ -30,6 +31,13 @@ uint32_t accentHex(const std::string &n)
     if (n == "amber") return 0xFFB84D;
     if (n == "coral") return 0xFF7A6B;
     if (n == "white") return 0xF2F2F2;
+    const char *p = n.c_str();
+    if (*p == '#') p++;
+    if (strlen(p) == 6) {
+        char *end = nullptr;
+        unsigned long v = strtoul(p, &end, 16);
+        if (end && *end == 0) return (uint32_t) v;
+    }
     return 0x3EE0A8;
 }
 

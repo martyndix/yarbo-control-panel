@@ -2075,6 +2075,9 @@ h2 .info-tip-btn,
 .round-accent span { display: block; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--border); }
 .round-accent input:checked + span { outline: 2px solid var(--text); outline-offset: 2px; }
 .round-accent input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.round-accent-custom input[type="color"] { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; border: 0; padding: 0; cursor: pointer; }
+.round-accent-custom span { background: conic-gradient(#ff4d4d, #ffd43b, #3ddc84, #4d8dff, #b48cff, #ff4d4d); }
+.round-accent-custom.is-picked span { outline: 2px solid var(--text); outline-offset: 2px; }
 
 @media (max-width: 900px) {
     .round-layout { grid-template-columns: minmax(0, 1fr); }
