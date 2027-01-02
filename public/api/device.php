@@ -222,6 +222,7 @@ if ($method === 'GET' && $action === 'logo') {
         device_touch_seen($devices, $logoDevice);
         $logoKind = $devices->deviceKind($logoDevice);
     }
+    $devices->prepareLogoForDevice();
     if ($logoKind === YarboPaperDevice::KIND_ROUND && ($_GET['format'] ?? '') === 'rgb565') {
         $pixels = $devices->roundLogoPixels();
         if ($pixels === null) {
@@ -233,7 +234,6 @@ if ($method === 'GET' && $action === 'logo') {
         echo $pixels;
         exit;
     }
-    $devices->prepareLogoForDevice();
     $path = $devices->logoPathForKind($logoKind);
     if (!is_file($path)) {
         json_response(['ok' => false, 'error' => 'No logo uploaded'], 404);

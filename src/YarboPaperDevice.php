@@ -6,6 +6,7 @@ namespace Yarbo;
 
 require_once __DIR__ . '/YarboPaperRemote.php';
 require_once __DIR__ . '/YarboPngPixels.php';
+require_once __DIR__ . '/YarboLogoImage.php';
 
 /**
  * Paper companion devices: pairing tokens, compact status, USB flash.
@@ -23,7 +24,7 @@ final class YarboPaperDevice
     public const MENU_LABEL_MAX = 20;
     public const FIRMWARE_VERSION_COLOR = '0.2.31-colour';
     public const FIRMWARE_VERSION_ROUND = '1.4.6-round';
-    public const ROUND_LOGO_EDGE = 160;
+    public const ROUND_LOGO_EDGE = YarboLogoImage::ROUND_MAX_W;
     public const ROUND_QUICK_REPLIES_MAX = 6;
     public const ROUND_QUICK_REPLY_CHARS = 60;
     public const OTA_ONLINE_MONO_S = 120;
@@ -34,7 +35,7 @@ final class YarboPaperDevice
     public const MESSAGE_CHARS = 180;
     public const MESSAGE_TTL_S = 604800;
     public const COMPACT_INBOX = 8;
-    public const LOGO_MAX_EDGE = 160;
+    public const LOGO_MAX_EDGE = YarboLogoImage::PAPER_EDGE;
     public const LOGO_MAX_UPLOAD_BYTES = 2097152;
     private const PLANS_CACHE_TTL_S = 300;
     public const FIRMWARE_RELATIVE = 'firmware/papermono/.pio/build/papermono/firmware.bin';
@@ -755,13 +756,16 @@ final class YarboPaperDevice
      */
     public function saveLogoBytes(string $raw): array
     {
-        $saved = $this->writeLogoPng($raw);
+        $ready = YarboLogoImage::prepare($raw);
+        if (($ready['ok'] ?? false) !== true) {
+            return ['ok' => false, 'error' => (string) ($ready['error'] ?? 'Could not save the logo.')];
+        }
+        $saved = $this->writePreparedLogo($ready);
         if ($saved !== null) {
             return ['ok' => false, 'error' => $saved];
         }
-        $this->writeRoundLogoPng($raw);
 
-        return ['ok' => true, 'message' => 'Logo saved. The tablet picks it up on the next poll.'] + $this->logoPublicView();
+        return ['ok' => true, 'message' => YarboLogoImage::savedMessage($ready)] + $this->logoPublicView();
     }
 
     public function roundLogoPath(): string
@@ -790,42 +794,48 @@ final class YarboPaperDevice
         return is_string($hash) ? $hash : '';
     }
 
-    private function writeRoundLogoPng(string $raw): void
+    /**
+     * @param array<string, mixed> $ready
+     * @return ?string error
+     */
+    private function writePreparedLogo(array $ready): ?string
     {
-        $path = $this->roundLogoPath();
+        $paper = (string) ($ready['paper_png'] ?? '');
+        $round = (string) ($ready['round_png'] ?? '');
+        if ($paper === '' || $round === '') {
+            return 'Could not save the logo.';
+        }
+        if (!$this->replaceLogoFile($this->logoPath(), $paper)) {
+            return 'Could not save the logo.';
+        }
+        if (!$this->replaceLogoFile($this->roundLogoPath(), $round)) {
+            return 'Could not save the Round logo.';
+        }
+
+        return null;
+    }
+
+    private function replaceLogoFile(string $path, string $png): bool
+    {
         if (is_file($path)) {
-            @unlink($path);
-        }
-        if (!function_exists('imagecreatefromstring')) {
-            if (str_starts_with($raw, "\x89PNG\r\n\x1a\n")) {
-                @file_put_contents($path, $raw);
+            $current = file_get_contents($path);
+            if (is_string($current) && hash('sha256', $current) === hash('sha256', $png)) {
+                return true;
             }
+        }
+        $tmp = $path . '.tmp';
+        if (file_put_contents($tmp, $png) === false) {
+            @unlink($tmp);
 
-            return;
+            return false;
         }
-        $src = @imagecreatefromstring($raw);
-        if ($src === false) {
-            return;
-        }
-        $sw = imagesx($src);
-        $sh = imagesy($src);
-        $box = self::ROUND_LOGO_EDGE;
-        $scale = min($box / max(1, $sw), $box / max(1, $sh));
-        $dw = max(1, (int) round($sw * $scale));
-        $dh = max(1, (int) round($sh * $scale));
-        $dst = imagecreatetruecolor($box, $box);
-        if ($dst === false) {
-            imagedestroy($src);
+        if (!@rename($tmp, $path)) {
+            @unlink($tmp);
 
-            return;
+            return false;
         }
-        imagealphablending($dst, false);
-        imagesavealpha($dst, true);
-        imagefilledrectangle($dst, 0, 0, $box - 1, $box - 1, imagecolorallocatealpha($dst, 0, 0, 0, 127));
-        imagecopyresampled($dst, $src, intdiv($box - $dw, 2), intdiv($box - $dh, 2), 0, 0, $dw, $dh, $sw, $sh);
-        imagedestroy($src);
-        imagepng($dst, $path, 6);
-        imagedestroy($dst);
+
+        return true;
     }
 
     /**
@@ -885,67 +895,25 @@ final class YarboPaperDevice
         return ['ok' => true, 'message' => 'Logo removed.'] + $this->logoPublicView();
     }
 
-    /**
-     * @return ?string error
-     */
-    private function writeLogoPng(string $raw): ?string
-    {
-        if (function_exists('imagecreatefromstring')) {
-            $src = @imagecreatefromstring($raw);
-            if ($src === false) {
-                return 'Use a PNG or JPEG image.';
-            }
-            $sw = imagesx($src);
-            $sh = imagesy($src);
-            if ($sw < 1 || $sh < 1) {
-                imagedestroy($src);
-
-                return 'That image has no size.';
-            }
-            $scale = min(1.0, self::LOGO_MAX_EDGE / max($sw, $sh));
-            $dw = max(1, (int) round($sw * $scale));
-            $dh = max(1, (int) round($sh * $scale));
-            $box = self::LOGO_MAX_EDGE;
-            $dst = imagecreatetruecolor($box, $box);
-            if ($dst === false) {
-                imagedestroy($src);
-
-                return 'Could not resize the logo.';
-            }
-            imagealphablending($dst, true);
-            $white = imagecolorallocate($dst, 255, 255, 255);
-            imagefilledrectangle($dst, 0, 0, $box, $box, $white);
-            $ox = (int) floor(($box - $dw) / 2);
-            $oy = (int) floor(($box - $dh) / 2);
-            imagecopyresampled($dst, $src, $ox, $oy, 0, 0, $dw, $dh, $sw, $sh);
-            imagedestroy($src);
-            imagesavealpha($dst, false);
-            $ok = imagepng($dst, $this->logoPath(), 6);
-            imagedestroy($dst);
-
-            return $ok ? null : 'Could not save the logo.';
-        }
-        if (!str_starts_with($raw, "\x89PNG\r\n\x1a\n")) {
-            return 'This PHP has no GD. Upload a PNG (max 200 KB).';
-        }
-        if (strlen($raw) > 204800) {
-            return 'This PHP has no GD. Upload a PNG of 200 KB or less.';
-        }
-
-        return file_put_contents($this->logoPath(), $raw) !== false ? null : 'Could not save the logo.';
-    }
-
     public function prepareLogoForDevice(): void
     {
-        $path = $this->logoPath();
-        if (!is_file($path) || filesize($path) < 8) {
+        $paperPath = $this->logoPath();
+        if (is_file($paperPath) && filesize($paperPath) >= 8) {
+            $raw = file_get_contents($paperPath);
+            $ready = is_string($raw) && $raw !== '' ? YarboLogoImage::prepare($raw) : ['ok' => false];
+            if (($ready['ok'] ?? false) === true) {
+                $this->replaceLogoFile($paperPath, (string) $ready['paper_png']);
+            }
+        }
+        $roundPath = $this->roundLogoPath();
+        if (!is_file($roundPath) || filesize($roundPath) < 8) {
             return;
         }
-        $raw = file_get_contents($path);
-        if (!is_string($raw) || $raw === '') {
-            return;
+        $raw = file_get_contents($roundPath);
+        $ready = is_string($raw) && $raw !== '' ? YarboLogoImage::prepare($raw) : ['ok' => false];
+        if (($ready['ok'] ?? false) === true) {
+            $this->replaceLogoFile($roundPath, (string) $ready['round_png']);
         }
-        $this->writeLogoPng($raw);
     }
 
     /**

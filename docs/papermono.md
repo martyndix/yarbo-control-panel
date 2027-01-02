@@ -38,7 +38,7 @@ Home and extra-page mocks (not photos of a flashed unit):
 ## What it shows
 
 - **Home / Status / Health / Plans:** Yarbo robot tiles. Tapping Yarbo opens **Home** (Stop / Dock / Pause / **PLANS**). **PLANS** uses a Lymow-style layout: battery %, status (Mowing / Heading home / On dock / Idle…), charge line, **START / DOCK / STOP**, fourteen plan chips per page (two columns, seven rows) with **PREV / NEXT**. When rain is detected it shows a note and START is inactive. Firmware **0.1.97**. Hidden when the Yarbo module is off in Settings.
-- Optional **lock-screen logo** (Settings → Companions). Same image on Paper Colour. A PNG or JPEG is flattened onto white and the tablet downloads it on the next poll.
+- Optional **lock-screen logo** (Settings → Companions). Same image on Paper Colour. The panel measures the PNG or JPEG, trims empty margins, flattens it onto white, and scales the artwork to a 240×240 image. The tablet downloads it on the next poll.
 - Top line is the current module. Unlocked pages use the **same name as the menu button** (so a renamed NOTE is the title on that page). Device name and firmware stay on the lock screen and the powered-off card. A **MENU** chip under the brand opens the page grid; a black blob on that chip means unread mail.
 - **Note:** live 3×15 Vestaboard plus **YARBO / POWER / LYMOW / ALL / WEATHER** view buttons on the same page. Writes the Note when it is enabled; the lock screen still previews the same grid if you chose Vestaboard there. During night or quiet hours the grid matches the physical Note, the page says **NIGHT MODE** or **QUIET MODE**, and the view buttons stay locked (app messages from the Vestaboard phone app still take over). Firmware **0.1.98**.
 - **Powerwall:** house battery, solar, and draw.

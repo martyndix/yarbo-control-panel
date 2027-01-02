@@ -187,11 +187,10 @@ assert_true($paper->logoPathForKind('papermono') === $paper->logoPath(), 'mono l
 $pixels = $paper->roundLogoPixels();
 assert_true(is_string($pixels) && str_starts_with($pixels, 'RLG1'), 'rgb565 header');
 $size = unpack('vw/vh', substr($pixels, 4, 4));
-assert_true($size['w'] === 160 && $size['h'] === 160, 'logo scaled to 160');
-assert_true(strlen($pixels) === 8 + 160 * 160 * 2, 'rgb565 length');
-$at = static fn (int $x, int $y): int => unpack('v', substr($pixels, 8 + ($y * 160 + $x) * 2, 2))[1];
-assert_true($at(10, 80) === 0, 'transparent pixels become black');
-assert_true($at(150, 80) === 0xF800, 'opaque pixels keep colour');
+assert_true($size['w'] === 54 && $size['h'] === 108, 'round logo trimmed and fitted to the lock screen');
+assert_true(strlen($pixels) === 8 + 54 * 108 * 2, 'rgb565 length');
+$at = static fn (int $x, int $y): int => unpack('v', substr($pixels, 8 + ($y * 54 + $x) * 2, 2))[1];
+assert_true($at(2, 54) === 0xF800 && $at(51, 54) === 0xF800, 'trimmed artwork keeps colour');
 $withLogo = $compact->invoke($paper, null, false, $paper->findByToken($a['token']));
 assert_true($withLogo['logo_hash'] === $paper->logoHashForKind('round') && $withLogo['logo_set'] === true, 'round logo hash');
 unlink($paper->roundLogoPath());

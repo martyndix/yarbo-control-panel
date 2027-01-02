@@ -1836,7 +1836,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                 <span class="label">Header logo</span>
                                 <input type="file" id="papermono-logo" name="papermono_logo" accept="image/png,image/jpeg,.png,.jpg,.jpeg">
                             </label>
-                            <p class="hint">One PNG or JPEG for every companion. On e-paper it sits large in the top-right of every page, and on the lock screen when you choose Logo or Both. Round keeps the transparency and shows it on its black lock screen. Prefer a PNG with a transparent background. Max 2 MB. Re-upload if you already saved a logo, then reflash the tablet.</p>
+                            <p class="hint">One PNG or JPEG for every companion. The panel measures the upload, trims empty margins, and scales the artwork to the lock screens. E-paper gets a 240×240 image. Round keeps transparency and gets a logo up to 200×108. Prefer a PNG with a transparent background. Max 2 MB. The tablet picks up a saved logo on the next poll.</p>
                             <div class="papermono-logo-row">
                                 <img id="papermono-logo-thumb" class="papermono-logo-thumb hidden" alt="Header logo preview">
                                 <button type="button" class="btn btn-secondary" id="papermono-logo-clear">Remove logo</button>
