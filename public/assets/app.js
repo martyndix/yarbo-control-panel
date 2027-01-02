@@ -295,8 +295,8 @@ const els = {
     hostResourcesTemp: document.getElementById('host-resources-temp'),
     hostResourcesFan: document.getElementById('host-resources-fan'),
     hostResourcesFanStatus: document.getElementById('host-resources-fan-status'),
-    hostResourcesFanFull: document.getElementById('host-resources-fan-full'),
-    hostResourcesFanAuto: document.getElementById('host-resources-fan-auto'),
+    hostResourcesFanSpeed: document.getElementById('host-resources-fan-speed'),
+    hostResourcesFanSpeedLabel: document.getElementById('host-resources-fan-speed-label'),
     hostResourcesFanResult: document.getElementById('host-resources-fan-result'),
     hostResourcesSpare: document.getElementById('host-resources-spare'),
     hostResourcesDetail: document.getElementById('host-resources-detail'),
@@ -3381,6 +3381,19 @@ function formatHealthMs(value) {
 
 let hostResourcesTimer = null;
 let hostResourcesBusy = false;
+let hostFanSpeedBusy = false;
+let hostFanSpeedDragging = false;
+
+function formatHostFanSpeed(speed) {
+    const value = Math.max(0, Math.min(100, Math.round(Number(speed) || 0)));
+    return value === 0 ? 'Auto' : `${value}%`;
+}
+
+function setHostFanSlider(speed) {
+    const value = Math.max(0, Math.min(100, Math.round(Number(speed) || 0)));
+    if (els.hostResourcesFanSpeed) els.hostResourcesFanSpeed.value = String(value);
+    if (els.hostResourcesFanSpeedLabel) els.hostResourcesFanSpeedLabel.textContent = formatHostFanSpeed(value);
+}
 
 function formatHostCpu(host) {
     if (!host) return '—';
@@ -3423,10 +3436,12 @@ function applyHostResources(host) {
     if (els.hostResourcesFan) {
         els.hostResourcesFan.classList.toggle('hidden', !fanFitted);
     }
-    if (els.hostResourcesFanStatus && fanFitted) {
-        const mode = fan.mode === 'full' ? 'Fan is forced to full speed.' : 'Fan is on auto.';
+    if (fanFitted) {
+        const speed = fan.mode === 'manual' ? Math.max(1, Math.min(100, Math.round(Number(fan.speed) || 0))) : 0;
+        const mode = speed === 0 ? 'Fan is on auto.' : `Fan speed is ${speed}%.`;
         const rpm = fan.rpm != null && Number(fan.rpm) > 0 ? ` ${Math.round(Number(fan.rpm))} rpm.` : '';
-        els.hostResourcesFanStatus.textContent = mode + rpm;
+        if (els.hostResourcesFanStatus) els.hostResourcesFanStatus.textContent = mode + rpm;
+        if (!hostFanSpeedDragging && !hostFanSpeedBusy) setHostFanSlider(speed);
     }
     const level = String(host?.level || 'unknown');
     if (els.hostResourcesSpare) {
@@ -3466,36 +3481,39 @@ async function loadHostResources({ silent = false } = {}) {
     }
 }
 
-async function setHostFan(mode, button) {
+async function setHostFanSpeed(speed) {
     const result = els.hostResourcesFanResult;
-    if (button) button.disabled = true;
+    const value = Math.max(0, Math.min(100, Math.round(Number(speed) || 0)));
+    hostFanSpeedBusy = true;
+    setHostFanSlider(value);
     if (result) {
         result.classList.remove('hidden');
-        result.textContent = mode === 'full' ? 'Setting the fan to full speed…' : 'Putting the fan back on auto…';
+        result.textContent = value === 0 ? 'Putting the fan back on auto…' : `Setting the fan to ${value}%…`;
     }
     try {
         const res = await fetchWithTimeout('/api/update.php', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'fan', mode }),
+            body: JSON.stringify({ action: 'fan', speed: value }),
             cache: 'no-store',
         }, 12000);
         const data = await parseJsonResponse(res);
         if (!data?.ok) throw new Error(data?.error || 'Could not change the fan.');
         applyHostResources(data);
-        if (result) result.textContent = data.message || (mode === 'full' ? 'Fan is forced to full speed.' : 'Fan is back on auto.');
+        if (result) result.textContent = data.message || (value === 0 ? 'Fan is back on auto.' : `Fan speed is ${value}%.`);
     } catch (err) {
         await loadHostResources({ silent: true });
         const status = els.hostResourcesFanStatus?.textContent || '';
-        const stayedFull = mode === 'full' && status.startsWith('Fan is forced to full speed.');
-        const stayedAuto = mode === 'auto' && status.startsWith('Fan is on auto.');
+        const stayed = value === 0
+            ? status.startsWith('Fan is on auto.')
+            : status.startsWith(`Fan speed is ${value}%.`);
         if (result) {
-            result.textContent = stayedFull || stayedAuto
-                ? (mode === 'full' ? 'Fan is forced to full speed.' : 'Fan is back on auto.')
+            result.textContent = stayed
+                ? (value === 0 ? 'Fan is back on auto.' : `Fan speed is ${value}%.`)
                 : (err.message || 'Could not change the fan.');
         }
     } finally {
-        if (button) button.disabled = false;
+        hostFanSpeedBusy = false;
     }
 }
 
@@ -24092,8 +24110,20 @@ document.querySelectorAll('input[name="papermono-kind"]').forEach((input) => {
     });
 });
 els.settingsUpdateCheck?.addEventListener('click', (e) => checkPanelUpdates(e.currentTarget));
-els.hostResourcesFanFull?.addEventListener('click', (e) => setHostFan('full', e.currentTarget));
-els.hostResourcesFanAuto?.addEventListener('click', (e) => setHostFan('auto', e.currentTarget));
+els.hostResourcesFanSpeed?.addEventListener('pointerdown', () => {
+    hostFanSpeedDragging = true;
+});
+els.hostResourcesFanSpeed?.addEventListener('input', (e) => {
+    hostFanSpeedDragging = true;
+    setHostFanSlider(e.currentTarget.value);
+});
+els.hostResourcesFanSpeed?.addEventListener('change', (e) => {
+    hostFanSpeedDragging = false;
+    setHostFanSpeed(e.currentTarget.value);
+});
+els.hostResourcesFanSpeed?.addEventListener('pointerup', () => {
+    hostFanSpeedDragging = false;
+});
 els.settingsUpdateViewNotes?.addEventListener('click', (e) => viewReleaseNotes(e.currentTarget));
 els.settingsUpdateRun?.addEventListener('click', (e) => runPanelUpdate(e.currentTarget));
 els.settingsUpdateRollback?.addEventListener('click', (e) => runPanelRollback(e.currentTarget));

@@ -943,6 +943,16 @@ body.modal-open {
     grid-column: 1 / -1;
 }
 
+.host-fan-speed {
+    display: block;
+    margin: 0.4rem 0 0.2rem;
+}
+
+.host-fan-speed input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+}
+
 #host-resources-spare[data-level="ok"],
 #host-resources-detail[data-level="ok"] {
     color: var(--ok, #2f9e44);

@@ -40,7 +40,7 @@ final class YarboHostResources
      *   os: string,
      *   raspberry_pi: bool,
      *   temp_c: float|null,
-     *   fan: array{fitted: bool, mode: string, rpm: int|null}
+     *   fan: array{fitted: bool, mode: string, speed: int, rpm: int|null}
      * }
      */
     public function snapshot(int $cpuSampleMs = 120): array
@@ -83,19 +83,19 @@ final class YarboHostResources
             'os' => $os,
             'raspberry_pi' => $pi,
             'temp_c' => $pi ? $this->piTempC() : null,
-            'fan' => $pi ? $this->fanStatus() : ['fitted' => false, 'mode' => 'auto', 'rpm' => null],
+            'fan' => $pi ? $this->fanStatus() : ['fitted' => false, 'mode' => 'auto', 'speed' => 0, 'rpm' => null],
         ];
     }
 
     /**
-     * Force the Pi fan to full speed, or return it to automatic control.
+     * Set the Pi fan speed. 0 returns it to automatic control.
      *
      * @return array<string, mixed>
      */
-    public function setFan(string $mode): array
+    public function setFanSpeed(int $speed): array
     {
-        if ($mode !== 'full' && $mode !== 'auto') {
-            return ['ok' => false, 'error' => 'Fan mode must be full or auto.'];
+        if ($speed < 0 || $speed > 100) {
+            return ['ok' => false, 'error' => 'Fan speed must be from 0 to 100.'];
         }
         if (!$this->isRaspberryPi()) {
             return ['ok' => false, 'error' => 'Fan control is only available on a Raspberry Pi.'];
@@ -104,7 +104,7 @@ final class YarboHostResources
         if (!$fan['fitted']) {
             return ['ok' => false, 'error' => 'No fan is fitted on this Pi.'];
         }
-        $result = $this->runFanHelper($mode);
+        $result = $this->runFanHelper((string) $speed);
         if (($result['code'] ?? 1) !== 0) {
             $output = trim((string) ($result['output'] ?? ''));
             $error = $output !== '' ? $output : 'Could not change the fan.';
@@ -115,17 +115,21 @@ final class YarboHostResources
             return ['ok' => false, 'error' => $error];
         }
         $snapshot = $this->snapshot(120);
-        $actual = (string) ($snapshot['fan']['mode'] ?? '');
-        if ($actual !== $mode) {
+        $actualSpeed = (int) ($snapshot['fan']['speed'] ?? -1);
+        $actualMode = (string) ($snapshot['fan']['mode'] ?? '');
+        $matched = $speed === 0
+            ? $actualMode === 'auto'
+            : $actualMode === 'manual' && abs($actualSpeed - $speed) <= 1;
+        if (!$matched) {
             $snapshot['ok'] = false;
-            $snapshot['error'] = $mode === 'full'
-                ? 'The fan did not stay at full speed.'
-                : 'The fan did not return to auto.';
+            $snapshot['error'] = $speed === 0
+                ? 'The fan did not return to auto.'
+                : 'The fan did not stay at that speed.';
 
             return $snapshot;
         }
         $snapshot['ok'] = true;
-        $snapshot['message'] = $mode === 'full' ? 'Fan is forced to full speed.' : 'Fan is back on auto.';
+        $snapshot['message'] = $speed === 0 ? 'Fan is back on auto.' : 'Fan speed is ' . $speed . '%.';
 
         return $snapshot;
     }
@@ -475,13 +479,13 @@ final class YarboHostResources
     }
 
     /**
-     * @return array{fitted: bool, mode: string, rpm: int|null, pwm: string, enable: string, cooling: string, cooling_max: string}
+     * @return array{fitted: bool, mode: string, speed: int, rpm: int|null}
      */
     private function fanStatus(): array
     {
         $found = $this->findFan();
         if ($found === null) {
-            return ['fitted' => false, 'mode' => 'auto', 'rpm' => null];
+            return ['fitted' => false, 'mode' => 'auto', 'speed' => 0, 'rpm' => null];
         }
         $rpm = null;
         if ($found['rpm'] !== '' && is_readable($found['rpm'])) {
@@ -491,6 +495,7 @@ final class YarboHostResources
             }
         }
         $mode = 'auto';
+        $speed = 0;
         $enable = '';
         if ($found['enable'] !== '' && is_readable($found['enable'])) {
             $enable = trim((string) @file_get_contents($found['enable']));
@@ -502,13 +507,19 @@ final class YarboHostResources
                 $pwm = (int) $rawPwm;
             }
         }
+        $saved = $this->savedFanSpeed();
         // The mode file alone is not enough. The Pi temperature control can
-        // pull the fan back while that file still says full.
-        if ($this->fanHolding() || ($enable === '1' && $pwm !== null && $pwm >= 250)) {
-            $mode = 'full';
+        // pull the fan back while that file still asks for a manual speed.
+        if ($this->fanHolding() || $enable === '1') {
+            $mode = 'manual';
+            if ($saved !== null) {
+                $speed = $saved;
+            } elseif ($pwm !== null) {
+                $speed = (int) round($pwm * 100 / 255);
+            }
         }
 
-        return ['fitted' => true, 'mode' => $mode, 'rpm' => $rpm];
+        return ['fitted' => true, 'mode' => $mode, 'speed' => $speed, 'rpm' => $rpm];
     }
 
     /**
@@ -629,6 +640,26 @@ final class YarboHostResources
     private function fanRunDir(): string
     {
         return $this->sysRoot === '' ? '/run' : rtrim($this->sysRoot, '/') . '/run';
+    }
+
+    private function savedFanSpeed(): ?int
+    {
+        $modeFile = $this->fanRunDir() . '/yarbo-pi-fan-mode';
+        if (!is_readable($modeFile)) {
+            return null;
+        }
+        $saved = trim((string) @file_get_contents($modeFile));
+        if ($saved === 'full') {
+            return 100;
+        }
+        if ($saved !== '' && ctype_digit($saved)) {
+            $speed = (int) $saved;
+            if ($speed >= 1 && $speed <= 100) {
+                return $speed;
+            }
+        }
+
+        return null;
     }
 
     private function fanHolding(): bool

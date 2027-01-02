@@ -2832,7 +2832,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                 <span id="settings-update-callout-text"></span>
                             </div>
                             <h3 class="settings-subtitle">Host resources</h3>
-                            <p class="hint">CPU and RAM on this Pi (or Mac). Shows whether there is enough spare capacity for Matter, cameras, Homebridge, and updates. A Raspberry Pi also shows its temperature, and fan buttons when a fan is fitted.</p>
+                            <p class="hint">CPU and RAM on this Pi (or Mac). Shows whether there is enough spare capacity for Matter, cameras, Homebridge, and updates. A Raspberry Pi also shows its temperature, and a fan speed slider when a fan is fitted.</p>
                             <div class="diagnostics-grid" id="settings-host-resources" aria-live="polite">
                                 <div class="stat">
                                     <span class="label">CPU</span>
@@ -2853,10 +2853,11 @@ $config = require dirname(__DIR__) . '/config.php';
                             </div>
                             <div id="host-resources-fan" class="hidden">
                                 <p id="host-resources-fan-status" class="hint" role="status"></p>
-                                <div class="settings-update-actions">
-                                    <button type="button" class="btn" id="host-resources-fan-full">Fan full speed</button>
-                                    <button type="button" class="btn btn-secondary" id="host-resources-fan-auto">Fan auto</button>
-                                </div>
+                                <label class="settings-field host-fan-speed">
+                                    <span class="label">Fan speed <output id="host-resources-fan-speed-label">Auto</output></span>
+                                    <input type="range" id="host-resources-fan-speed" min="0" max="100" step="1" value="0" aria-label="Fan speed">
+                                </label>
+                                <p class="hint">0 is automatic. 100 is the fan’s normal full speed.</p>
                                 <p id="host-resources-fan-result" class="hint hidden" role="status"></p>
                             </div>
                             <p id="host-resources-detail" class="hint" role="status">Checking host resources…</p>

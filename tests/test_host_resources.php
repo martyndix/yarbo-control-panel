@@ -42,14 +42,16 @@ assert_true(str_contains($html, 'host-resources-cpu'), 'cpu element');
 assert_true(str_contains($html, 'host-resources-ram'), 'ram element');
 assert_true(str_contains($html, 'host-resources-spare'), 'spare element');
 assert_true(str_contains($html, 'host-resources-temp'), 'pi temperature element');
-assert_true(str_contains($html, 'host-resources-fan-full'), 'fan full speed button');
-assert_true(str_contains($html, 'host-resources-fan-auto'), 'fan auto button');
+assert_true(str_contains($html, 'host-resources-fan-speed'), 'fan speed slider');
+assert_true(str_contains($html, '0 is automatic'), 'fan slider says 0 is automatic');
+assert_true(!str_contains($html, 'host-resources-fan-full'), 'fan full speed button is gone');
 
 $js = (string) file_get_contents($root . '/public/assets/app.js');
 assert_true(str_contains($js, 'applyHostResources'), 'app.js applyHostResources');
 assert_true(str_contains($js, 'startHostResourcesPolling'), 'app.js polls host resources');
 assert_true(str_contains($js, '/api/update.php?action=host'), 'app.js fetches host action');
 assert_true(str_contains($js, "action: 'fan'"), 'app.js sends fan action');
+assert_true(str_contains($js, 'setHostFanSpeed'), 'app.js sets fan speed from the slider');
 
 $css = (string) file_get_contents($root . '/public/assets/style.css');
 assert_true(str_contains($css, '#host-resources-spare[data-level="ok"]'), 'spare ok style');
@@ -59,8 +61,8 @@ assert_true(str_contains($change, '## [5.0.259]'), 'changelog 5.0.259');
 assert_true(str_contains($change, '## [5.0.298]'), 'changelog 5.0.298');
 assert_true(str_contains($change, '## [5.0.299]'), 'changelog 5.0.299');
 assert_true(str_contains($change, '## [5.0.300]'), 'changelog 5.0.300');
-assert_true(str_contains($change, 'Fan auto'), 'changelog mentions fan auto');
-assert_true(str_contains($change, 'Fan full speed'), 'changelog mentions fan full speed');
+assert_true(str_contains($change, '## [5.0.301]'), 'changelog 5.0.301');
+assert_true(str_contains($change, 'fan speed slider'), 'changelog mentions fan speed slider');
 assert_true(str_contains($js, 'loadHostResources({ silent: true })'), 'fan error rechecks the fan state');
 
 $matter = (string) file_get_contents($root . '/scripts/lib/matter_server.sh');
@@ -104,43 +106,49 @@ assert_true(($piSnap['raspberry_pi'] ?? false) === true, 'fixture is a Pi');
 assert_true(($piSnap['temp_c'] ?? null) === 48.2, 'Pi temperature is read in Celsius');
 assert_true(($piSnap['fan']['fitted'] ?? false) === true, 'fixture fan is fitted');
 assert_true(($piSnap['fan']['mode'] ?? '') === 'auto', 'fixture fan starts on auto');
+assert_true(($piSnap['fan']['speed'] ?? null) === 0, 'fixture fan starts at slider 0');
 assert_true(($piSnap['fan']['rpm'] ?? null) === 2100, 'fixture fan rpm');
 
 register_shutdown_function(static function () use ($pi): void {
-    $pi->setFan('auto');
+    $pi->setFanSpeed(0);
 });
 
-$full = $pi->setFan('full');
-assert_true(($full['ok'] ?? false) === true, 'fan full: ' . json_encode($full));
-assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1')) === '255', 'full speed writes pwm 255');
-assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1_enable')) === '1', 'full speed uses manual fan control');
-assert_true(trim((string) file_get_contents($tmp . '/sys/class/thermal/cooling_device0/cur_state')) === '1', 'full speed leaves the cooling state to manual PWM');
-assert_true(($full['fan']['mode'] ?? '') === 'full', 'snapshot reports fan full');
+$manual = $pi->setFanSpeed(40);
+assert_true(($manual['ok'] ?? false) === true, 'fan 40%: ' . json_encode($manual));
+assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1')) === '102', '40% writes pwm 102');
+assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1_enable')) === '1', 'manual speed uses manual fan control');
+assert_true(trim((string) file_get_contents($tmp . '/sys/class/thermal/cooling_device0/cur_state')) === '1', 'manual speed leaves the cooling state to PWM');
+assert_true(($manual['fan']['mode'] ?? '') === 'manual', 'snapshot reports manual fan');
+assert_true(($manual['fan']['speed'] ?? null) === 40, 'snapshot reports 40%');
 
-// The Pi temperature control can pull the fan back. Full speed has to win that.
+// The Pi temperature control can pull the fan back. The chosen speed has to win that.
 file_put_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1', "80\n");
 file_put_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1_enable', "2\n");
 file_put_contents($tmp . '/sys/class/hwmon/hwmon0/fan1_input', "2418\n");
 sleep(2);
-assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1')) === '255', 'full speed is put back after the governor drops it');
+assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1')) === '102', 'chosen speed is put back after the governor drops it');
 assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1_enable')) === '1', 'manual fan control is put back after the governor drops it');
 $held = $pi->snapshot(0);
-assert_true(($held['fan']['mode'] ?? '') === 'full', 'snapshot still reports fan full while it is held');
+assert_true(($held['fan']['mode'] ?? '') === 'manual' && ($held['fan']['speed'] ?? null) === 40, 'snapshot still reports 40% while it is held');
 
-$auto = $pi->setFan('auto');
+$full = $pi->setFanSpeed(100);
+assert_true(($full['ok'] ?? false) === true, 'fan 100%: ' . json_encode($full));
+assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1')) === '255', '100% writes the fan’s normal full pwm');
+
+$auto = $pi->setFanSpeed(0);
 assert_true(($auto['ok'] ?? false) === true, 'fan auto: ' . json_encode($auto));
-assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1_enable')) === '2', 'auto restores automatic fan control');
-assert_true(($auto['fan']['mode'] ?? '') === 'auto', 'snapshot reports fan auto');
+assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1_enable')) === '2', '0 restores automatic fan control');
+assert_true(($auto['fan']['mode'] ?? '') === 'auto' && ($auto['fan']['speed'] ?? null) === 0, 'snapshot reports fan auto');
 sleep(2);
 assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1_enable')) === '2', 'fan stays on auto after the holder has stopped');
 $stillAuto = $pi->snapshot(0);
 assert_true(($stillAuto['fan']['mode'] ?? '') === 'auto', 'snapshot stays on auto after the holder has stopped');
 
-file_put_contents($tmp . '/run/yarbo-pi-fan-mode', "full\n");
+file_put_contents($tmp . '/run/yarbo-pi-fan-mode', "40\n");
 file_put_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1', "80\n");
 file_put_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1_enable', "2\n");
 $dropped = $pi->snapshot(0);
-assert_true(($dropped['fan']['mode'] ?? '') === 'auto', 'a dropped fan is not reported as full speed');
+assert_true(($dropped['fan']['mode'] ?? '') === 'auto', 'a dropped fan is not reported as a manual speed');
 
 $noFanRoot = sys_get_temp_dir() . '/yarbo-host-nofan-' . bin2hex(random_bytes(3));
 $write($noFanRoot . '/proc/device-tree/model', "Raspberry Pi 4 Model B Rev 1.5\0");
@@ -150,10 +158,10 @@ $noFan = new YarboHostResources($root, $noFanRoot);
 $noFanSnap = $noFan->snapshot(0);
 assert_true(($noFanSnap['temp_c'] ?? null) === 51.0, 'Pi without a fan still reports temperature');
 assert_true(($noFanSnap['fan']['fitted'] ?? true) === false, 'Pi without a fan hides fan controls');
-$rejected = $noFan->setFan('full');
-assert_true(($rejected['ok'] ?? true) === false, 'fan button refuses a Pi with no fan');
+$rejected = $noFan->setFanSpeed(40);
+assert_true(($rejected['ok'] ?? true) === false, 'fan slider refuses a Pi with no fan');
 
-$bad = $pi->setFan('boost');
-assert_true(($bad['ok'] ?? true) === false, 'unknown fan mode is rejected');
+$bad = $pi->setFanSpeed(140);
+assert_true(($bad['ok'] ?? true) === false, 'fan speed above 100 is rejected');
 
 echo "test_host_resources.php OK\n";
