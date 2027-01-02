@@ -8,7 +8,9 @@ sys_root="${YARBO_PI_SYS:-}"
 run_dir="${YARBO_PI_RUN:-/run}"
 mode_file="${run_dir}/yarbo-pi-fan-mode"
 pid_file="${run_dir}/yarbo-pi-fan-hold.pid"
+note_file="${run_dir}/yarbo-pi-fan-note"
 hold_unit="yarbo-pi-fan-hold"
+too_slow_note="Fan returned to auto because that speed is too slow to keep the Pi cool."
 
 sys_path() {
   printf '%s%s' "$sys_root" "$1"
@@ -103,6 +105,66 @@ read_sys() {
 
 percent_to_pwm() {
   echo $(( ($1 * 255 + 50) / 100 ))
+}
+
+pi_temp_mc() {
+  local zone type raw fallback=""
+  for zone in "$(sys_path /sys/class/thermal)"/thermal_zone*; do
+    [[ -r "$zone/temp" ]] || continue
+    raw="$(tr -d '[:space:]' < "$zone/temp")"
+    [[ "$raw" =~ ^[0-9]+$ ]] || continue
+    type="$(tr '[:upper:]' '[:lower:]' < "$zone/type" 2>/dev/null || true)"
+    if [[ "$type" == *cpu* || "$type" == *soc* ]]; then
+      printf '%s\n' "$raw"
+      return 0
+    fi
+    if [[ -z "$fallback" ]]; then
+      fallback="$raw"
+    fi
+  done
+  if [[ -n "$fallback" ]]; then
+    printf '%s\n' "$fallback"
+  fi
+}
+
+# Automatic control steps the fan up as the Pi warms. A manual speed below
+# that step is too slow to keep the board cool.
+auto_pwm_for_temp() {
+  local temp="$1"
+  if (( temp >= 75000 )); then
+    echo 250
+  elif (( temp >= 67500 )); then
+    echo 175
+  elif (( temp >= 60000 )); then
+    echo 125
+  elif (( temp >= 50000 )); then
+    echo 75
+  else
+    echo 0
+  fi
+}
+
+speed_too_slow() {
+  local percent="$1"
+  local temp want have
+  temp="$(pi_temp_mc || true)"
+  [[ "$temp" =~ ^[0-9]+$ ]] || return 1
+  if (( temp >= 80000 )); then
+    return 0
+  fi
+  want="$(auto_pwm_for_temp "$temp")"
+  have="$(percent_to_pwm "$percent")"
+  (( have < want ))
+}
+
+clear_note() {
+  rm -f "$note_file"
+}
+
+return_to_auto() {
+  printf 'auto\n' > "$mode_file"
+  restore_auto || true
+  printf '%s\n' "$too_slow_note" > "$note_file"
 }
 
 saved_speed() {
@@ -238,6 +300,10 @@ hold_speed() {
   local percent
   trap 'exit 0' TERM INT
   while percent="$(saved_speed)"; do
+    if speed_too_slow "$percent"; then
+      return_to_auto
+      exit 0
+    fi
     force_speed "$percent" || true
     saved_speed >/dev/null || break
     sleep 1 &
@@ -273,6 +339,7 @@ if [[ "$speed" == "0" ]]; then
   # Set automatic control only after the holder has stopped, otherwise the
   # holder can switch the fan back to a manual speed as it exits.
   restore_auto
+  clear_note
   if ! fan_is_auto; then
     echo "The fan did not return to auto." >&2
     exit 1
@@ -281,6 +348,14 @@ if [[ "$speed" == "0" ]]; then
   exit 0
 fi
 
+if speed_too_slow "$speed"; then
+  stop_holder
+  return_to_auto
+  echo "$too_slow_note"
+  exit 0
+fi
+
+clear_note
 printf '%s\n' "$speed" > "$mode_file"
 if ! force_speed "$speed"; then
   printf 'auto\n' > "$mode_file"

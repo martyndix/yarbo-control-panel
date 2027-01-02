@@ -44,6 +44,7 @@ assert_true(str_contains($html, 'host-resources-spare'), 'spare element');
 assert_true(str_contains($html, 'host-resources-temp'), 'pi temperature element');
 assert_true(str_contains($html, 'host-resources-fan-speed'), 'fan speed slider');
 assert_true(str_contains($html, '0 is automatic'), 'fan slider says 0 is automatic');
+assert_true(str_contains($html, 'too slow to keep the Pi cool'), 'fan slider says a slow speed returns to automatic');
 assert_true(!str_contains($html, 'host-resources-fan-full'), 'fan full speed button is gone');
 
 $js = (string) file_get_contents($root . '/public/assets/app.js');
@@ -131,10 +132,31 @@ assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1
 $held = $pi->snapshot(0);
 assert_true(($held['fan']['mode'] ?? '') === 'manual' && ($held['fan']['speed'] ?? null) === 40, 'snapshot still reports 40% while it is held');
 
+file_put_contents($tmp . '/sys/class/thermal/thermal_zone0/temp', "62000\n");
+sleep(2);
+assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1_enable')) === '2', '40% returns to automatic once the Pi is warm enough to need more cooling');
+$warm = $pi->snapshot(0);
+assert_true(($warm['fan']['mode'] ?? '') === 'auto', 'snapshot reports auto after 40% is released');
+assert_true(str_contains((string) ($warm['fan']['note'] ?? ''), 'too slow'), 'snapshot explains the return to auto');
+file_put_contents($tmp . '/sys/class/thermal/thermal_zone0/temp', "48200\n");
+
 $full = $pi->setFanSpeed(100);
 assert_true(($full['ok'] ?? false) === true, 'fan 100%: ' . json_encode($full));
 assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1')) === '255', '100% writes the fan’s normal full pwm');
 
+file_put_contents($tmp . '/sys/class/thermal/thermal_zone0/temp', "80000\n");
+sleep(2);
+assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1_enable')) === '2', 'manual control returns to automatic before the Pi can run too hot');
+$cooled = $pi->snapshot(0);
+assert_true(($cooled['fan']['mode'] ?? '') === 'auto', 'snapshot reports auto after the hot limit');
+
+file_put_contents($tmp . '/sys/class/thermal/thermal_zone0/temp', "72000\n");
+$tooSlow = $pi->setFanSpeed(40);
+assert_true(($tooSlow['ok'] ?? false) === true, 'slow speed while hot: ' . json_encode($tooSlow));
+assert_true(($tooSlow['fan']['mode'] ?? '') === 'auto', 'a slow speed is refused while the Pi is already warm');
+assert_true(str_contains((string) ($tooSlow['message'] ?? ''), 'too slow'), 'slow speed while hot explains the return to auto');
+
+file_put_contents($tmp . '/sys/class/thermal/thermal_zone0/temp', "48200\n");
 $auto = $pi->setFanSpeed(0);
 assert_true(($auto['ok'] ?? false) === true, 'fan auto: ' . json_encode($auto));
 assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1_enable')) === '2', '0 restores automatic fan control');

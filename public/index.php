@@ -2857,7 +2857,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                     <span class="label">Fan speed <output id="host-resources-fan-speed-label">Auto</output></span>
                                     <input type="range" id="host-resources-fan-speed" min="0" max="100" step="1" value="0" aria-label="Fan speed">
                                 </label>
-                                <p class="hint">0 is automatic. 100 is the fan’s normal full speed.</p>
+                                <p class="hint">0 is automatic. 100 is the fan’s normal full speed. If the chosen speed is too slow to keep the Pi cool, the fan returns to automatic.</p>
                                 <p id="host-resources-fan-result" class="hint hidden" role="status"></p>
                             </div>
                             <p id="host-resources-detail" class="hint" role="status">Checking host resources…</p>

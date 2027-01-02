@@ -3440,7 +3440,8 @@ function applyHostResources(host) {
         const speed = fan.mode === 'manual' ? Math.max(1, Math.min(100, Math.round(Number(fan.speed) || 0))) : 0;
         const mode = speed === 0 ? 'Fan is on auto.' : `Fan speed is ${speed}%.`;
         const rpm = fan.rpm != null && Number(fan.rpm) > 0 ? ` ${Math.round(Number(fan.rpm))} rpm.` : '';
-        if (els.hostResourcesFanStatus) els.hostResourcesFanStatus.textContent = mode + rpm;
+        const note = speed === 0 && fan.note ? ` ${fan.note}` : '';
+        if (els.hostResourcesFanStatus) els.hostResourcesFanStatus.textContent = mode + rpm + note;
         if (!hostFanSpeedDragging && !hostFanSpeedBusy) setHostFanSlider(speed);
     }
     const level = String(host?.level || 'unknown');

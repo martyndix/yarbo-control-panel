@@ -40,7 +40,7 @@ final class YarboHostResources
      *   os: string,
      *   raspberry_pi: bool,
      *   temp_c: float|null,
-     *   fan: array{fitted: bool, mode: string, speed: int, rpm: int|null}
+     *   fan: array{fitted: bool, mode: string, speed: int, rpm: int|null, note: string}
      * }
      */
     public function snapshot(int $cpuSampleMs = 120): array
@@ -83,7 +83,7 @@ final class YarboHostResources
             'os' => $os,
             'raspberry_pi' => $pi,
             'temp_c' => $pi ? $this->piTempC() : null,
-            'fan' => $pi ? $this->fanStatus() : ['fitted' => false, 'mode' => 'auto', 'speed' => 0, 'rpm' => null],
+            'fan' => $pi ? $this->fanStatus() : ['fitted' => false, 'mode' => 'auto', 'speed' => 0, 'rpm' => null, 'note' => ''],
         ];
     }
 
@@ -117,6 +117,13 @@ final class YarboHostResources
         $snapshot = $this->snapshot(120);
         $actualSpeed = (int) ($snapshot['fan']['speed'] ?? -1);
         $actualMode = (string) ($snapshot['fan']['mode'] ?? '');
+        $output = trim((string) ($result['output'] ?? ''));
+        if ($speed > 0 && $actualMode === 'auto' && str_contains($output, 'too slow')) {
+            $snapshot['ok'] = true;
+            $snapshot['message'] = $output;
+
+            return $snapshot;
+        }
         $matched = $speed === 0
             ? $actualMode === 'auto'
             : $actualMode === 'manual' && abs($actualSpeed - $speed) <= 1;
@@ -479,13 +486,13 @@ final class YarboHostResources
     }
 
     /**
-     * @return array{fitted: bool, mode: string, speed: int, rpm: int|null}
+     * @return array{fitted: bool, mode: string, speed: int, rpm: int|null, note: string}
      */
     private function fanStatus(): array
     {
         $found = $this->findFan();
         if ($found === null) {
-            return ['fitted' => false, 'mode' => 'auto', 'speed' => 0, 'rpm' => null];
+            return ['fitted' => false, 'mode' => 'auto', 'speed' => 0, 'rpm' => null, 'note' => ''];
         }
         $rpm = null;
         if ($found['rpm'] !== '' && is_readable($found['rpm'])) {
@@ -519,7 +526,13 @@ final class YarboHostResources
             }
         }
 
-        return ['fitted' => true, 'mode' => $mode, 'speed' => $speed, 'rpm' => $rpm];
+        $note = '';
+        $noteFile = $this->fanRunDir() . '/yarbo-pi-fan-note';
+        if ($mode === 'auto' && is_readable($noteFile)) {
+            $note = trim((string) @file_get_contents($noteFile));
+        }
+
+        return ['fitted' => true, 'mode' => $mode, 'speed' => $speed, 'rpm' => $rpm, 'note' => $note];
     }
 
     /**

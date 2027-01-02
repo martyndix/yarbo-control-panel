@@ -12,7 +12,7 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ## [5.0.301] - 2027-01-02
 
 ### Changed
-- Host resources uses a fan speed slider when a Raspberry Pi fan is fitted. 0 is automatic, and 100 is the fan’s normal full speed.
+- Host resources uses a fan speed slider when a Raspberry Pi fan is fitted. 0 is automatic, and 100 is the fan’s normal full speed. If the chosen speed is too slow to keep the Pi cool, the fan returns to automatic.
 
 ## [5.0.300] - 2027-01-02
 
