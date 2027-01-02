@@ -548,7 +548,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   if [[ -n "${1:-}" && -d "${1}/scripts" ]]; then
     ROOT="$1"
     cmd="${2:-}"
-  elif [[ "${1:-}" == "ipv6-route" || "${1:-}" == "airplay-deps" || "${1:-}" == "airplay-quiesce" || "${1:-}" == "homebridge" || "${1:-}" == "homebridge-update-node" || "${1:-}" == "homebridge-upgrade" || "${1:-}" == "homebridge-matter-link" || "${1:-}" == "tailscale-shield" || "${1:-}" == "tailscale-unshield" || "${1:-}" == "thread-route-add" || "${1:-}" == "router-solicit" || "${1:-}" == "prefix-advertise" || "${1:-}" == "mdns-quiesce" || "${1:-}" == "mdns-restore" || "${1:-}" == "pi-reboot" || "${1:-}" == "host-wifi" || "${1:-}" == "os-upgrade" || "${1:-}" == "pi-shutdown" ]]; then
+  elif [[ "${1:-}" == "ipv6-route" || "${1:-}" == "airplay-deps" || "${1:-}" == "airplay-quiesce" || "${1:-}" == "homebridge" || "${1:-}" == "homebridge-update-node" || "${1:-}" == "homebridge-upgrade" || "${1:-}" == "homebridge-matter-link" || "${1:-}" == "tailscale-shield" || "${1:-}" == "tailscale-unshield" || "${1:-}" == "thread-route-add" || "${1:-}" == "router-solicit" || "${1:-}" == "prefix-advertise" || "${1:-}" == "mdns-quiesce" || "${1:-}" == "mdns-restore" || "${1:-}" == "pi-reboot" || "${1:-}" == "host-wifi" || "${1:-}" == "os-upgrade" || "${1:-}" == "pi-shutdown" || "${1:-}" == "paper-remote" ]]; then
     cmd="$1"
     if [[ -n "${YARBO_ROOT:-}" && -d "${YARBO_ROOT}/scripts" ]]; then
       ROOT="$YARBO_ROOT"
@@ -747,6 +747,45 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     fi
     echo "yarbo: shutdown command failed" >&2
     exit 1
+  fi
+  if [[ "$cmd" == "paper-remote" ]]; then
+    # Settings → Companions → Install Tailscale / Log in / Start Funnel.
+    # The wrapper already runs as root, so the website does not need a shell command.
+    remote_step="${3:-}"
+    if [[ -n "${1:-}" && -d "${1}/scripts" && "${2:-}" == "paper-remote" ]]; then
+      remote_step="${3:-}"
+    elif [[ "${1:-}" == "paper-remote" ]]; then
+      remote_step="${2:-}"
+    fi
+    yarbo_matter_install_wrapper
+    case "$remote_step" in
+      status|install|up|funnel-on|funnel-off|start-gate|stop-gate|ensure) ;;
+      *)
+        echo '{"ok":false,"error":"Unknown Tailscale step"}'
+        exit 2
+        ;;
+    esac
+    remote_script="${ROOT}/scripts/paper_remote.sh"
+    if [[ ! -f "$remote_script" ]]; then
+      echo '{"ok":false,"error":"scripts/paper_remote.sh is missing."}'
+      exit 1
+    fi
+    chmod 755 "$remote_script" 2>/dev/null || true
+    remote_owner="${SUDO_USER:-}"
+    if [[ -n "$remote_owner" && "${EUID:-$(id -u)}" -eq 0 ]]; then
+      remote_sudoers="/etc/sudoers.d/yarbo-paper-remote"
+      remote_tmp="$(mktemp)"
+      {
+        echo "# Yarbo Control Panel — Tailscale helper for the website"
+        echo "${remote_owner} ALL=(ALL) NOPASSWD: ${remote_script}"
+      } > "$remote_tmp"
+      if visudo -cf "$remote_tmp" >/dev/null 2>&1; then
+        cp "$remote_tmp" "$remote_sudoers"
+        chmod 440 "$remote_sudoers"
+      fi
+      rm -f "$remote_tmp"
+    fi
+    exec bash "$remote_script" "$remote_step"
   fi
   if [[ "$cmd" == "pi-reboot" ]]; then
     # Settings → Reboot Pi. Wrapper already runs as root via sudoers.

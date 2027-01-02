@@ -269,6 +269,10 @@ if (!str_contains($js, 'Tailscale is not installed yet')) {
     fwrite(STDERR, "failed Tailscale install must not claim success\n");
     exit(1);
 }
+if (str_contains($js, 'sudo ./scripts/paper_remote') || str_contains($js, 'sudo_hint')) {
+    fwrite(STDERR, "Companions page must not ask for a Tailscale sudo command\n");
+    exit(1);
+}
 if (!str_contains($js, 'openPaperRemoteUrl')) {
     fwrite(STDERR, "login must try to open the Tailscale URL\n");
     exit(1);
@@ -279,6 +283,20 @@ if (!str_contains($js, 'JSON editor')) {
 }
 if (!str_contains($sh, 'JSON editor')) {
     fwrite(STDERR, "paper_remote.sh must explain JSON editor\n");
+    exit(1);
+}
+if (str_contains($sh, 'sudo -n true')) {
+    fwrite(STDERR, "paper_remote.sh must not require full passwordless sudo\n");
+    exit(1);
+}
+$wrapper = file_get_contents(__DIR__ . '/../scripts/lib/matter_server.sh');
+if ($wrapper === false || !str_contains($wrapper, 'paper-remote')) {
+    fwrite(STDERR, "root helper must run Tailscale steps for the website\n");
+    exit(1);
+}
+if (!str_contains($phpSrc = file_get_contents(__DIR__ . '/../src/YarboPaperRemote.php') ?: '', 'paper-remote')
+    || !str_contains($phpSrc, 'sudo -n')) {
+    fwrite(STDERR, "website Tailscale steps must use the root helper\n");
     exit(1);
 }
 if (!str_contains($change, '## [4.0.44]')) {

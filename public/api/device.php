@@ -339,7 +339,7 @@ if ($action === 'paper_remote') {
 }
 
 if ($action === 'paper_remote_step') {
-    set_time_limit(180);
+    set_time_limit(300);
     $step = trim((string) ($input['step'] ?? ''));
     json_response((new \Yarbo\YarboPaperRemote(dirname(__DIR__, 2)))->runStep($step));
 }

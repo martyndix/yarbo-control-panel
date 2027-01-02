@@ -12,7 +12,7 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ## [5.0.293] - 2027-01-02
 
 ### Fixed
-- Install Tailscale no longer says it succeeded when Tailscale is still missing. The Companions page shows the real error, including the sudo command when the panel cannot install it.
+- **Install Tailscale**, **Log in**, and **Start Funnel** run from Settings → Companions. The panel uses its existing website helper, so Tailscale setup does not need a command on the Pi. A failed install no longer says Tailscale was installed.
 
 ## [5.0.292] - 2027-01-02
 

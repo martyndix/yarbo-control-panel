@@ -734,17 +734,52 @@ final class YarboPaperRemote
     private function runScript(string $step): ?array
     {
         $script = $this->scriptPath();
-        $cmd = 'bash ' . escapeshellarg($script) . ' ' . escapeshellarg($step) . ' 2>&1';
-        $out = [];
-        $code = 0;
-        exec($cmd, $out, $code);
-        $raw = trim(implode("\n", $out));
-        $decoded = $this->decodeScriptOutput($raw);
+        @chmod($script, 0755);
+        $commands = [];
+        if (in_array($step, ['install', 'up', 'funnel-on', 'funnel-off', 'ensure'], true)) {
+            $wrapper = '/usr/local/sbin/yarbo-matter-setup';
+            $wrapperText = is_readable($wrapper) ? (string) @file_get_contents($wrapper) : '';
+            if ($wrapperText !== '' && str_contains($wrapperText, 'paper-remote')) {
+                $commands[] = 'sudo -n ' . escapeshellarg($wrapper) . ' ' . escapeshellarg($this->projectRoot) . ' paper-remote ' . escapeshellarg($step) . ' 2>&1';
+            }
+            $commands[] = 'sudo -n ' . escapeshellarg($script) . ' ' . escapeshellarg($step) . ' 2>&1';
+        }
+        $commands[] = 'bash ' . escapeshellarg($script) . ' ' . escapeshellarg($step) . ' 2>&1';
 
-        return $decoded ?? [
+        $last = [
             'ok' => false,
-            'error' => $this->emptyScriptError($raw, $code),
+            'error' => 'Could not run the Tailscale helper',
         ];
+        foreach ($commands as $cmd) {
+            $out = [];
+            $code = 0;
+            exec($cmd, $out, $code);
+            $raw = trim(implode("\n", $out));
+            $decoded = $this->decodeScriptOutput($raw);
+            if (!is_array($decoded) || !array_key_exists('ok', $decoded)) {
+                $last = [
+                    'ok' => false,
+                    'error' => $this->emptyScriptError($raw, $code),
+                ];
+                continue;
+            }
+            if (!empty($decoded['ok'])) {
+                return $decoded;
+            }
+            $last = $decoded;
+            $error = (string) ($decoded['error'] ?? '');
+            if (!$this->tailscalePrivilegeFailure($error) && !$this->tailscalePrivilegeFailure($raw)) {
+                return $decoded;
+            }
+        }
+
+        $error = (string) ($last['error'] ?? '');
+        if ($error === '' || $this->tailscalePrivilegeFailure($error)) {
+            $last['ok'] = false;
+            $last['error'] = 'The panel could not set up Tailscale from the website. Update the panel, then try again.';
+        }
+
+        return $last;
     }
 
     /**
@@ -782,9 +817,17 @@ final class YarboPaperRemote
         ];
     }
 
+    private function tailscalePrivilegeFailure(string $text): bool
+    {
+        return str_contains($text, 'password is required')
+            || str_contains($text, 'a terminal is required')
+            || str_contains($text, 'not allowed to execute')
+            || str_contains($text, 'Needs sudo')
+            || str_contains($text, 'could not set up Tailscale from the website');
+    }
+
     private function emptyScriptError(string $raw, int $code): string
     {
-        $hint = 'sudo ' . $this->scriptPath() . ' funnel-on';
         $logPath = $this->projectRoot . '/data/paper-remote.log';
         $log = '';
         if (is_file($logPath) && is_readable($logPath)) {
@@ -793,7 +836,7 @@ final class YarboPaperRemote
                 $log = trim(implode(' ', array_slice($lines, -8)));
             }
         }
-        $error = 'Start Funnel produced no JSON (exit ' . $code . '). On the Pi run: ' . $hint;
+        $error = 'The Tailscale step produced no result (exit ' . $code . '). Click the button again.';
         if ($raw !== '') {
             $error .= ' Output: ' . substr($raw, 0, 240);
         }
