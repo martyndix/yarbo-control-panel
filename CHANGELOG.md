@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.297] - 2027-01-02
+
+### Fixed
+- Round firmware `1.4.9-round` moves the lock-screen clock down when the logo and Vestaboard are shown together, and moves the Vestaboard down inside the battery ring, so the time stays fully visible and the logo has more room. The settings preview uses the same spacing.
+
 ## [5.0.296] - 2027-01-02
 
 ### Added

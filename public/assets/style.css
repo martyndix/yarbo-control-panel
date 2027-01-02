@@ -1909,7 +1909,22 @@ h2 .info-tip-btn,
 .round-lock.has-logo .round-dim { font-size: 10px; }
 .round-dim { color: #8d9097; }
 .round-logo { width: 88px; height: 88px; object-fit: contain; }
-.round-lock.is-both .round-logo { width: 46px; height: 46px; }
+.round-lock.is-both .round-logo { width: 56px; height: 56px; }
+.round-lock.is-both .round-lock-head {
+    top: 14px;
+    gap: 5px;
+}
+.round-lock.is-both .round-clock { margin-top: 2px; }
+.round-lock.is-both.has-board .round-board {
+    top: 61%;
+}
+.round-lock.is-both .round-lock-foot {
+    top: auto;
+    bottom: 34px;
+}
+.round-lock.is-both.has-board .round-unread {
+    bottom: 14px;
+}
 .round-lock-top { display: flex; align-items: center; justify-content: center; gap: 4px; }
 .round-lock-foot {
     position: absolute;

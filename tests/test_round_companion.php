@@ -48,7 +48,7 @@ assert_true($paper->kindLabel('round') === 'Round', 'round label');
 assert_true($paper->isHardwareKind('round'), 'round is hardware');
 assert_true(!$paper->isHardwareKind('web'), 'web is not hardware');
 assert_true($paper->deviceKind(['id' => 'x', 'kind' => 'papermono', 'fw_reported' => '1.3.0-round']) === 'round', 'kind from firmware');
-assert_true($paper->firmwareVersionForKind('round') === '1.4.8-round', 'round version');
+assert_true($paper->firmwareVersionForKind('round') === '1.4.9-round', 'round version');
 $version = (string) file_get_contents($repo . '/firmware/round/src/version.h');
 assert_true(str_contains($version, '"' . YarboPaperDevice::FIRMWARE_VERSION_ROUND . '"'), 'firmware version matches panel');
 $ini = (string) file_get_contents($repo . '/firmware/round/platformio.ini');
@@ -58,7 +58,7 @@ assert_true(str_contains($ini, '[env:round]'), 'round env');
 assert_true(str_contains($ini, trim($monoPlatform[1] ?? 'missing')), 'same PlatformIO platform as PaperMono');
 
 $dash = $paper->dashboard();
-assert_true(($dash['firmware']['round']['version'] ?? '') === '1.4.8-round', 'dashboard round firmware');
+assert_true(($dash['firmware']['round']['version'] ?? '') === '1.4.9-round', 'dashboard round firmware');
 assert_true(isset($dash['round_defaults']['accent']), 'dashboard round defaults');
 assert_true(($dash['round_defaults']['feat_light_level'] ?? false) === true, 'light level defaults on');
 assert_true(($dash['round_defaults']['feat_gesture'] ?? true) === false, 'gesture defaults off');
@@ -166,7 +166,7 @@ assert_true(!isset($forMono['accent']), 'mono compact unchanged');
 
 // OTA
 assert_true(str_ends_with($paper->firmwarePath('round'), 'firmware/round/.pio/build/round/firmware.bin'), 'round binary path');
-assert_true($paper->firmwareFilename('round') === 'round-1.4.8-round.bin', 'round OTA filename');
+assert_true($paper->firmwareFilename('round') === 'round-1.4.9-round.bin', 'round OTA filename');
 foreach ([YarboPaperDevice::FIRMWARE_RELATIVE, YarboPaperDevice::FIRMWARE_FACTORY_RELATIVE] as $rel) {
     @mkdir(dirname($root . '/' . $rel), 0775, true);
     file_put_contents($root . '/' . $rel, str_repeat('M', 2048));
@@ -181,8 +181,8 @@ foreach ([YarboPaperDevice::FIRMWARE_RELATIVE_ROUND, YarboPaperDevice::FIRMWARE_
 $queued = $paper->requestOta($a['id']);
 assert_true(($queued['ok'] ?? false) === true, 'round OTA queued: ' . json_encode($queued));
 $ota = $paper->compactStatus('round', $paper->findByToken($a['token']));
-assert_true(($ota['ota_pending'] ?? false) === true && $ota['firmware_latest'] === '1.4.8-round', 'round OTA compact');
-$paper->touch($a['id'], '1.4.8-round', 90, true, false);
+assert_true(($ota['ota_pending'] ?? false) === true && $ota['firmware_latest'] === '1.4.9-round', 'round OTA compact');
+$paper->touch($a['id'], '1.4.9-round', 90, true, false);
 assert_true(empty($paper->findByToken($a['token'])['ota_pending']), 'round OTA completes');
 assert_true($paper->roundPrefsFor($paper->findByToken($a['token']))['accent'] === 'purple', 'settings survive OTA');
 
@@ -250,6 +250,8 @@ assert_true(str_contains($board, 'es7210_adc_init') && str_contains($board, 'ES7
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/house.cpp'), 'S_TV'), 'house opens the TV screen');
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/house.cpp'), 'S_LEVEL'), 'house can open light level');
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/lock.cpp'), 'CX - boardFrameH(cell) / 2'), 'lock Vestaboard is centred');
+assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/lock.cpp'), 'if (wantBoard && wantLogo) boardY = 196'), 'both-mode Vestaboard sits lower');
+assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/lock.cpp'), 'wantBoard && wantLogo ? 160'), 'both-mode clock sits lower');
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/lock.cpp'), 'below + datePx'), 'lock date sits under the Vestaboard');
 assert_true(str_contains((string) file_get_contents($repo . '/public/assets/app.js'), 'round-lock-foot'), 'lock preview puts the date under the Vestaboard');
 assert_true(str_contains((string) file_get_contents($repo . '/public/assets/style.css'), '.round-lock.has-board .round-board'), 'lock preview centres the Vestaboard');
@@ -269,8 +271,9 @@ assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src
 assert_true(is_file($repo . '/firmware/round/src/codec/es7210.cpp'), 'ES7210 driver is in the round firmware');
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/lock.cpp'), 'Panel offline'), 'lock screen says when the panel is offline');
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/lock.cpp'), 'Low battery, recharge'), 'lock screen prompts to recharge');
-assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/lock.cpp'), 'logo(u, 104, 64, 230)'), 'lock logo grows when the clock is smaller');
-assert_true(str_contains((string) file_get_contents($repo . '/public/assets/style.css'), '.round-lock.is-both .round-logo { width: 46px; height: 46px; }'), 'lock preview shows the larger both-mode logo');
+assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/lock.cpp'), 'logo(u, 112, 76, 230)'), 'lock logo grows when the clock moves down');
+assert_true(str_contains((string) file_get_contents($repo . '/public/assets/style.css'), '.round-lock.is-both .round-logo { width: 56px; height: 56px; }'), 'lock preview shows the larger both-mode logo');
+assert_true(str_contains((string) file_get_contents($repo . '/public/assets/style.css'), '.round-lock.is-both.has-board .round-board'), 'lock preview lowers the both-mode Vestaboard');
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/wifi.cpp'), 'Enter network name'), 'travel Wi-Fi can take a typed network');
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/extras.cpp'), 'buildCameras'), 'round can glance at a camera');
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/model.cpp'), 'home_colour'), 'round colour picker sends a colour');
@@ -279,7 +282,7 @@ assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src
 assert_true(str_contains((string) file_get_contents($repo . '/public/index.php'), 'round-accent-custom'), 'round settings include an accent colour picker');
 assert_true(str_contains((string) file_get_contents($repo . '/public/index.php'), 'Hold a colour light'), 'light level hint mentions colour lights');
 assert_true(str_contains((string) file_get_contents($repo . '/public/assets/app.js'), 'round_find'), 'panel can locate a round');
-$paper->touch($a['id'], '1.4.8-round', 90, true, false);
+$paper->touch($a['id'], '1.4.9-round', 90, true, false);
 $night = $paper->roundNightHours($paper->findByToken($a['token']));
 if ($night) {
     $warned = $paper->requestRoundFind($a['id']);
