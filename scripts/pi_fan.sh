@@ -92,31 +92,85 @@ read_sys() {
   tr -d '[:space:]' < "$path"
 }
 
+mode_is_full() {
+  [[ "$(tr -d '[:space:]' < "$mode_file" 2>/dev/null || true)" == "full" ]]
+}
+
+hold_pids() {
+  local pid cmd
+  for pid in /proc/[0-9]*; do
+    pid="${pid#/proc/}"
+    [[ "$pid" == "$$" ]] && continue
+    cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
+    if [[ "$cmd" == *"pi_fan.sh hold"* ]]; then
+      printf '%s\n' "$pid"
+    fi
+  done
+}
+
+holder_running() {
+  local pids
+  pids="$(hold_pids || true)"
+  [[ -n "$pids" ]]
+}
+
+run_bounded() {
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 2 "$@" >/dev/null 2>&1 || true
+  else
+    "$@" >/dev/null 2>&1 || true
+  fi
+}
+
 stop_holder() {
+  local pid tries
   if [[ -z "$sys_root" ]] && command -v systemctl >/dev/null 2>&1; then
-    systemctl stop "${hold_unit}.service" >/dev/null 2>&1 || true
-    systemctl reset-failed "${hold_unit}.service" >/dev/null 2>&1 || true
+    run_bounded systemctl stop "${hold_unit}.service"
+    run_bounded systemctl reset-failed "${hold_unit}.service"
   fi
   if [[ -f "$pid_file" ]]; then
-    local pid
     pid="$(cat "$pid_file" 2>/dev/null || true)"
     if [[ "$pid" =~ ^[0-9]+$ ]]; then
       kill "$pid" 2>/dev/null || true
     fi
     rm -f "$pid_file"
   fi
+  for pid in $(hold_pids); do
+    kill "$pid" 2>/dev/null || true
+  done
+  tries=0
+  while holder_running && [[ "$tries" -lt 20 ]]; do
+    sleep 0.1
+    tries=$((tries + 1))
+  done
+  for pid in $(hold_pids); do
+    kill -9 "$pid" 2>/dev/null || true
+  done
 }
 
 force_full() {
+  # Do not write full speed after Fan auto has asked the holder to stop.
+  if [[ "$action" == "hold" ]] && ! mode_is_full; then
+    return 0
+  fi
   # Manual PWM is what keeps a Pi fan at full speed. Writing the cooling
   # state hands the fan back to the temperature governor, which drops it.
   if [[ -n "$enable" ]]; then
     write_sys "$enable" 1
   fi
+  if [[ "$action" == "hold" ]] && ! mode_is_full; then
+    return 0
+  fi
   if [[ -n "$pwm" ]]; then
     write_sys "$pwm" 255
   elif [[ -n "$cooling" && -r "$cooling_max" ]]; then
     write_sys "$cooling" "$(read_sys "$cooling_max")"
+  fi
+}
+
+restore_auto() {
+  if [[ -n "$enable" ]]; then
+    write_sys "$enable" 2
   fi
 }
 
@@ -140,10 +194,25 @@ fan_is_full() {
   return 1
 }
 
+fan_is_auto() {
+  local enable_now
+  if holder_running; then
+    return 1
+  fi
+  if [[ -n "$enable" ]]; then
+    enable_now="$(read_sys "$enable")"
+    [[ "$enable_now" == "2" ]] || return 1
+  fi
+  return 0
+}
+
 hold_full() {
-  while [[ "$(tr -d '[:space:]' < "$mode_file" 2>/dev/null || true)" == "full" ]]; do
+  trap 'exit 0' TERM INT
+  while mode_is_full; do
     force_full || true
-    sleep 1
+    mode_is_full || break
+    sleep 1 &
+    wait $! || true
   done
 }
 
@@ -172,8 +241,12 @@ fi
 if [[ "$action" == "auto" ]]; then
   printf 'auto\n' > "$mode_file"
   stop_holder
-  if [[ -n "$enable" ]]; then
-    write_sys "$enable" 2
+  # Set automatic control only after the holder has stopped, otherwise the
+  # holder can switch the fan back to manual full speed as it exits.
+  restore_auto
+  if ! fan_is_auto; then
+    echo "The fan did not return to auto." >&2
+    exit 1
   fi
   echo "Fan is back on auto."
   exit 0
@@ -190,9 +263,7 @@ start_holder
 if ! fan_is_full; then
   printf 'auto\n' > "$mode_file"
   stop_holder
-  if [[ -n "$enable" ]]; then
-    write_sys "$enable" 2 || true
-  fi
+  restore_auto || true
   echo "The fan did not stay at full speed." >&2
   exit 1
 fi

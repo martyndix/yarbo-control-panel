@@ -9,6 +9,11 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ### Added
 - Pi SD recovery kit: `scripts/pi_sd_pack.sh` + `scripts/pi_sd_attach_boot.sh` + first-boot bootstrap so a fresh Raspberry Pi OS card can install the panel on first boot (`deploy/pi-sd/README.md`).
 
+## [5.0.300] - 2027-01-02
+
+### Fixed
+- **Fan auto** stops holding the Raspberry Pi fan at full speed and puts it back under the normal temperature control.
+
 ## [5.0.299] - 2027-01-02
 
 ### Fixed
