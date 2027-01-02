@@ -9,11 +9,12 @@ static int boardFrameH(int cell)
     return 3 * ch + 2 * gap + 12;
 }
 
-static void logo(Ui::Impl &u, int cy, int maxH)
+static void logo(Ui::Impl &u, int cy, int maxH, int maxW)
 {
     Model &m = u.m;
     if (m.logo.empty()) {
-        lv_obj_set_pos(icon(u.body, I_HOUSE, maxH > 64 ? 64 : maxH, u.th.accent), CX - (maxH > 64 ? 32 : maxH / 2), cy - (maxH > 64 ? 32 : maxH / 2));
+        int side = maxH > 64 ? 64 : maxH;
+        lv_obj_set_pos(icon(u.body, I_HOUSE, side, u.th.accent), CX - side / 2, cy - side / 2);
         return;
     }
     u.logoCopy = m.logo;
@@ -28,9 +29,9 @@ static void logo(Ui::Impl &u, int cy, int maxH)
     d.data = (const uint8_t *) u.logoCopy.data();
     lv_obj_t *img = lv_image_create(u.body);
     lv_image_set_src(img, &d);
-    int scale = 256;
-    if (m.logoH > maxH) scale = maxH * 256 / m.logoH;
-    if (m.logoW * scale / 256 > 200) scale = 200 * 256 / m.logoW;
+    int scale = maxH * 256 / (m.logoH > 0 ? m.logoH : 1);
+    if (m.logoW * scale / 256 > maxW) scale = maxW * 256 / (m.logoW > 0 ? m.logoW : 1);
+    if (scale < 1) scale = 1;
     lv_image_set_scale(img, scale);
     lv_obj_set_pos(img, CX - m.logoW / 2, cy - m.logoH / 2);
 }
@@ -71,8 +72,8 @@ void buildLock(Ui::Impl &u)
 
     int cell = 22;
     int boardY = CX - boardFrameH(cell) / 2;
-    int clockPx = wantLogo ? 32 : 44;
-    int clockY = wantBoard && wantLogo ? 100 : (wantBoard ? 68 : 78);
+    int clockPx = wantLogo ? (wantBoard ? 20 : 24) : 44;
+    int clockY = wantBoard && wantLogo ? 140 : (wantBoard ? 68 : (wantLogo ? 70 : 78));
     u.clockLabel = centered(u.body, d.clock, clockY, clockPx, u.th.text, 240);
     std::string extra;
     if (m.prefs.featLockWeather && !m.weatherTemp.empty()) extra = m.weatherTemp;
@@ -83,17 +84,17 @@ void buildLock(Ui::Impl &u)
     int datePx = wantLogo ? 16 : 18;
     int extraPx = wantLogo ? 14 : 16;
     if (!wantBoard) {
-        centered(u.body, d.date, 128, datePx, u.th.dim, 240);
-        if (!extra.empty()) centered(u.body, extra, 150, extraPx, u.th.faint, 280);
+        centered(u.body, d.date, wantLogo ? 106 : 128, datePx, u.th.dim, 240);
+        if (!extra.empty()) centered(u.body, extra, wantLogo ? 128 : 150, extraPx, u.th.faint, 280);
     }
 
     if (wantBoard && wantLogo) {
-        logo(u, 78, 36);
+        logo(u, 104, 64, 230);
         boardGrid(u, u.body, boardY, cell);
     } else if (wantBoard) {
         boardGrid(u, u.body, boardY, cell);
     } else {
-        logo(u, 268, 108);
+        logo(u, 268, 148, 250);
     }
     if (wantBoard) {
         int below = boardY + boardFrameH(cell) + 10;
