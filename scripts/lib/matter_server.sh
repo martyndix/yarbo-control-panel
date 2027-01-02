@@ -548,7 +548,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   if [[ -n "${1:-}" && -d "${1}/scripts" ]]; then
     ROOT="$1"
     cmd="${2:-}"
-  elif [[ "${1:-}" == "ipv6-route" || "${1:-}" == "airplay-deps" || "${1:-}" == "airplay-quiesce" || "${1:-}" == "homebridge" || "${1:-}" == "homebridge-update-node" || "${1:-}" == "homebridge-upgrade" || "${1:-}" == "homebridge-matter-link" || "${1:-}" == "tailscale-shield" || "${1:-}" == "tailscale-unshield" || "${1:-}" == "thread-route-add" || "${1:-}" == "router-solicit" || "${1:-}" == "prefix-advertise" || "${1:-}" == "mdns-quiesce" || "${1:-}" == "mdns-restore" || "${1:-}" == "pi-reboot" || "${1:-}" == "host-wifi" || "${1:-}" == "os-upgrade" || "${1:-}" == "pi-shutdown" || "${1:-}" == "paper-remote" ]]; then
+  elif [[ "${1:-}" == "ipv6-route" || "${1:-}" == "airplay-deps" || "${1:-}" == "airplay-quiesce" || "${1:-}" == "homebridge" || "${1:-}" == "homebridge-update-node" || "${1:-}" == "homebridge-upgrade" || "${1:-}" == "homebridge-matter-link" || "${1:-}" == "tailscale-shield" || "${1:-}" == "tailscale-unshield" || "${1:-}" == "thread-route-add" || "${1:-}" == "router-solicit" || "${1:-}" == "prefix-advertise" || "${1:-}" == "mdns-quiesce" || "${1:-}" == "mdns-restore" || "${1:-}" == "pi-reboot" || "${1:-}" == "host-wifi" || "${1:-}" == "os-upgrade" || "${1:-}" == "pi-shutdown" || "${1:-}" == "paper-remote" || "${1:-}" == "pi-fan" ]]; then
     cmd="$1"
     if [[ -n "${YARBO_ROOT:-}" && -d "${YARBO_ROOT}/scripts" ]]; then
       ROOT="$YARBO_ROOT"
@@ -786,6 +786,32 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
       rm -f "$remote_tmp"
     fi
     exec bash "$remote_script" "$remote_step"
+  fi
+  if [[ "$cmd" == "pi-fan" ]]; then
+    # Settings → Updates → Host resources. Full speed, or back to automatic.
+    fan_action="${3:-}"
+    if [[ -n "${1:-}" && -d "${1}/scripts" && "${2:-}" == "pi-fan" ]]; then
+      fan_action="${3:-}"
+    elif [[ "${1:-}" == "pi-fan" ]]; then
+      fan_action="${2:-}"
+    fi
+    yarbo_matter_install_wrapper
+    if [[ -x /usr/local/sbin/yarbo-matter-setup && "${YARBO_PI_FAN_REEXEC:-}" != "1" ]]; then
+      YARBO_PI_FAN_REEXEC=1 exec /usr/local/sbin/yarbo-matter-setup "$ROOT" pi-fan "$fan_action"
+    fi
+    case "$fan_action" in
+      full|auto) ;;
+      *)
+        echo "Fan mode must be full or auto." >&2
+        exit 2
+        ;;
+    esac
+    fan_script="${ROOT}/scripts/pi_fan.sh"
+    if [[ ! -f "$fan_script" ]]; then
+      echo "Fan helper is missing." >&2
+      exit 1
+    fi
+    exec bash "$fan_script" "$fan_action"
   fi
   if [[ "$cmd" == "pi-reboot" ]]; then
     # Settings → Reboot Pi. Wrapper already runs as root via sudoers.

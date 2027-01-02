@@ -14,7 +14,7 @@ set_time_limit(120);
 $projectRoot = dirname(__DIR__, 2);
 $update = new YarboUpdate($projectRoot);
 $https = new YarboPanelHttps($projectRoot);
-$hostResources = new YarboHostResources();
+$hostResources = new YarboHostResources($projectRoot);
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
 if ($method === 'GET') {
@@ -106,9 +106,13 @@ if ($action === 'reboot' || $action === 'reboot_pi') {
     json_response($update->rebootPiAsync());
 }
 
+if ($action === 'fan') {
+    json_response($hostResources->setFan((string) ($input['mode'] ?? '')));
+}
+
 if ($action === 'https_ensure' || $action === 'https-ensure') {
     set_time_limit(30);
     json_response($https->ensure());
 }
 
-json_response(['ok' => false, 'error' => 'Unknown action. Valid: check, update, rollback, restart, reboot, https_ensure'], 400);
+json_response(['ok' => false, 'error' => 'Unknown action. Valid: check, update, rollback, restart, reboot, https_ensure, fan'], 400);

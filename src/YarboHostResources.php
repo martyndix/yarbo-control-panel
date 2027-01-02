@@ -9,6 +9,17 @@ namespace Yarbo;
  */
 final class YarboHostResources
 {
+    /** @var callable|null */
+    private $runner;
+
+    public function __construct(
+        private readonly string $projectRoot = '',
+        private readonly string $sysRoot = '',
+        ?callable $runner = null
+    ) {
+        $this->runner = $runner;
+    }
+
     /**
      * @return array{
      *   ok: bool,
@@ -26,7 +37,10 @@ final class YarboHostResources
      *   detail: string,
      *   cpu_level: string,
      *   mem_level: string,
-     *   os: string
+     *   os: string,
+     *   raspberry_pi: bool,
+     *   temp_c: float|null,
+     *   fan: array{fitted: bool, mode: string, rpm: int|null}
      * }
      */
     public function snapshot(int $cpuSampleMs = 120): array
@@ -38,6 +52,7 @@ final class YarboHostResources
         $cpuPct = $this->cpuBusyPercent($cpuSampleMs);
         $mem = $this->memory();
 
+        $pi = $this->isRaspberryPi();
         $cpuLevel = $this->cpuLevel($loadRatio, $cpuPct);
         $memLevel = $this->memLevel($mem);
         $level = $this->worstLevel($cpuLevel, $memLevel);
@@ -66,7 +81,44 @@ final class YarboHostResources
             'cpu_level' => $cpuLevel,
             'mem_level' => $memLevel,
             'os' => $os,
+            'raspberry_pi' => $pi,
+            'temp_c' => $pi ? $this->piTempC() : null,
+            'fan' => $pi ? $this->fanStatus() : ['fitted' => false, 'mode' => 'auto', 'rpm' => null],
         ];
+    }
+
+    /**
+     * Force the Pi fan to full speed, or return it to automatic control.
+     *
+     * @return array<string, mixed>
+     */
+    public function setFan(string $mode): array
+    {
+        if ($mode !== 'full' && $mode !== 'auto') {
+            return ['ok' => false, 'error' => 'Fan mode must be full or auto.'];
+        }
+        if (!$this->isRaspberryPi()) {
+            return ['ok' => false, 'error' => 'Fan control is only available on a Raspberry Pi.'];
+        }
+        $fan = $this->fanStatus();
+        if (!$fan['fitted']) {
+            return ['ok' => false, 'error' => 'No fan is fitted on this Pi.'];
+        }
+        $result = $this->runFanHelper($mode);
+        if (($result['code'] ?? 1) !== 0) {
+            $output = trim((string) ($result['output'] ?? ''));
+            $error = $output !== '' ? $output : 'Could not change the fan.';
+            if (str_contains($error, 'password is required')) {
+                $error = 'The panel could not get permission to change the fan. Update the panel from Settings → Updates, then try again.';
+            }
+
+            return ['ok' => false, 'error' => $error];
+        }
+        $snapshot = $this->snapshot(120);
+        $snapshot['ok'] = true;
+        $snapshot['message'] = $mode === 'full' ? 'Fan is forced to full speed.' : 'Fan is back on auto.';
+
+        return $snapshot;
     }
 
     private function cpuCount(): int
@@ -368,5 +420,204 @@ final class YarboHostResources
         }
 
         return $stats !== '' ? $stats : 'Could not read CPU/RAM on this host.';
+    }
+
+    public function isRaspberryPi(): bool
+    {
+        foreach (['/proc/device-tree/model', '/sys/firmware/devicetree/base/model'] as $path) {
+            $raw = @file_get_contents($this->hostPath($path));
+            if (!is_string($raw) || $raw === '') {
+                continue;
+            }
+            $model = trim(str_replace("\0", '', $raw));
+            if ($model !== '' && str_contains($model, 'Raspberry Pi')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function piTempC(): ?float
+    {
+        $thermal = $this->hostPath('/sys/class/thermal');
+        $fallback = null;
+        foreach (glob($thermal . '/thermal_zone*') ?: [] as $zone) {
+            $raw = @file_get_contents($zone . '/temp');
+            if (!is_string($raw) || !is_numeric(trim($raw))) {
+                continue;
+            }
+            $value = (float) trim($raw);
+            $celsius = $value > 200 ? $value / 1000.0 : $value;
+            if ($celsius < -20 || $celsius > 125) {
+                continue;
+            }
+            $type = strtolower(trim((string) @file_get_contents($zone . '/type')));
+            $rounded = round($celsius, 1);
+            if (str_contains($type, 'cpu') || str_contains($type, 'soc')) {
+                return $rounded;
+            }
+            if ($fallback === null) {
+                $fallback = $rounded;
+            }
+        }
+
+        return $fallback;
+    }
+
+    /**
+     * @return array{fitted: bool, mode: string, rpm: int|null, pwm: string, enable: string, cooling: string, cooling_max: string}
+     */
+    private function fanStatus(): array
+    {
+        $found = $this->findFan();
+        if ($found === null) {
+            return ['fitted' => false, 'mode' => 'auto', 'rpm' => null];
+        }
+        $rpm = null;
+        if ($found['rpm'] !== '' && is_readable($found['rpm'])) {
+            $raw = trim((string) @file_get_contents($found['rpm']));
+            if ($raw !== '' && ctype_digit($raw)) {
+                $rpm = (int) $raw;
+            }
+        }
+        $mode = 'auto';
+        $modeFile = $this->fanModeFile();
+        $saved = is_readable($modeFile) ? trim((string) @file_get_contents($modeFile)) : '';
+        if ($saved === 'full') {
+            $mode = 'full';
+        } elseif ($found['enable'] !== '' && is_readable($found['enable'])) {
+            $enable = trim((string) @file_get_contents($found['enable']));
+            if ($enable === '1') {
+                $mode = 'full';
+            }
+        }
+
+        return ['fitted' => true, 'mode' => $mode, 'rpm' => $rpm];
+    }
+
+    /**
+     * @return array{pwm: string, enable: string, rpm: string, cooling: string, cooling_max: string}|null
+     */
+    private function findFan(): ?array
+    {
+        $pwm = '';
+        $enable = '';
+        $rpm = '';
+        foreach (glob($this->hostPath('/sys/class/hwmon') . '/hwmon*') ?: [] as $hwmon) {
+            $name = strtolower(trim((string) @file_get_contents($hwmon . '/name')));
+            $hasPwm = is_file($hwmon . '/pwm1');
+            $hasRpm = is_file($hwmon . '/fan1_input');
+            $fanName = str_contains($name, 'fan') || str_contains($name, 'pwmfan');
+            if (!$hasPwm && !$hasRpm) {
+                continue;
+            }
+            if (!$fanName && !$hasRpm) {
+                continue;
+            }
+            if ($hasPwm) {
+                $pwm = $hwmon . '/pwm1';
+            }
+            if (is_file($hwmon . '/pwm1_enable')) {
+                $enable = $hwmon . '/pwm1_enable';
+            }
+            if ($hasRpm) {
+                $rpm = $hwmon . '/fan1_input';
+            }
+            break;
+        }
+        $cooling = '';
+        $coolingMax = '';
+        foreach (glob($this->hostPath('/sys/class/thermal') . '/cooling_device*') ?: [] as $device) {
+            $type = strtolower(trim((string) @file_get_contents($device . '/type')));
+            if (!str_contains($type, 'fan')) {
+                continue;
+            }
+            $cooling = $device . '/cur_state';
+            $coolingMax = $device . '/max_state';
+            break;
+        }
+        if ($pwm === '' && $rpm === '' && $cooling === '') {
+            return null;
+        }
+
+        return [
+            'pwm' => $pwm,
+            'enable' => $enable,
+            'rpm' => $rpm,
+            'cooling' => $cooling,
+            'cooling_max' => $coolingMax,
+        ];
+    }
+
+    /**
+     * @return array{code: int, output: string}
+     */
+    private function runFanHelper(string $mode): array
+    {
+        if ($this->runner !== null) {
+            $result = ($this->runner)($mode);
+
+            return [
+                'code' => (int) ($result['code'] ?? 1),
+                'output' => (string) ($result['output'] ?? ''),
+            ];
+        }
+        $script = $this->projectRoot . '/scripts/pi_fan.sh';
+        if ($this->projectRoot === '' || !is_file($script)) {
+            return ['code' => 1, 'output' => 'Fan helper is missing.'];
+        }
+        if ($this->sysRoot !== '' || $this->isRoot()) {
+            return $this->execFan(
+                'YARBO_PI_SYS=' . escapeshellarg($this->sysRoot)
+                . ' YARBO_PI_RUN=' . escapeshellarg($this->fanRunDir())
+                . ' bash ' . escapeshellarg($script) . ' ' . escapeshellarg($mode)
+            );
+        }
+        $wrapper = '/usr/local/sbin/yarbo-matter-setup';
+        if (is_readable($wrapper) && !str_contains((string) file_get_contents($wrapper), 'pi-fan')) {
+            $this->execFan('sudo -n ' . escapeshellarg($wrapper) . ' ' . escapeshellarg($this->projectRoot));
+        }
+
+        return $this->execFan(
+            'sudo -n ' . escapeshellarg($wrapper) . ' ' . escapeshellarg($this->projectRoot)
+            . ' pi-fan ' . escapeshellarg($mode)
+        );
+    }
+
+    /**
+     * @return array{code: int, output: string}
+     */
+    private function execFan(string $cmd): array
+    {
+        $lines = [];
+        $code = 0;
+        exec($cmd . ' 2>&1', $lines, $code);
+
+        return ['code' => $code, 'output' => trim(implode("\n", $lines))];
+    }
+
+    private function isRoot(): bool
+    {
+        return function_exists('posix_geteuid') && posix_geteuid() === 0;
+    }
+
+    private function fanRunDir(): string
+    {
+        return $this->sysRoot === '' ? '/run' : rtrim($this->sysRoot, '/') . '/run';
+    }
+
+    private function fanModeFile(): string
+    {
+        return $this->fanRunDir() . '/yarbo-pi-fan-mode';
+    }
+
+    private function hostPath(string $path): string
+    {
+        if ($this->sysRoot === '') {
+            return $path;
+        }
+
+        return rtrim($this->sysRoot, '/') . $path;
     }
 }
