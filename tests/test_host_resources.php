@@ -63,6 +63,7 @@ assert_true(str_contains($change, '## [5.0.298]'), 'changelog 5.0.298');
 assert_true(str_contains($change, '## [5.0.299]'), 'changelog 5.0.299');
 assert_true(str_contains($change, '## [5.0.300]'), 'changelog 5.0.300');
 assert_true(str_contains($change, '## [5.0.301]'), 'changelog 5.0.301');
+assert_true(str_contains($change, '## [5.0.302]'), 'changelog 5.0.302');
 assert_true(str_contains($change, 'fan speed slider'), 'changelog mentions fan speed slider');
 assert_true(str_contains($js, 'loadHostResources({ silent: true })'), 'fan error rechecks the fan state');
 
@@ -73,6 +74,11 @@ assert_true(!str_contains($hostPhp, "escapeshellarg(\$wrapper) . ' ' . escapeshe
 assert_true(str_contains($hostPhp, 'timeout 8 sudo -n'), 'fan helper returns before the website gateway gives up');
 exec('bash -n ' . escapeshellarg($root . '/scripts/pi_fan.sh') . ' 2>&1', $fanLint, $fanLintCode);
 assert_true($fanLintCode === 0, 'pi_fan.sh parses');
+$fanScript = (string) file_get_contents($root . '/scripts/pi_fan.sh');
+assert_true(str_contains($fanScript, '{ tr \'\\0\' \' \' < "/proc/$pid/cmdline"; } 2>/dev/null'), 'fan helper hides a vanished process command line');
+$gone = [];
+exec('bash -c ' . escapeshellarg('cmd="$({ tr \'\\0\' \' \' < "/proc/999999/cmdline"; } 2>/dev/null || true)"; printf "%s" "$cmd"') . ' 2>&1', $gone, $goneCode);
+assert_true($goneCode === 0 && $gone === [], 'a vanished process does not print a fan helper error');
 
 $live = $host->snapshot(0);
 assert_true(($live['raspberry_pi'] ?? true) === false || PHP_OS_FAMILY !== 'Linux' || is_file('/proc/device-tree/model'), 'non-Pi host is not reported as a Pi');
@@ -155,6 +161,8 @@ $tooSlow = $pi->setFanSpeed(40);
 assert_true(($tooSlow['ok'] ?? false) === true, 'slow speed while hot: ' . json_encode($tooSlow));
 assert_true(($tooSlow['fan']['mode'] ?? '') === 'auto', 'a slow speed is refused while the Pi is already warm');
 assert_true(str_contains((string) ($tooSlow['message'] ?? ''), 'too slow'), 'slow speed while hot explains the return to auto');
+assert_true(!str_contains((string) ($tooSlow['message'] ?? ''), 'No such file'), 'slow speed while hot does not show a vanished process error');
+assert_true(!str_contains((string) ($tooSlow['message'] ?? ''), 'pi_fan.sh: line'), 'slow speed while hot does not show a fan helper line error');
 
 file_put_contents($tmp . '/sys/class/thermal/thermal_zone0/temp', "48200\n");
 $auto = $pi->setFanSpeed(0);
