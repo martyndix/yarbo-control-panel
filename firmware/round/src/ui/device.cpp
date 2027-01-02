@@ -45,11 +45,18 @@ void buildDevice(Ui::Impl &u)
             p->toast("Turning assigned lights off");
         });
     }
-    kv(u, l, "Battery", pct(d.battery) + (d.charging ? " charging" : ""));
+    std::string batt = pct(d.battery) + (d.charging ? " charging" : "");
+    if (d.battery >= 0 && d.battery <= 20 && !d.charging) batt += ", recharge";
+    kv(u, l, "Battery", batt);
     kv(u, l, "Clock", d.clock + (d.date.empty() ? "" : "  " + d.date));
-    kv(u, l, "Connection", d.linkStatus.empty() ? "Offline" : d.linkStatus);
+    std::string link = !d.wifiUp ? "No Wi-Fi" : !d.panelUp ? "Panel offline" : (d.linkStatus.empty() ? "Offline" : d.linkStatus);
+    kv(u, l, "Connection", link);
+    if (u.m.prefs.featCamera) {
+        std::string cam = u.m.cameras.empty() ? "No cameras yet" : std::to_string(u.m.cameras.size()) + " cameras";
+        row(u, l, I_WINDOW, "Camera", cam, "", false, u.th.accent, [p]() { p->go(S_CAMERAS); });
+    }
     kv(u, l, "Home Wi-Fi", d.homeSsid.empty() ? "Not set" : asciiFold(d.homeSsid));
-    row(u, l, I_WIFI, "Travel Wi-Fi", d.travelSsid.empty() ? "Scan and join" : asciiFold(d.travelSsid), "",
+    row(u, l, I_WIFI, "Travel Wi-Fi", d.travelSsid.empty() ? "Scan, join, or type a network" : asciiFold(d.travelSsid), "",
         !d.travelSsid.empty() && d.ssid == d.travelSsid, u.th.accent, [p]() {
             p->m.dev.scanning = true;
             p->m.dev.scan.clear();

@@ -197,6 +197,11 @@ final class YarboRoundCompanion
         $home = new YarboHome($this->projectRoot);
 
         return match ($cmd) {
+            'round_found' => (function () use ($paper, $device): array {
+                $paper->clearRoundFind((string) ($device['id'] ?? ''));
+
+                return ['ok' => true, 'command' => 'round_found'];
+            })(),
             'home_level' => $this->need($prefs, 'feat_light_level', function () use ($home, $input): array {
                 $id = trim((string) ($input['home_id'] ?? ''));
                 if ($id === '' || !isset($input['brightness']) || !is_numeric($input['brightness'])) {

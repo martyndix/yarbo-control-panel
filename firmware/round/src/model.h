@@ -168,6 +168,7 @@ struct Model {
     int radioStationVolume = 60;
     std::string cameraAlertId, cameraAlertName, cameraAlertKind;
     long cameraAlertAt = 0;
+    bool roundFind = false;
     std::vector<uint16_t> still;
     int stillW = 0, stillH = 0;
     std::string stillFor;
@@ -182,6 +183,7 @@ struct ApplyResult {
     bool ok = false;
     bool newMessage = false;
     bool cameraAlert = false;
+    bool find = false;
     int raised[A_COUNT] = {};
     int raisedCount = 0;
 };

@@ -41,6 +41,9 @@ void buildLock(Ui::Impl &u)
     Device &d = m.dev;
     if (u.nightClock) {
         u.clockLabel = centered(u.body, d.clock, 190, 64, u.th.dim, 280);
+        if (!d.wifiUp) centered(u.body, "No Wi-Fi", 270, 18, u.th.red, 240);
+        else if (!d.panelUp) centered(u.body, "Panel offline", 270, 18, u.th.red, 240);
+        else if (d.battery >= 0 && d.battery <= 20 && !d.charging) centered(u.body, "Low battery, recharge", 270, 16, u.th.amber, 280);
         return;
     }
     lv_color_t bc = d.battery >= 0 && d.battery <= 15 && !d.charging ? u.th.red : u.th.accent;
@@ -58,6 +61,13 @@ void buildLock(Ui::Impl &u)
     if (d.remote) label(top, "Remote", 14, u.th.cyan);
     label(top, pct(d.battery), 14, u.th.dim);
     if (d.charging) icon(top, I_BOLT, 16, u.th.amber);
+    std::string warn;
+    if (!d.wifiUp) warn = "No Wi-Fi";
+    else if (!d.panelUp) warn = "Panel offline";
+    if (d.battery >= 0 && d.battery <= 20 && !d.charging) {
+        if (!warn.empty()) warn += " · ";
+        warn += "Low battery, recharge";
+    }
 
     int cell = 22;
     int boardY = CX - boardFrameH(cell) / 2;
@@ -88,7 +98,8 @@ void buildLock(Ui::Impl &u)
     if (wantBoard) {
         int below = boardY + boardFrameH(cell) + 10;
         centered(u.body, d.date, below, datePx, u.th.dim, 240);
-        if (!extra.empty()) centered(u.body, extra, below + datePx + 4, extraPx, u.th.faint, 280);
+        if (!warn.empty()) centered(u.body, warn, below + datePx + 4, extraPx, d.panelUp && d.wifiUp ? u.th.amber : u.th.red, 300);
+        else if (!extra.empty()) centered(u.body, extra, below + datePx + 4, extraPx, u.th.faint, 280);
     }
 
     int unread = m.unread();
@@ -110,6 +121,10 @@ void buildLock(Ui::Impl &u)
         lv_obj_t *b = box(u.body, CX - 70, 348, 140, 34, u.th.surface2, 17);
         lv_obj_set_pos(icon(b, I_MAIL, 18, u.th.cyan), 16, 8);
         lv_obj_align(label(b, std::to_string(unread) + " new", 16, u.th.text), LV_ALIGN_LEFT_MID, 44, 0);
+    }
+    if (!warn.empty() && !wantBoard) {
+        int warnY = (d.radioOn || unread > 0) ? 312 : 392;
+        centered(u.body, warn, warnY, 14, d.panelUp && d.wifiUp ? u.th.amber : u.th.red, 300);
     }
     box(u.body, CX - 24, 418, 48, 5, u.th.faint, 3);
 }

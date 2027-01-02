@@ -2,6 +2,8 @@
  "ok": true,
  "device_id": "r1",
  "device_name": "Kitchen",
+ "feat_camera": true,
+ "round_cameras": [{"id": "cam1", "name": "Front door"}, {"id": "cam2", "name": "Garden"}],
  "yarbo_ok": true,
  "battery": 76,
  "charging_label": "No",

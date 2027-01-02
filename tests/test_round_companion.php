@@ -48,7 +48,7 @@ assert_true($paper->kindLabel('round') === 'Round', 'round label');
 assert_true($paper->isHardwareKind('round'), 'round is hardware');
 assert_true(!$paper->isHardwareKind('web'), 'web is not hardware');
 assert_true($paper->deviceKind(['id' => 'x', 'kind' => 'papermono', 'fw_reported' => '1.3.0-round']) === 'round', 'kind from firmware');
-assert_true($paper->firmwareVersionForKind('round') === '1.4.4-round', 'round version');
+assert_true($paper->firmwareVersionForKind('round') === '1.4.6-round', 'round version');
 $version = (string) file_get_contents($repo . '/firmware/round/src/version.h');
 assert_true(str_contains($version, '"' . YarboPaperDevice::FIRMWARE_VERSION_ROUND . '"'), 'firmware version matches panel');
 $ini = (string) file_get_contents($repo . '/firmware/round/platformio.ini');
@@ -58,7 +58,7 @@ assert_true(str_contains($ini, '[env:round]'), 'round env');
 assert_true(str_contains($ini, trim($monoPlatform[1] ?? 'missing')), 'same PlatformIO platform as PaperMono');
 
 $dash = $paper->dashboard();
-assert_true(($dash['firmware']['round']['version'] ?? '') === '1.4.4-round', 'dashboard round firmware');
+assert_true(($dash['firmware']['round']['version'] ?? '') === '1.4.6-round', 'dashboard round firmware');
 assert_true(isset($dash['round_defaults']['accent']), 'dashboard round defaults');
 assert_true(($dash['round_defaults']['feat_light_level'] ?? false) === true, 'light level defaults on');
 assert_true(($dash['round_defaults']['feat_gesture'] ?? true) === false, 'gesture defaults off');
@@ -157,7 +157,7 @@ assert_true(!isset($forMono['accent']), 'mono compact unchanged');
 
 // OTA
 assert_true(str_ends_with($paper->firmwarePath('round'), 'firmware/round/.pio/build/round/firmware.bin'), 'round binary path');
-assert_true($paper->firmwareFilename('round') === 'round-1.4.4-round.bin', 'round OTA filename');
+assert_true($paper->firmwareFilename('round') === 'round-1.4.6-round.bin', 'round OTA filename');
 foreach ([YarboPaperDevice::FIRMWARE_RELATIVE, YarboPaperDevice::FIRMWARE_FACTORY_RELATIVE] as $rel) {
     @mkdir(dirname($root . '/' . $rel), 0775, true);
     file_put_contents($root . '/' . $rel, str_repeat('M', 2048));
@@ -172,8 +172,8 @@ foreach ([YarboPaperDevice::FIRMWARE_RELATIVE_ROUND, YarboPaperDevice::FIRMWARE_
 $queued = $paper->requestOta($a['id']);
 assert_true(($queued['ok'] ?? false) === true, 'round OTA queued: ' . json_encode($queued));
 $ota = $paper->compactStatus('round', $paper->findByToken($a['token']));
-assert_true(($ota['ota_pending'] ?? false) === true && $ota['firmware_latest'] === '1.4.4-round', 'round OTA compact');
-$paper->touch($a['id'], '1.4.4-round', 90, true, false);
+assert_true(($ota['ota_pending'] ?? false) === true && $ota['firmware_latest'] === '1.4.6-round', 'round OTA compact');
+$paper->touch($a['id'], '1.4.6-round', 90, true, false);
 assert_true(empty($paper->findByToken($a['token'])['ota_pending']), 'round OTA completes');
 assert_true($paper->roundPrefsFor($paper->findByToken($a['token']))['accent'] === 'purple', 'settings survive OTA');
 
@@ -259,5 +259,23 @@ assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/ui.cpp'), 'a.beep && !nightHours(m)'), 'alert beep skips night hours');
 assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/extras.cpp'), 'timerMinutes'), 'timer minutes can change on the Round');
 assert_true(is_file($repo . '/firmware/round/src/codec/es7210.cpp'), 'ES7210 driver is in the round firmware');
+assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/lock.cpp'), 'Panel offline'), 'lock screen says when the panel is offline');
+assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/lock.cpp'), 'Low battery, recharge'), 'lock screen prompts to recharge');
+assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/wifi.cpp'), 'Enter network name'), 'travel Wi-Fi can take a typed network');
+assert_true(str_contains((string) file_get_contents($repo . '/firmware/round/src/ui/extras.cpp'), 'buildCameras'), 'round can glance at a camera');
+assert_true(str_contains((string) file_get_contents($repo . '/public/assets/app.js'), 'round_find'), 'panel can locate a round');
+$paper->touch($a['id'], '1.4.6-round', 90, true, false);
+$night = $paper->roundNightHours($paper->findByToken($a['token']));
+if ($night) {
+    $warned = $paper->requestRoundFind($a['id']);
+    assert_true(($warned['ok'] ?? true) === false && !empty($warned['night_hours']), 'locate warns during night hours');
+}
+$found = $paper->requestRoundFind($a['id'], true);
+assert_true(($found['ok'] ?? false) === true, 'locate queues: ' . json_encode($found));
+$findStatus = $paper->compactStatus('round', $paper->findByToken($a['token']));
+assert_true(($findStatus['round_find'] ?? false) === true, 'compact asks the round to be found');
+$paper->clearRoundFind($a['id']);
+$cleared = $paper->compactStatus('round', $paper->findByToken($a['token']));
+assert_true(empty($cleared['round_find']), 'locate clears after the round answers');
 
 echo "test_round_companion.php ok\n";

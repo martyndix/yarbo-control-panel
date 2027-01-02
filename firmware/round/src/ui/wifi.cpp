@@ -20,6 +20,12 @@ void buildWifi(Ui::Impl &u)
         return;
     }
     lv_obj_t *l = scrollList(u, 76, SZ);
+    row(u, l, I_PENCIL, "Enter network name", "Hidden or phone hotspot", "", false, u.th.accent, [p]() {
+        p->keyboard("Network name", "", 32, [p](const std::string &ssid) {
+            if (ssid.empty()) return;
+            p->keyboard("Password", "", 63, [p, ssid](const std::string &pass) { join(*p, ssid, pass); });
+        });
+    });
     for (auto &h : d.scan) {
         WifiHit hit = h;
         row(u, l, I_WIFI, asciiFold(h.ssid), h.open ? "Open" : "Secured", std::to_string(h.rssi), false, u.th.accent, [p, hit]() {

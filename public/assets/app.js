@@ -17579,6 +17579,7 @@ function renderPaperMonoDevices(devices) {
                 </div>
             </div>
             <div class="papermono-device-actions">
+                ${device.kind === 'round' ? `<button type="button" class="btn btn-secondary btn-compact" data-round-find="${id}"${device.online ? '' : ' disabled title="Round not seen recently"'}>${device.find_pending ? 'Finding…' : 'Locate'}</button>` : ''}
                 ${device.kind === 'round' ? `<button type="button" class="btn btn-secondary btn-compact" data-round-edit="${id}">Settings</button>` : ''}
                 ${paperOtaUpdateButton(device)}
                 <button type="button" class="home-manage-toggle" data-papermono-gear="${id}" aria-pressed="false" aria-label="Rename or revoke ${name}" title="Rename or revoke">⚙️</button>
@@ -17606,12 +17607,39 @@ function renderPaperMonoDevices(devices) {
     els.papermonoDevices.querySelectorAll('[data-papermono-name]').forEach((input) => {
         input.addEventListener('input', () => refreshPaperLockPreview());
     });
+    els.papermonoDevices.querySelectorAll('[data-round-find]').forEach((button) => {
+        button.addEventListener('click', () => findRoundDevice(button.dataset.roundFind, button));
+    });
     els.papermonoDevices.querySelectorAll('[data-round-edit]').forEach((button) => {
         button.addEventListener('click', () => editRoundDevice(button.dataset.roundEdit));
     });
     bindPaperOtaButtons(els.papermonoDevices);
     refreshPaperLockPreview();
     renderPaperOtaPanel(devices);
+}
+
+async function findRoundDevice(id, button, confirmNight = false) {
+    if (!id) return;
+    if (button) button.disabled = true;
+    try {
+        const res = await fetch('/api/device.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'round_find', id, confirm_night: confirmNight }),
+        });
+        const data = await parseJsonResponse(res);
+        if (!data.ok && data.night_hours) {
+            if (button) button.disabled = false;
+            if (!window.confirm(`${data.error || 'Night hours. Locate will beep this Round.'} Continue?`)) return;
+            return findRoundDevice(id, button, true);
+        }
+        if (!data.ok) throw new Error(data.error || 'Could not locate that Round');
+        showToast(data.message || 'Finding the Round', 'success');
+        loadPaperMonoDashboard();
+    } catch (err) {
+        showToast(err.message || 'Could not locate that Round', 'error');
+        if (button) button.disabled = false;
+    }
 }
 
 async function cancelPaperOta(id, button) {

@@ -320,6 +320,9 @@ ApplyResult applyStatus(Model &m, const char *json, size_t len)
     named(d["round_speakers"].as<JsonArrayConst>(), m.speakers, 12);
     named(d["round_automations"].as<JsonArrayConst>(), m.automations, 8);
     named(d["round_cameras"].as<JsonArrayConst>(), m.cameras, 12);
+    bool findNow = flag(d["round_find"], false);
+    if (findNow && !m.roundFind) res.find = true;
+    m.roundFind = findNow;
     std::string alertId = raw(d["round_camera_alert"]["id"]);
     long alertAt = d["round_camera_alert"]["at"].is<long>() ? d["round_camera_alert"]["at"].as<long>() : 0;
     if (alertId != m.cameraAlertId || alertAt != m.cameraAlertAt) {
