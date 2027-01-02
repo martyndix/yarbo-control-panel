@@ -2,13 +2,7 @@
 
 declare(strict_types=1);
 
-require __DIR__ . '/../src/YarboPaperRemote.php';
-require __DIR__ . '/../src/YarboPaperDevice.php';
-require __DIR__ . '/../src/YarboVestaboard.php';
-require __DIR__ . '/../src/YarboHub.php';
-require __DIR__ . '/../src/YarboPowerwall.php';
-require __DIR__ . '/../src/YarboLymow.php';
-require __DIR__ . '/../src/YarboHome.php';
+require __DIR__ . '/../vendor/autoload.php';
 
 $root = sys_get_temp_dir() . '/yarbo-paper-remote-' . bin2hex(random_bytes(3));
 mkdir($root . '/data', 0775, true);
@@ -269,6 +263,10 @@ if ($js === false || $sh === false || $change === false) {
 }
 if (str_contains($js, "|| 'Done.'")) {
     fwrite(STDERR, "paper remote must not report Done with no next step\n");
+    exit(1);
+}
+if (!str_contains($js, 'Tailscale is not installed yet')) {
+    fwrite(STDERR, "failed Tailscale install must not claim success\n");
     exit(1);
 }
 if (!str_contains($js, 'openPaperRemoteUrl')) {

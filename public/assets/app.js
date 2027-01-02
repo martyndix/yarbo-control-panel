@@ -17410,7 +17410,14 @@ async function runPaperRemoteStep(step, button) {
         const err = String(data.error || stepOut.error || ts.error || '').trim();
         const funnelHelp = 'Funnel did not start. On the Pi run: sudo ./scripts/paper_remote.sh funnel-on — that prints the real Tailscale error (often needs sudo). DNS MagicDNS, HTTPS Certificates, and Funnel if shown, must be on.';
         if (step === 'install') {
-            setPaperRemoteResult(data.message || stepOut.message || 'Tailscale installed. Click Log in next. A login link must appear — if nothing opens, the Pi may already be logged in.', data.ok === false ? 'error' : 'success');
+            const installed = Boolean(ts.installed || stepOut.installed);
+            const hint = String(ts.sudo_hint || stepOut.sudo_hint || '').trim();
+            if (data.ok === false || !installed) {
+                const text = err || 'Tailscale is not installed yet.';
+                setPaperRemoteResult(hint && !text.includes(hint) ? `${text}\n${hint}` : text, 'error');
+            } else {
+                setPaperRemoteResult(data.message || stepOut.message || 'Tailscale installed. Click Log in next. A login link must appear — if nothing opens, the Pi may already be logged in.', 'success');
+            }
         } else if (step === 'up') {
             if (authUrl) {
                 setPaperRemoteResult('A Tailscale login page should have opened. If nothing appeared, tap the login link above on your phone or computer, then click Log in again.', 'success');
