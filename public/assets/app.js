@@ -17408,23 +17408,27 @@ async function runPaperRemoteStep(step, button) {
         if (step === 'up' && authUrl) openPaperRemoteUrl(authUrl);
         if (step === 'funnel-on' && funnelUrl && !ts.funnel_on) openPaperRemoteUrl(funnelUrl);
         const err = String(data.error || stepOut.error || ts.error || '').trim();
-        const funnelHelp = 'Funnel did not start. On the Pi run: sudo ./scripts/paper_remote.sh funnel-on — that prints the real Tailscale error (often needs sudo). DNS MagicDNS, HTTPS Certificates, and Funnel if shown, must be on.';
+        const funnelHelp = 'Funnel did not start. DNS MagicDNS, HTTPS Certificates, and Funnel if shown, must be on. Then click Start Funnel again.';
         if (step === 'install') {
-            setPaperRemoteResult(data.message || stepOut.message || 'Tailscale installed. Click Log in next. A login link must appear — if nothing opens, the Pi may already be logged in.', data.ok === false ? 'error' : 'success');
+            const installed = Boolean(ts.installed || stepOut.installed);
+            if (data.ok === false || !installed) {
+                setPaperRemoteResult(err || 'Tailscale is not installed yet.', 'error');
+            } else {
+                setPaperRemoteResult(data.message || stepOut.message || 'Tailscale installed. Click Log in next. A login link must appear — if nothing opens, the Pi may already be logged in.', 'success');
+            }
         } else if (step === 'up') {
             if (authUrl) {
                 setPaperRemoteResult('A Tailscale login page should have opened. If nothing appeared, tap the login link above on your phone or computer, then click Log in again.', 'success');
             } else if (ts.logged_in) {
                 setPaperRemoteResult(data.message || 'This Pi is already logged in. Funnel is a second switch. On Access controls, ignore General access rules — click JSON editor in the left sidebar and add nodeAttrs funnel, then click Start Funnel.', 'success');
             } else {
-                setPaperRemoteResult(err || 'No login page appeared. On the Pi run sudo ./scripts/paper_remote.sh up, or skip to Funnel if this machine is already in the Tailscale admin console.', 'error');
+                setPaperRemoteResult(err || 'No login page appeared. Click Log in again, or skip to Funnel if this machine is already in the Tailscale admin console.', 'error');
             }
         } else if (step === 'funnel-on') {
             if (data.tablet_url || ts.funnel_on) {
                 setPaperRemoteResult(`Funnel is on${data.tablet_url ? ` (${data.tablet_url})` : ''}. Save remote access, then update the tablets.`, 'success');
             } else {
-                const hint = String(ts.sudo_hint || stepOut.sudo_hint || '').trim();
-                setPaperRemoteResult((err || funnelHelp) + (hint && !(err || '').includes(hint) ? `\n${hint}` : ''), 'error');
+                setPaperRemoteResult(err || funnelHelp, 'error');
             }
         } else if (!data.ok) {
             setPaperRemoteResult(err || funnelHelp, 'error');

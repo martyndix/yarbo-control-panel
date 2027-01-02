@@ -2,13 +2,7 @@
 
 declare(strict_types=1);
 
-require __DIR__ . '/../src/YarboPaperRemote.php';
-require __DIR__ . '/../src/YarboPaperDevice.php';
-require __DIR__ . '/../src/YarboVestaboard.php';
-require __DIR__ . '/../src/YarboHub.php';
-require __DIR__ . '/../src/YarboPowerwall.php';
-require __DIR__ . '/../src/YarboLymow.php';
-require __DIR__ . '/../src/YarboHome.php';
+require __DIR__ . '/../vendor/autoload.php';
 
 $root = sys_get_temp_dir() . '/yarbo-paper-remote-' . bin2hex(random_bytes(3));
 mkdir($root . '/data', 0775, true);
@@ -271,6 +265,14 @@ if (str_contains($js, "|| 'Done.'")) {
     fwrite(STDERR, "paper remote must not report Done with no next step\n");
     exit(1);
 }
+if (!str_contains($js, 'Tailscale is not installed yet')) {
+    fwrite(STDERR, "failed Tailscale install must not claim success\n");
+    exit(1);
+}
+if (str_contains($js, 'sudo ./scripts/paper_remote') || str_contains($js, 'sudo_hint')) {
+    fwrite(STDERR, "Companions page must not ask for a Tailscale sudo command\n");
+    exit(1);
+}
 if (!str_contains($js, 'openPaperRemoteUrl')) {
     fwrite(STDERR, "login must try to open the Tailscale URL\n");
     exit(1);
@@ -281,6 +283,20 @@ if (!str_contains($js, 'JSON editor')) {
 }
 if (!str_contains($sh, 'JSON editor')) {
     fwrite(STDERR, "paper_remote.sh must explain JSON editor\n");
+    exit(1);
+}
+if (str_contains($sh, 'sudo -n true')) {
+    fwrite(STDERR, "paper_remote.sh must not require full passwordless sudo\n");
+    exit(1);
+}
+$wrapper = file_get_contents(__DIR__ . '/../scripts/lib/matter_server.sh');
+if ($wrapper === false || !str_contains($wrapper, 'paper-remote')) {
+    fwrite(STDERR, "root helper must run Tailscale steps for the website\n");
+    exit(1);
+}
+if (!str_contains($phpSrc = file_get_contents(__DIR__ . '/../src/YarboPaperRemote.php') ?: '', 'paper-remote')
+    || !str_contains($phpSrc, 'sudo -n')) {
+    fwrite(STDERR, "website Tailscale steps must use the root helper\n");
     exit(1);
 }
 if (!str_contains($change, '## [4.0.44]')) {

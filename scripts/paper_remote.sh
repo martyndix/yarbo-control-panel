@@ -27,7 +27,18 @@ emit() {
 }
 
 tailscale_bin() {
-  command -v tailscale 2>/dev/null || true
+  if command -v tailscale >/dev/null 2>&1; then
+    command -v tailscale
+    return 0
+  fi
+  local path
+  for path in /usr/bin/tailscale /usr/sbin/tailscale /usr/local/bin/tailscale; do
+    if [[ -x "$path" ]]; then
+      echo "$path"
+      return 0
+    fi
+  done
+  true
 }
 
 gate_pid() {
@@ -160,7 +171,7 @@ status_json() {
   if [[ -n "$ts" ]]; then
     installed="true"
     local st
-    st="$("$ts" status --json 2>/dev/null || true)"
+    st="$(timeout 8 "$ts" status --json 2>/dev/null || true)"
     if [[ -n "$st" ]]; then
       backend="$(printf '%s' "$st" | ts_json_field BackendState)"
       auth_url="$(printf '%s' "$st" | ts_json_field AuthURL)"
@@ -171,7 +182,7 @@ status_json() {
       fi
     fi
     local fs
-    fs="$("$ts" funnel status 2>/dev/null || true)"
+    fs="$(timeout 8 "$ts" funnel status 2>/dev/null || true)"
     if printf '%s' "$fs" | grep -qiE 'https://|Funnel on|:443'; then
       funnel_on="true"
     fi
@@ -200,24 +211,71 @@ status_json() {
   printf '"gate":%s,' "$gate"
   printf '"gate_port":%s,' "$GATE_PORT"
   printf '"error":%s,' "$(json_escape "$error")"
-  printf '"sudo_hint":%s' "$(json_escape "sudo ${ROOT}/scripts/paper_remote.sh install")"
+  printf '"sudo_hint":%s' "$(json_escape "")"
   printf '}\n'
+}
+
+run_root_json() {
+  local out rc
+  set +e
+  out="$("$@" 2>&1)"
+  rc=$?
+  set -e
+  if printf '%s' "$out" | grep -q '"ok"'; then
+    printf '%s\n' "$out"
+    exit "$rc"
+  fi
+  return 1
 }
 
 maybe_sudo() {
   if [[ "${EUID}" -eq 0 ]]; then
     return 0
   fi
-  if sudo -n true 2>/dev/null; then
-    exec sudo -n "$0" "$CMD"
+  local self="${ROOT}/scripts/paper_remote.sh"
+  run_root_json sudo -n "$self" "$CMD" || true
+  if [[ -r /usr/local/sbin/yarbo-matter-setup ]] && grep -q 'paper-remote' /usr/local/sbin/yarbo-matter-setup; then
+    run_root_json sudo -n /usr/local/sbin/yarbo-matter-setup "$ROOT" paper-remote "$CMD" || true
   fi
-  emit "{\"ok\":false,\"error\":\"Needs sudo. On the Pi run: sudo ${ROOT}/scripts/paper_remote.sh ${CMD}\",\"sudo_hint\":\"sudo ${ROOT}/scripts/paper_remote.sh ${CMD}\"}"
+  emit '{"ok":false,"error":"The panel could not set up Tailscale from the website. Update the panel, then try again."}'
+  return 1
+}
+
+ensure_tailscaled() {
+  if pgrep -x tailscaled >/dev/null 2>&1; then
+    return 0
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl enable tailscaled >>"$LOG_FILE" 2>&1 || true
+    systemctl start tailscaled >>"$LOG_FILE" 2>&1 || true
+  fi
+  if pgrep -x tailscaled >/dev/null 2>&1; then
+    return 0
+  fi
+  local daemon=""
+  if command -v tailscaled >/dev/null 2>&1; then
+    daemon="$(command -v tailscaled)"
+  elif [[ -x /usr/sbin/tailscaled ]]; then
+    daemon="/usr/sbin/tailscaled"
+  fi
+  if [[ -n "$daemon" && "${EUID}" -eq 0 ]]; then
+    mkdir -p /var/lib/tailscale /var/run/tailscale /run/tailscale
+    "$daemon" --state=/var/lib/tailscale/tailscaled.state --socket=/var/run/tailscale/tailscaled.sock >>"$LOG_FILE" 2>&1 &
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+      if pgrep -x tailscaled >/dev/null 2>&1; then
+        return 0
+      fi
+      sleep 0.4
+    done
+  fi
   return 1
 }
 
 install_tailscale() {
   maybe_sudo || return 1
   if [[ -n "$(tailscale_bin)" ]]; then
+    ensure_tailscaled || true
     emit '{"ok":true,"installed":true,"message":"Tailscale is already installed"}'
     return 0
   fi
@@ -225,26 +283,24 @@ install_tailscale() {
     emit '{"ok":false,"error":"curl is required to install Tailscale"}'
     return 1
   fi
-  if curl -fsSL https://tailscale.com/install.sh | sh >>"$LOG_FILE" 2>&1; then
+  if curl -fsSL https://tailscale.com/install.sh | sh >>"$LOG_FILE" 2>&1 && [[ -n "$(tailscale_bin)" ]]; then
+    ensure_tailscaled || true
     emit '{"ok":true,"installed":true,"message":"Tailscale installed. Click Log in next."}'
     return 0
   fi
-  emit '{"ok":false,"error":"Tailscale install failed. See data/paper-remote.log or run the command over SSH."}'
+  emit '{"ok":false,"error":"Tailscale install failed. Check that the Pi can reach the internet, then click Install Tailscale again."}'
   return 1
 }
 
 tailscale_up() {
+  maybe_sudo || return 1
   local ts
   ts="$(tailscale_bin)"
   if [[ -z "$ts" ]]; then
     emit '{"ok":false,"error":"Install Tailscale first"}'
     return 1
   fi
-  if [[ "${EUID}" -ne 0 ]] && ! "$ts" status >/dev/null 2>&1; then
-    if sudo -n true 2>/dev/null; then
-      exec sudo -n "$0" up
-    fi
-  fi
+  ensure_tailscaled || true
   local out
   set +e
   out="$("$ts" up --timeout=8s 2>&1)"
@@ -282,7 +338,7 @@ tailscale_up() {
       $j["message"] = "Open this Tailscale login URL on your phone or computer, then click Log in again: " . $auth;
     } else {
       $j["ok"] = false;
-      $j["error"] = "No login page appeared. If this Pi is already logged in, skip to Funnel: Access controls → JSON editor (left sidebar) → add nodeAttrs funnel. Otherwise run on the Pi: " . (string) ($j["sudo_hint"] ?? "sudo ./scripts/paper_remote.sh up");
+      $j["error"] = "No login page appeared. If this Pi is already logged in, skip to Funnel: Access controls → JSON editor (left sidebar) → add nodeAttrs funnel. Otherwise click Log in again.";
       if ($cli !== "") {
         $j["error"] .= " CLI: " . $cli;
       }
@@ -292,14 +348,29 @@ tailscale_up() {
 }
 
 funnel_on() {
+  maybe_sudo || return 1
   set +e
-  if [[ "${EUID}" -ne 0 ]] && sudo -n true 2>/dev/null; then
-    exec sudo -n "$0" funnel-on
-  fi
   local ts
   ts="$(tailscale_bin)"
   if [[ -z "$ts" ]]; then
     emit '{"ok":false,"error":"Install Tailscale first"}'
+    return 1
+  fi
+  ensure_tailscaled || true
+  local login_state
+  login_state="$("$ts" status --json 2>/dev/null | ts_json_field BackendState || true)"
+  if [[ "$login_state" != "Running" ]]; then
+    local waiting
+    waiting="$(status_json)"
+    php -r '
+      $j = json_decode($argv[1], true);
+      if (!is_array($j)) {
+        $j = [];
+      }
+      $j["ok"] = false;
+      $j["error"] = "Log in to Tailscale first, then click Start Funnel.";
+      echo json_encode($j) . "\n";
+    ' "$waiting"
     return 1
   fi
   start_gate >/dev/null 2>/dev/null
@@ -353,7 +424,7 @@ funnel_on() {
     return 0
   fi
   local help
-  help=$'Funnel did not start.\n\nOn the Pi run:\nsudo '"${ROOT}"$'/scripts/paper_remote.sh funnel-on\n\nIf nodeAttrs and DNS are already on, that command prints the real Tailscale error (often needs sudo). On DNS, MagicDNS, HTTPS Certificates, and Funnel if that page has a Funnel switch, must be on.'
+  help=$'Funnel did not start. DNS MagicDNS, HTTPS Certificates, and Funnel if shown, must be on. Then click Start Funnel again.'
   if [[ -n "$out" ]]; then
     help="$help"$'\n\n'"CLI: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-240)"
   elif [[ $code -eq 124 ]]; then
@@ -366,9 +437,8 @@ funnel_on() {
     }
     $j["ok"] = false;
     $j["error"] = $argv[2];
-    $j["sudo_hint"] = $argv[3];
     echo json_encode($j) . "\n";
-  ' "$st" "$help" "sudo ${ROOT}/scripts/paper_remote.sh funnel-on"
+  ' "$st" "$help"
   return 1
 }
 

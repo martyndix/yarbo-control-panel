@@ -264,7 +264,8 @@ install_update_sudoers() {
     echo "${owner} ALL=(ALL) NOPASSWD: ${systemctl_bin} enable --now docker"
     echo "${owner} ALL=(ALL) NOPASSWD: ${systemctl_bin} restart docker"
     echo "${owner} ALL=(ALL) NOPASSWD: ${wrapper}"
-    if [[ -x "${ROOT}/scripts/paper_remote.sh" ]]; then
+    if [[ -f "${ROOT}/scripts/paper_remote.sh" ]]; then
+      chmod 755 "${ROOT}/scripts/paper_remote.sh"
       echo "${owner} ALL=(ALL) NOPASSWD: ${ROOT}/scripts/paper_remote.sh"
     fi
     if [[ -f "${ROOT}/scripts/host_wifi.sh" ]]; then
