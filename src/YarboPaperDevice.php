@@ -23,7 +23,7 @@ final class YarboPaperDevice
     public const FIRMWARE_VERSION = '0.1.98';
     public const MENU_LABEL_MAX = 20;
     public const FIRMWARE_VERSION_COLOR = '0.2.31-colour';
-    public const FIRMWARE_VERSION_ROUND = '1.4.8-round';
+    public const FIRMWARE_VERSION_ROUND = '1.4.9-round';
     public const ROUND_LOGO_EDGE = YarboLogoImage::ROUND_MAX_W;
     public const ROUND_QUICK_REPLIES_MAX = 6;
     public const ROUND_QUICK_REPLY_CHARS = 60;

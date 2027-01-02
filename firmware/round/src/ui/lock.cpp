@@ -72,8 +72,9 @@ void buildLock(Ui::Impl &u)
 
     int cell = 22;
     int boardY = CX - boardFrameH(cell) / 2;
+    if (wantBoard && wantLogo) boardY = 196;  // lower than centre, still inside the ring
     int clockPx = wantLogo ? (wantBoard ? 20 : 24) : 44;
-    int clockY = wantBoard && wantLogo ? 140 : (wantBoard ? 68 : (wantLogo ? 70 : 78));
+    int clockY = wantBoard && wantLogo ? 160 : (wantBoard ? 68 : (wantLogo ? 70 : 78));
     u.clockLabel = centered(u.body, d.clock, clockY, clockPx, u.th.text, 240);
     std::string extra;
     if (m.prefs.featLockWeather && !m.weatherTemp.empty()) extra = m.weatherTemp;
@@ -89,7 +90,7 @@ void buildLock(Ui::Impl &u)
     }
 
     if (wantBoard && wantLogo) {
-        logo(u, 104, 64, 230);
+        logo(u, 112, 76, 230);
         boardGrid(u, u.body, boardY, cell);
     } else if (wantBoard) {
         boardGrid(u, u.body, boardY, cell);
@@ -119,7 +120,7 @@ void buildLock(Ui::Impl &u)
         lv_obj_align(l, LV_ALIGN_LEFT_MID, 40, 0);
         if (unread > 0) icon(top, I_MAIL, 16, u.th.cyan);
     } else if (unread > 0) {
-        lv_obj_t *b = box(u.body, CX - 70, 348, 140, 34, u.th.surface2, 17);
+        lv_obj_t *b = box(u.body, CX - 70, wantBoard && wantLogo ? 364 : 348, 140, 34, u.th.surface2, 17);
         lv_obj_set_pos(icon(b, I_MAIL, 18, u.th.cyan), 16, 8);
         lv_obj_align(label(b, std::to_string(unread) + " new", 16, u.th.text), LV_ALIGN_LEFT_MID, 44, 0);
     }
