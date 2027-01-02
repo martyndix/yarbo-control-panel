@@ -2832,7 +2832,7 @@ $config = require dirname(__DIR__) . '/config.php';
                                 <span id="settings-update-callout-text"></span>
                             </div>
                             <h3 class="settings-subtitle">Host resources</h3>
-                            <p class="hint">CPU and RAM on this Pi (or Mac). Shows whether there is enough spare capacity for Matter, cameras, Homebridge, and updates.</p>
+                            <p class="hint">CPU and RAM on this Pi (or Mac). Shows whether there is enough spare capacity for Matter, cameras, Homebridge, and updates. A Raspberry Pi also shows its temperature, and fan buttons when a fan is fitted.</p>
                             <div class="diagnostics-grid" id="settings-host-resources" aria-live="polite">
                                 <div class="stat">
                                     <span class="label">CPU</span>
@@ -2842,10 +2842,22 @@ $config = require dirname(__DIR__) . '/config.php';
                                     <span class="label">RAM</span>
                                     <span id="host-resources-ram" class="value">—</span>
                                 </div>
+                                <div class="stat hidden" id="host-resources-temp-stat">
+                                    <span class="label">Pi temperature</span>
+                                    <span id="host-resources-temp" class="value">—</span>
+                                </div>
                                 <div class="stat host-resources-spare">
                                     <span class="label">Spare capacity</span>
                                     <span id="host-resources-spare" class="value">—</span>
                                 </div>
+                            </div>
+                            <div id="host-resources-fan" class="hidden">
+                                <p id="host-resources-fan-status" class="hint" role="status"></p>
+                                <div class="settings-update-actions">
+                                    <button type="button" class="btn" id="host-resources-fan-full">Fan full speed</button>
+                                    <button type="button" class="btn btn-secondary" id="host-resources-fan-auto">Fan auto</button>
+                                </div>
+                                <p id="host-resources-fan-result" class="hint hidden" role="status"></p>
                             </div>
                             <p id="host-resources-detail" class="hint" role="status">Checking host resources…</p>
                             <p id="host-resources-headroom" class="hint" role="status">Updates and firmware builds use at most half of the CPU cores at low priority and slow down while the house is busy.</p>

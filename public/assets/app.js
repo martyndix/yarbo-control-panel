@@ -291,6 +291,13 @@ const els = {
     panelHealthStage: document.getElementById('panel-health-stage'),
     hostResourcesCpu: document.getElementById('host-resources-cpu'),
     hostResourcesRam: document.getElementById('host-resources-ram'),
+    hostResourcesTempStat: document.getElementById('host-resources-temp-stat'),
+    hostResourcesTemp: document.getElementById('host-resources-temp'),
+    hostResourcesFan: document.getElementById('host-resources-fan'),
+    hostResourcesFanStatus: document.getElementById('host-resources-fan-status'),
+    hostResourcesFanFull: document.getElementById('host-resources-fan-full'),
+    hostResourcesFanAuto: document.getElementById('host-resources-fan-auto'),
+    hostResourcesFanResult: document.getElementById('host-resources-fan-result'),
     hostResourcesSpare: document.getElementById('host-resources-spare'),
     hostResourcesDetail: document.getElementById('host-resources-detail'),
     settingsHostResources: document.getElementById('settings-host-resources'),
@@ -3401,6 +3408,26 @@ function applyHostResources(host) {
     if (!els.hostResourcesCpu && !els.hostResourcesRam && !els.hostResourcesSpare) return;
     if (els.hostResourcesCpu) els.hostResourcesCpu.textContent = formatHostCpu(host);
     if (els.hostResourcesRam) els.hostResourcesRam.textContent = formatHostRam(host);
+    const onPi = host?.raspberry_pi === true;
+    if (els.hostResourcesTempStat) {
+        els.hostResourcesTempStat.classList.toggle('hidden', !onPi);
+    }
+    if (els.hostResourcesTemp) {
+        const temp = host?.temp_c;
+        els.hostResourcesTemp.textContent = onPi && temp != null && Number.isFinite(Number(temp))
+            ? `${Number(temp).toFixed(1)}°C`
+            : '—';
+    }
+    const fan = host?.fan || {};
+    const fanFitted = onPi && fan.fitted === true;
+    if (els.hostResourcesFan) {
+        els.hostResourcesFan.classList.toggle('hidden', !fanFitted);
+    }
+    if (els.hostResourcesFanStatus && fanFitted) {
+        const mode = fan.mode === 'full' ? 'Fan is forced to full speed.' : 'Fan is on auto.';
+        const rpm = fan.rpm != null && Number(fan.rpm) > 0 ? ` ${Math.round(Number(fan.rpm))} rpm.` : '';
+        els.hostResourcesFanStatus.textContent = mode + rpm;
+    }
     const level = String(host?.level || 'unknown');
     if (els.hostResourcesSpare) {
         els.hostResourcesSpare.textContent = host?.label || '—';
@@ -3436,6 +3463,31 @@ async function loadHostResources({ silent = false } = {}) {
         }
     } finally {
         hostResourcesBusy = false;
+    }
+}
+
+async function setHostFan(mode, button) {
+    const result = els.hostResourcesFanResult;
+    if (button) button.disabled = true;
+    if (result) {
+        result.classList.remove('hidden');
+        result.textContent = mode === 'full' ? 'Setting the fan to full speed…' : 'Putting the fan back on auto…';
+    }
+    try {
+        const res = await fetchWithTimeout('/api/update.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'fan', mode }),
+            cache: 'no-store',
+        }, 12000);
+        const data = await parseJsonResponse(res);
+        if (!data?.ok) throw new Error(data?.error || 'Could not change the fan.');
+        applyHostResources(data);
+        if (result) result.textContent = data.message || (mode === 'full' ? 'Fan is forced to full speed.' : 'Fan is back on auto.');
+    } catch (err) {
+        if (result) result.textContent = err.message || 'Could not change the fan.';
+    } finally {
+        if (button) button.disabled = false;
     }
 }
 
@@ -24032,6 +24084,8 @@ document.querySelectorAll('input[name="papermono-kind"]').forEach((input) => {
     });
 });
 els.settingsUpdateCheck?.addEventListener('click', (e) => checkPanelUpdates(e.currentTarget));
+els.hostResourcesFanFull?.addEventListener('click', (e) => setHostFan('full', e.currentTarget));
+els.hostResourcesFanAuto?.addEventListener('click', (e) => setHostFan('auto', e.currentTarget));
 els.settingsUpdateViewNotes?.addEventListener('click', (e) => viewReleaseNotes(e.currentTarget));
 els.settingsUpdateRun?.addEventListener('click', (e) => runPanelUpdate(e.currentTarget));
 els.settingsUpdateRollback?.addEventListener('click', (e) => runPanelRollback(e.currentTarget));

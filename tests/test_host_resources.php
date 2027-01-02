@@ -33,6 +33,7 @@ if (PHP_OS_FAMILY === 'Linux' || PHP_OS_FAMILY === 'Darwin') {
 
 $api = (string) file_get_contents($root . '/public/api/update.php');
 assert_true(str_contains($api, "action === 'host'"), 'update.php host action');
+assert_true(str_contains($api, "action === 'fan'"), 'update.php fan action');
 assert_true(str_contains($api, 'YarboHostResources'), 'update.php uses host resources');
 
 $html = (string) file_get_contents($root . '/public/index.php');
@@ -40,16 +41,87 @@ assert_true(str_contains($html, 'Host resources'), 'settings Host resources head
 assert_true(str_contains($html, 'host-resources-cpu'), 'cpu element');
 assert_true(str_contains($html, 'host-resources-ram'), 'ram element');
 assert_true(str_contains($html, 'host-resources-spare'), 'spare element');
+assert_true(str_contains($html, 'host-resources-temp'), 'pi temperature element');
+assert_true(str_contains($html, 'host-resources-fan-full'), 'fan full speed button');
+assert_true(str_contains($html, 'host-resources-fan-auto'), 'fan auto button');
 
 $js = (string) file_get_contents($root . '/public/assets/app.js');
 assert_true(str_contains($js, 'applyHostResources'), 'app.js applyHostResources');
 assert_true(str_contains($js, 'startHostResourcesPolling'), 'app.js polls host resources');
 assert_true(str_contains($js, '/api/update.php?action=host'), 'app.js fetches host action');
+assert_true(str_contains($js, "action: 'fan'"), 'app.js sends fan action');
 
 $css = (string) file_get_contents($root . '/public/assets/style.css');
 assert_true(str_contains($css, '#host-resources-spare[data-level="ok"]'), 'spare ok style');
 
 $change = (string) file_get_contents($root . '/CHANGELOG.md');
 assert_true(str_contains($change, '## [5.0.259]'), 'changelog 5.0.259');
+assert_true(str_contains($change, '## [5.0.298]'), 'changelog 5.0.298');
+assert_true(str_contains($change, 'Fan full speed'), 'changelog mentions fan full speed');
+
+$matter = (string) file_get_contents($root . '/scripts/lib/matter_server.sh');
+assert_true(str_contains($matter, 'pi-fan'), 'panel helper can set the Pi fan');
+exec('bash -n ' . escapeshellarg($root . '/scripts/pi_fan.sh') . ' 2>&1', $fanLint, $fanLintCode);
+assert_true($fanLintCode === 0, 'pi_fan.sh parses');
+
+$live = $host->snapshot(0);
+assert_true(($live['raspberry_pi'] ?? true) === false || PHP_OS_FAMILY !== 'Linux' || is_file('/proc/device-tree/model'), 'non-Pi host is not reported as a Pi');
+if (!is_file('/proc/device-tree/model')) {
+    assert_true(($live['raspberry_pi'] ?? true) === false, 'this host is not a Pi');
+    assert_true(($live['temp_c'] ?? null) === null, 'non-Pi host has no Pi temperature');
+    assert_true(($live['fan']['fitted'] ?? true) === false, 'non-Pi host has no fan controls');
+}
+
+$tmp = sys_get_temp_dir() . '/yarbo-host-fan-' . bin2hex(random_bytes(3));
+$write = static function (string $path, string $contents): void {
+    $dir = dirname($path);
+    if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+        throw new RuntimeException('mkdir ' . $dir);
+    }
+    file_put_contents($path, $contents);
+};
+$write($tmp . '/proc/device-tree/model', "Raspberry Pi 5 Model B Rev 1.0\0");
+$write($tmp . '/sys/class/thermal/thermal_zone0/type', "cpu-thermal\n");
+$write($tmp . '/sys/class/thermal/thermal_zone0/temp', "48200\n");
+$write($tmp . '/sys/class/hwmon/hwmon0/name', "pwmfan\n");
+$write($tmp . '/sys/class/hwmon/hwmon0/pwm1', "80\n");
+$write($tmp . '/sys/class/hwmon/hwmon0/pwm1_enable', "2\n");
+$write($tmp . '/sys/class/hwmon/hwmon0/fan1_input', "2100\n");
+$write($tmp . '/sys/class/thermal/cooling_device0/type', "pwm-fan\n");
+$write($tmp . '/sys/class/thermal/cooling_device0/cur_state', "1\n");
+$write($tmp . '/sys/class/thermal/cooling_device0/max_state', "4\n");
+
+$pi = new YarboHostResources($root, $tmp);
+$piSnap = $pi->snapshot(0);
+assert_true(($piSnap['raspberry_pi'] ?? false) === true, 'fixture is a Pi');
+assert_true(($piSnap['temp_c'] ?? null) === 48.2, 'Pi temperature is read in Celsius');
+assert_true(($piSnap['fan']['fitted'] ?? false) === true, 'fixture fan is fitted');
+assert_true(($piSnap['fan']['mode'] ?? '') === 'auto', 'fixture fan starts on auto');
+assert_true(($piSnap['fan']['rpm'] ?? null) === 2100, 'fixture fan rpm');
+
+$full = $pi->setFan('full');
+assert_true(($full['ok'] ?? false) === true, 'fan full: ' . json_encode($full));
+assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1')) === '255', 'full speed writes pwm 255');
+assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1_enable')) === '1', 'full speed uses manual fan control');
+assert_true(($full['fan']['mode'] ?? '') === 'full', 'snapshot reports fan full');
+
+$auto = $pi->setFan('auto');
+assert_true(($auto['ok'] ?? false) === true, 'fan auto: ' . json_encode($auto));
+assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1_enable')) === '2', 'auto restores automatic fan control');
+assert_true(($auto['fan']['mode'] ?? '') === 'auto', 'snapshot reports fan auto');
+
+$noFanRoot = sys_get_temp_dir() . '/yarbo-host-nofan-' . bin2hex(random_bytes(3));
+$write($noFanRoot . '/proc/device-tree/model', "Raspberry Pi 4 Model B Rev 1.5\0");
+$write($noFanRoot . '/sys/class/thermal/thermal_zone0/type', "cpu-thermal\n");
+$write($noFanRoot . '/sys/class/thermal/thermal_zone0/temp', "51000\n");
+$noFan = new YarboHostResources($root, $noFanRoot);
+$noFanSnap = $noFan->snapshot(0);
+assert_true(($noFanSnap['temp_c'] ?? null) === 51.0, 'Pi without a fan still reports temperature');
+assert_true(($noFanSnap['fan']['fitted'] ?? true) === false, 'Pi without a fan hides fan controls');
+$rejected = $noFan->setFan('full');
+assert_true(($rejected['ok'] ?? true) === false, 'fan button refuses a Pi with no fan');
+
+$bad = $pi->setFan('boost');
+assert_true(($bad['ok'] ?? true) === false, 'unknown fan mode is rejected');
 
 echo "test_host_resources.php OK\n";
