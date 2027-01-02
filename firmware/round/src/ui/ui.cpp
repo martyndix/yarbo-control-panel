@@ -89,6 +89,7 @@ void Impl::rebuild()
     case S_LEVEL: buildLevel(*this); break;
     case S_COVER: buildCover(*this); break;
     case S_STILL: buildStill(*this); break;
+    case S_CAMERAS: buildCameras(*this); break;
     case S_TIMER: buildTimer(*this); break;
     }
     if (list) {
@@ -120,6 +121,10 @@ void Impl::swipe(int dir)
 
 void Impl::back()
 {
+    if (finding) {
+        closeFind();
+        return;
+    }
     if (alert >= 0) {
         closeAlert();
         return;
@@ -137,7 +142,11 @@ void Impl::back()
     case S_TV:
     case S_LEVEL:
     case S_COVER: go(S_HOUSE); return;
-    case S_STILL: lock(); return;
+    case S_STILL:
+        if (stillReturn == S_CAMERAS) go(S_CAMERAS);
+        else lock();
+        return;
+    case S_CAMERAS: go(S_DEVICE); return;
     case S_TIMER: go(S_DEVICE); return;
     case S_MAIL_VIEW:
     case S_COMPOSE: go(S_MAIL); return;
@@ -297,6 +306,33 @@ void Impl::showTimerDone()
     buildTimerDone(*this);
 }
 
+void Impl::showFind()
+{
+    if (screen == S_UPDATE || screen == S_SETUP) return;
+    if (alert >= 0) closeAlert();
+    if (timerDone) closeTimerDone();
+    if (overlay) lv_obj_delete(overlay);
+    overlay = nullptr;
+    finding = true;
+    findingUntil = now + 30000;
+    setAwake(true);
+    if (host.brightness) host.brightness(m.prefs.brightness);
+    lastInput = now;
+    locked = false;
+    buildFind(*this);
+    if (!nightHours(m)) tone(Tone::Alert);
+    send(cmd::simple("round_found"));
+}
+
+void Impl::closeFind()
+{
+    if (!finding) return;
+    if (overlay) lv_obj_delete(overlay);
+    overlay = nullptr;
+    finding = false;
+    if (host.brightness) host.brightness(nightClock ? m.prefs.nightClockBrightness : m.prefs.brightness);
+}
+
 void Impl::closeTimerDone()
 {
     if (!timerDone) return;
@@ -318,6 +354,7 @@ void Impl::setAwake(bool awake)
     } else {
         sleepAt = now;
         flushHeat();
+        if (finding) closeFind();
         if (alert >= 0) closeAlert();
         if (timerDone) closeTimerDone();
     }
@@ -354,7 +391,7 @@ static void indevEvent(lv_event_t *e)
     }
     if (!u->pressing) return;
     u->pressing = false;
-    if (u->alert >= 0 || u->timerDone || u->screen == S_KEYBOARD) return;
+    if (u->finding || u->alert >= 0 || u->timerDone || u->screen == S_KEYBOARD) return;
     int dx = p.x - u->pressX, dy = p.y - u->pressY;
     if (u->screen == S_LOCK) {
         if (dy < -60 && abs(dy) > abs(dx)) u->unlock();
@@ -406,13 +443,22 @@ void Ui::tick(uint32_t nowMs)
     }
     if (u.alert >= 0 && after(nowMs, u.alertUntil)) u.closeAlert();
     if (u.timerDone && after(nowMs, u.timerDoneUntil)) u.closeTimerDone();
+    if (u.finding && after(nowMs, u.findingUntil)) u.closeFind();
+    bool low = m.dev.battery >= 0 && m.dev.battery <= 20 && !m.dev.charging;
+    if (low && !u.lowWarned) {
+        u.lowWarned = true;
+        u.toast("Low battery, recharge");
+        u.setAwake(true);
+    } else if (!low) {
+        u.lowWarned = false;
+    }
 
     bool fixed = u.screen == S_SETUP || u.screen == S_UPDATE;
     if (!fixed) {
         uint32_t idle = nowMs - u.lastInput;
         if (!u.locked && idle > (uint32_t) m.prefs.lockAfter * 1000) u.lock();
         if (!nightClockHours(m)) u.nightClockOff = false;
-        bool night = nightClockDue(m) && u.alert < 0 && !u.timerDone && !u.nightClockOff;
+        bool night = nightClockDue(m) && u.alert < 0 && !u.timerDone && !u.finding && !u.nightClockOff;
         if (night && u.locked && !u.heldOff) {
             if (!u.nightClock) {
                 u.nightClock = true;
@@ -425,7 +471,7 @@ void Ui::tick(uint32_t nowMs)
             if (u.on && u.host.brightness) u.host.brightness(m.prefs.brightness);
             u.dirty = true;
         }
-        if (u.on && u.alert < 0 && !u.timerDone && !night && idle > (uint32_t) m.prefs.screenOff * 1000) {
+        if (u.on && u.alert < 0 && !u.timerDone && !u.finding && !night && idle > (uint32_t) m.prefs.screenOff * 1000) {
             if (!u.locked) u.lock();
             u.setAwake(false);
         }
@@ -489,7 +535,9 @@ void Ui::statusApplied(const ApplyResult &r)
         }
         u.showAlert(pick);
     }
+    if (r.find) u.showFind();
     if (r.cameraAlert && u.m.prefs.featCamera && !u.m.cameraAlertId.empty()) {
+        u.stillReturn = S_LOCK;
         u.stillWait = true;
         u.m.still.clear();
         u.m.stillFor = u.m.cameraAlertId;

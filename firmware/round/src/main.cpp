@@ -175,6 +175,7 @@ void setup()
     model.deviceName = asciiFold(net::deviceName());
     std::string cached = net::cachedStatus();
     if (!cached.empty()) applyStatus(model, cached.data(), cached.size());
+    model.roundFind = false;
     model.otaPending = false;
     std::string logo = net::cachedLogo();
     if (!logo.empty()) applyLogo(model, (const uint8_t *) logo.data(), logo.size());

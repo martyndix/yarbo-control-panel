@@ -100,6 +100,7 @@ struct Ui::Impl {
     std::string homePick;
     std::string announceSpeaker;
     bool stillWait = false;
+    Screen stillReturn = S_LOCK;
     lv_image_dsc_t stillDsc{};
     std::vector<uint16_t> stillCopy;
     bool timerOn = false;
@@ -107,6 +108,9 @@ struct Ui::Impl {
     int timerShown = -1;
     bool timerDone = false;
     uint32_t timerDoneUntil = 0;
+    bool finding = false;
+    uint32_t findingUntil = 0;
+    bool lowWarned = false;
     bool nightClock = false;
     bool nightClockOff = false;
     bool heldOff = false;
@@ -131,6 +135,8 @@ struct Ui::Impl {
     void closeAlert();
     void showTimerDone();
     void closeTimerDone();
+    void showFind();
+    void closeFind();
     void setAwake(bool awake);
     void tone(Tone t);
     Robot *robot();
@@ -208,6 +214,8 @@ void buildTimerDone(Ui::Impl &u);
 void buildLevel(Ui::Impl &u);
 void buildCover(Ui::Impl &u);
 void buildStill(Ui::Impl &u);
+void buildCameras(Ui::Impl &u);
+void buildFind(Ui::Impl &u);
 void buildTimer(Ui::Impl &u);
 bool nightClockHours(const Model &m);
 bool nightClockDue(const Model &m);

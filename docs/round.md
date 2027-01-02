@@ -1,6 +1,6 @@
 # Round AMOLED companion
 
-Firmware for the **Waveshare ESP32-S3-Touch-AMOLED-1.75** and the cased **1.75C**. It gives the same features as [PaperMono](papermono.md) in an interface designed for a round screen.
+Firmware `1.4.5-round` for the **Waveshare ESP32-S3-Touch-AMOLED-1.75** and the cased **1.75C**. It gives the same features as [PaperMono](papermono.md) in an interface designed for a round screen.
 
 | | |
 | --- | --- |
@@ -100,7 +100,7 @@ Commands show on screen straight away. If the panel rejects one, the screen goes
 
 | Screen | What it does |
 | --- | --- |
-| **Lock** | Clock, date, battery arc, Wi-Fi and remote indicator, unread mail, the logo, Vestaboard or both, and weather or room temperature when those features are on. The Vestaboard sits in the middle, inside the battery ring, with the date and temperatures under it |
+| **Lock** | Clock, date, battery arc, Wi-Fi and remote indicator, unread mail, the logo, Vestaboard or both, and weather or room temperature when those features are on. The Vestaboard sits in the middle, inside the battery ring, with the date and temperatures under it. If the Round has no Wi-Fi, or it cannot reach the panel, the lock screen says **No Wi-Fi** or **Panel offline**. At 20% or below, and not charging, it says **Low battery, recharge** |
 | **Menu** | Up to eight icons around the rim. Drag around the ring to highlight one and see its summary, then tap to open it |
 | **Robots** | Yarbo and Lymow with their pictures, and vacuums |
 | **Yarbo** | A picture of the robot with its attached head, a battery ring with Stop, Dock and Pause, plus Status, Health, Plans and Lights pages. Start is disabled while rain is detected |
@@ -112,12 +112,17 @@ Commands show on screen straight away. If the panel rejects one, the screen goes
 | **Heat** | Swipe between heaters, set the temperature with the dial or −/+, and switch Heat/Off |
 | **Access** | Doors and windows with last-change times, open items first, and hold-to-unlock |
 | **Mail** | Inbox, messages with read receipts, reply and compose to All or one device, quick replies and a keyboard |
-| **Device** | Battery, clock, Home Wi-Fi, Travel Wi-Fi scan, join and clear, Announce, and power off. Radio, timer, Vestaboard note and All off appear when those features are on |
+| **Device** | Battery, clock, connection, Home Wi-Fi, Travel Wi-Fi, Announce, and power off. Radio, timer, Vestaboard note, All off, and Camera appear when those features are on. Camera lists the panel cameras and opens the latest still |
+| **Travel Wi-Fi** | Scan and join a network away from home, or type the network name and password when the network is hidden or the scan misses it. A phone hotspot works when there is no other Wi-Fi. The Round uses the same remote address as PaperMono |
 | **Alerts** | Flash turns the screen on and pulses a coloured ring. Beep is optional and silent during night hours. Tap to open the chosen screen |
 
 ## Network
 
 The device polls `GET /api/device.php?action=compact` about every 5 seconds while the screen is on and every 30 seconds while it is off. Networking runs on the second CPU core so touch stays smooth. It uses the same token, commands, Mail, remote access and update endpoints as PaperMono. Turn on **Remote access** in Settings → Companions before using Travel Wi-Fi.
+
+**Locate** on a paired Round in Settings → Companions asks that Round to wake, flash, and beep. It stays silent during night hours. The Round clears the request when it answers.
+
+This board has Bluetooth LE only. A phone's Bluetooth internet sharing needs classic Bluetooth, which the ESP32-S3 does not have. Away from other Wi-Fi, join the phone hotspot from Travel Wi-Fi.
 
 ## Radio and announcements
 

@@ -143,7 +143,59 @@ void buildStill(Ui::Impl &u)
     if (u.m.stillW > 0) scale = 280 * 256 / u.m.stillW;
     lv_image_set_scale(img, scale);
     lv_obj_set_pos(img, CX - (u.m.stillW * scale / 256) / 2, 150);
-    centered(u.body, u.m.cameraAlertKind == "person" ? "Person" : "Motion", 360, 18, u.th.dim, 240);
+    if (!u.m.cameraAlertKind.empty()) {
+        centered(u.body, u.m.cameraAlertKind == "person" ? "Person" : "Motion", 360, 18, u.th.dim, 240);
+    }
+}
+
+void buildCameras(Ui::Impl &u)
+{
+    Ui::Impl *p = &u;
+    title(u, "Camera");
+    if (!u.m.dev.panelUp) {
+        empty(u, I_WINDOW, "Panel offline");
+        return;
+    }
+    if (u.m.cameras.empty()) {
+        empty(u, I_WINDOW, "No cameras on the panel");
+        return;
+    }
+    lv_obj_t *l = scrollList(u, 76, SZ);
+    for (auto &cam : u.m.cameras) {
+        std::string id = cam.id;
+        std::string name = cam.name.empty() ? cam.id : cam.name;
+        row(u, l, I_WINDOW, name, "Latest picture", "", false, u.th.accent, [p, id, name]() {
+            p->stillReturn = S_CAMERAS;
+            p->stillWait = true;
+            p->m.still.clear();
+            p->m.stillFor = id;
+            p->m.cameraAlertName = name;
+            p->m.cameraAlertKind.clear();
+            if (p->host.fetchStill) p->host.fetchStill(id);
+            p->go(S_STILL);
+        });
+    }
+}
+
+void buildFind(Ui::Impl &u)
+{
+    Ui::Impl *p = &u;
+    u.overlay = box(lv_layer_top(), 0, 0, SZ, SZ, u.th.bg, 0);
+    lv_obj_t *o = u.overlay;
+    lv_obj_t *ring = arc(o, 460, 18, 100, u.th.cyan, u.th.cyan, 0, 360);
+    lv_anim_t an;
+    lv_anim_init(&an);
+    lv_anim_set_var(&an, ring);
+    lv_anim_set_exec_cb(&an, [](void *x, int32_t v) { lv_obj_set_style_opa((lv_obj_t *) x, (lv_opa_t) v, 0); });
+    lv_anim_set_values(&an, 255, 50);
+    lv_anim_set_duration(&an, 600);
+    lv_anim_set_playback_duration(&an, 600);
+    lv_anim_set_repeat_count(&an, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_start(&an);
+    lv_obj_set_pos(icon(o, I_HOUSE, 64, u.th.cyan), CX - 32, 140);
+    centered(o, "Here I am", 230, 28, u.th.text, 330);
+    centered(o, "Tap to dismiss", 340, 16, u.th.cyan, 240);
+    onTap(o, [p]() { p->closeFind(); });
 }
 
 static void setTimerMinutes(Ui::Impl *p, int minutes)

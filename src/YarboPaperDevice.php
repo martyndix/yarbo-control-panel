@@ -22,7 +22,7 @@ final class YarboPaperDevice
     public const FIRMWARE_VERSION = '0.1.98';
     public const MENU_LABEL_MAX = 20;
     public const FIRMWARE_VERSION_COLOR = '0.2.31-colour';
-    public const FIRMWARE_VERSION_ROUND = '1.4.4-round';
+    public const FIRMWARE_VERSION_ROUND = '1.4.5-round';
     public const ROUND_LOGO_EDGE = 160;
     public const ROUND_QUICK_REPLIES_MAX = 6;
     public const ROUND_QUICK_REPLY_CHARS = 60;
@@ -1166,6 +1166,81 @@ final class YarboPaperDevice
     /**
      * @return array<string, mixed>
      */
+    /**
+     * Ask one Round to ring and flash so it can be found.
+     *
+     * @return array<string, mixed>
+     */
+    public function requestRoundFind(string $id): array
+    {
+        $id = trim($id);
+        $store = $this->load();
+        foreach ($store['devices'] as &$device) {
+            if (!is_array($device) || (string) ($device['id'] ?? '') !== $id) {
+                continue;
+            }
+            if ($this->deviceKind($device) !== self::KIND_ROUND) {
+                return ['ok' => false, 'error' => 'Locate is only for a Round'];
+            }
+            if (!$this->deviceIsOnline($device)) {
+                $label = (string) ($device['name'] ?? 'Round');
+
+                return ['ok' => false, 'error' => $label . ' is not online. Wait until it polls, then try again.'];
+            }
+            $device['find_pending'] = true;
+            $device['find_requested_at'] = gmdate('c');
+            $this->save($store);
+            $label = (string) ($device['name'] ?? 'Round');
+
+            return [
+                'ok' => true,
+                'device' => $this->publicDevice($device),
+                'message' => 'Finding ' . $label . '. It rings and flashes on the next poll.',
+            ];
+        }
+        unset($device);
+
+        return ['ok' => false, 'error' => 'Device not found'];
+    }
+
+    public function clearRoundFind(string $id): void
+    {
+        $id = trim($id);
+        if ($id === '') {
+            return;
+        }
+        $store = $this->load();
+        foreach ($store['devices'] as &$device) {
+            if (!is_array($device) || (string) ($device['id'] ?? '') !== $id) {
+                continue;
+            }
+            $device['find_pending'] = false;
+            $device['find_requested_at'] = null;
+            $this->save($store);
+
+            return;
+        }
+        unset($device);
+    }
+
+    /**
+     * @param array<string, mixed> $device
+     */
+    public function roundFindActive(array $device): bool
+    {
+        if (empty($device['find_pending'])) {
+            return false;
+        }
+        $at = strtotime((string) ($device['find_requested_at'] ?? ''));
+        if ($at === false || (time() - $at) > 90) {
+            $this->clearRoundFind((string) ($device['id'] ?? ''));
+
+            return false;
+        }
+
+        return true;
+    }
+
     public function requestOta(string $id): array
     {
         $id = trim($id);
@@ -2145,6 +2220,9 @@ final class YarboPaperDevice
                 $this->roundPrefsFor($forDevice),
                 $forDevice
             );
+            if ($this->roundFindActive($forDevice)) {
+                $out['round_find'] = true;
+            }
         }
 
         return $out;
@@ -4678,6 +4756,7 @@ final class YarboPaperDevice
         ];
         if ($kind === self::KIND_ROUND) {
             $row['round_prefs'] = $this->roundPrefsFor($device);
+            $row['find_pending'] = $this->roundFindActive($device);
         }
         if ($includeToken) {
             $row['token'] = (string) ($device['token'] ?? '');

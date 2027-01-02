@@ -314,6 +314,10 @@ if ($action === 'ota') {
     json_response($devices->requestOta($id));
 }
 
+if ($action === 'round_find') {
+    json_response($devices->requestRoundFind(trim((string) ($input['id'] ?? ''))));
+}
+
 if ($action === 'ota_cancel') {
     $id = trim((string) ($input['id'] ?? ''));
     json_response($devices->cancelOta($id));
