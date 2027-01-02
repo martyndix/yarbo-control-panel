@@ -58,6 +58,8 @@ $change = (string) file_get_contents($root . '/CHANGELOG.md');
 assert_true(str_contains($change, '## [5.0.259]'), 'changelog 5.0.259');
 assert_true(str_contains($change, '## [5.0.298]'), 'changelog 5.0.298');
 assert_true(str_contains($change, '## [5.0.299]'), 'changelog 5.0.299');
+assert_true(str_contains($change, '## [5.0.300]'), 'changelog 5.0.300');
+assert_true(str_contains($change, 'Fan auto'), 'changelog mentions fan auto');
 assert_true(str_contains($change, 'Fan full speed'), 'changelog mentions fan full speed');
 assert_true(str_contains($js, 'loadHostResources({ silent: true })'), 'fan error rechecks the fan state');
 
@@ -129,6 +131,10 @@ $auto = $pi->setFan('auto');
 assert_true(($auto['ok'] ?? false) === true, 'fan auto: ' . json_encode($auto));
 assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1_enable')) === '2', 'auto restores automatic fan control');
 assert_true(($auto['fan']['mode'] ?? '') === 'auto', 'snapshot reports fan auto');
+sleep(2);
+assert_true(trim((string) file_get_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1_enable')) === '2', 'fan stays on auto after the holder has stopped');
+$stillAuto = $pi->snapshot(0);
+assert_true(($stillAuto['fan']['mode'] ?? '') === 'auto', 'snapshot stays on auto after the holder has stopped');
 
 file_put_contents($tmp . '/run/yarbo-pi-fan-mode', "full\n");
 file_put_contents($tmp . '/sys/class/hwmon/hwmon0/pwm1', "80\n");
