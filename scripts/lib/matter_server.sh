@@ -788,7 +788,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
     exec bash "$remote_script" "$remote_step"
   fi
   if [[ "$cmd" == "pi-fan" ]]; then
-    # Settings → Updates → Host resources. Full speed, or back to automatic.
+    # Settings → Updates → Host resources. 0 is automatic, 100 is normal full speed.
     fan_action="${3:-}"
     if [[ -n "${1:-}" && -d "${1}/scripts" && "${2:-}" == "pi-fan" ]]; then
       fan_action="${3:-}"
@@ -800,10 +800,16 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
       YARBO_PI_FAN_REEXEC=1 exec /usr/local/sbin/yarbo-matter-setup "$ROOT" pi-fan "$fan_action"
     fi
     case "$fan_action" in
-      full|auto) ;;
-      *)
-        echo "Fan mode must be full or auto." >&2
+      auto|full) ;;
+      ''|*[!0-9]*)
+        echo "Fan speed must be from 0 to 100." >&2
         exit 2
+        ;;
+      *)
+        if (( fan_action > 100 )); then
+          echo "Fan speed must be from 0 to 100." >&2
+          exit 2
+        fi
         ;;
     esac
     fan_script="${ROOT}/scripts/pi_fan.sh"

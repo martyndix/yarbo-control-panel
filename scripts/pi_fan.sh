@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Force the Raspberry Pi fan to full speed, or put it back on automatic control.
-# Usage: pi_fan.sh full|auto|hold
+# Set the Raspberry Pi fan speed. 0 returns it to automatic control.
+# Usage: pi_fan.sh 0-100|auto|full|hold
 set -euo pipefail
 
 action="${1:-}"
@@ -8,14 +8,25 @@ sys_root="${YARBO_PI_SYS:-}"
 run_dir="${YARBO_PI_RUN:-/run}"
 mode_file="${run_dir}/yarbo-pi-fan-mode"
 pid_file="${run_dir}/yarbo-pi-fan-hold.pid"
+note_file="${run_dir}/yarbo-pi-fan-note"
 hold_unit="yarbo-pi-fan-hold"
+too_slow_note="Fan returned to auto because that speed is too slow to keep the Pi cool."
 
 sys_path() {
   printf '%s%s' "$sys_root" "$1"
 }
 
-if [[ "$action" != "full" && "$action" != "auto" && "$action" != "hold" ]]; then
-  echo "Fan mode must be full or auto." >&2
+speed=""
+if [[ "$action" == "hold" ]]; then
+  speed="hold"
+elif [[ "$action" == "auto" || "$action" == "0" ]]; then
+  speed="0"
+elif [[ "$action" == "full" ]]; then
+  speed="100"
+elif [[ "$action" =~ ^[0-9]+$ ]] && (( action >= 1 && action <= 100 )); then
+  speed="$action"
+else
+  echo "Fan speed must be from 0 to 100." >&2
   exit 2
 fi
 
@@ -92,8 +103,82 @@ read_sys() {
   tr -d '[:space:]' < "$path"
 }
 
-mode_is_full() {
-  [[ "$(tr -d '[:space:]' < "$mode_file" 2>/dev/null || true)" == "full" ]]
+percent_to_pwm() {
+  echo $(( ($1 * 255 + 50) / 100 ))
+}
+
+pi_temp_mc() {
+  local zone type raw fallback=""
+  for zone in "$(sys_path /sys/class/thermal)"/thermal_zone*; do
+    [[ -r "$zone/temp" ]] || continue
+    raw="$(tr -d '[:space:]' < "$zone/temp")"
+    [[ "$raw" =~ ^[0-9]+$ ]] || continue
+    type="$(tr '[:upper:]' '[:lower:]' < "$zone/type" 2>/dev/null || true)"
+    if [[ "$type" == *cpu* || "$type" == *soc* ]]; then
+      printf '%s\n' "$raw"
+      return 0
+    fi
+    if [[ -z "$fallback" ]]; then
+      fallback="$raw"
+    fi
+  done
+  if [[ -n "$fallback" ]]; then
+    printf '%s\n' "$fallback"
+  fi
+}
+
+# Automatic control steps the fan up as the Pi warms. A manual speed below
+# that step is too slow to keep the board cool.
+auto_pwm_for_temp() {
+  local temp="$1"
+  if (( temp >= 75000 )); then
+    echo 250
+  elif (( temp >= 67500 )); then
+    echo 175
+  elif (( temp >= 60000 )); then
+    echo 125
+  elif (( temp >= 50000 )); then
+    echo 75
+  else
+    echo 0
+  fi
+}
+
+speed_too_slow() {
+  local percent="$1"
+  local temp want have
+  temp="$(pi_temp_mc || true)"
+  [[ "$temp" =~ ^[0-9]+$ ]] || return 1
+  if (( temp >= 80000 )); then
+    return 0
+  fi
+  want="$(auto_pwm_for_temp "$temp")"
+  have="$(percent_to_pwm "$percent")"
+  (( have < want ))
+}
+
+clear_note() {
+  rm -f "$note_file"
+}
+
+return_to_auto() {
+  printf 'auto\n' > "$mode_file"
+  restore_auto || true
+  printf '%s\n' "$too_slow_note" > "$note_file"
+}
+
+saved_speed() {
+  local raw
+  raw="$(tr -d '[:space:]' < "$mode_file" 2>/dev/null || true)"
+  if [[ "$raw" == "full" ]]; then
+    printf '100\n'
+    return 0
+  fi
+  if [[ "$raw" =~ ^[0-9]+$ ]] && (( raw >= 1 && raw <= 100 )); then
+    printf '%s\n' "$raw"
+    return 0
+  fi
+  return 1
 }
 
 hold_pids() {
@@ -148,21 +233,24 @@ stop_holder() {
   done
 }
 
-force_full() {
-  # Do not write full speed after Fan auto has asked the holder to stop.
-  if [[ "$action" == "hold" ]] && ! mode_is_full; then
+force_speed() {
+  local percent="$1"
+  local want
+  # Do not write a manual speed after the slider has gone back to auto.
+  if [[ "$action" == "hold" ]] && ! saved_speed >/dev/null; then
     return 0
   fi
-  # Manual PWM is what keeps a Pi fan at full speed. Writing the cooling
-  # state hands the fan back to the temperature governor, which drops it.
+  # Manual PWM is what keeps a chosen speed. Writing the cooling state hands
+  # the fan back to the temperature governor, which changes the speed.
   if [[ -n "$enable" ]]; then
     write_sys "$enable" 1
   fi
-  if [[ "$action" == "hold" ]] && ! mode_is_full; then
+  if [[ "$action" == "hold" ]] && ! saved_speed >/dev/null; then
     return 0
   fi
+  want="$(percent_to_pwm "$percent")"
   if [[ -n "$pwm" ]]; then
-    write_sys "$pwm" 255
+    write_sys "$pwm" "$want"
   elif [[ -n "$cooling" && -r "$cooling_max" ]]; then
     write_sys "$cooling" "$(read_sys "$cooling_max")"
   fi
@@ -174,11 +262,13 @@ restore_auto() {
   fi
 }
 
-fan_is_full() {
-  local pwm_now enable_now cooling_now max_now
+fan_is_speed() {
+  local percent="$1"
+  local pwm_now enable_now want cooling_now max_now
+  want="$(percent_to_pwm "$percent")"
   if [[ -n "$pwm" ]]; then
     pwm_now="$(read_sys "$pwm")"
-    [[ "$pwm_now" == "255" ]] || return 1
+    [[ "$pwm_now" == "$want" ]] || return 1
     if [[ -n "$enable" ]]; then
       enable_now="$(read_sys "$enable")"
       [[ "$enable_now" == "1" ]] || return 1
@@ -206,11 +296,16 @@ fan_is_auto() {
   return 0
 }
 
-hold_full() {
+hold_speed() {
+  local percent
   trap 'exit 0' TERM INT
-  while mode_is_full; do
-    force_full || true
-    mode_is_full || break
+  while percent="$(saved_speed)"; do
+    if speed_too_slow "$percent"; then
+      return_to_auto
+      exit 0
+    fi
+    force_speed "$percent" || true
+    saved_speed >/dev/null || break
     sleep 1 &
     wait $! || true
   done
@@ -233,17 +328,18 @@ start_holder() {
 
 mkdir -p "$run_dir"
 
-if [[ "$action" == "hold" ]]; then
-  hold_full
+if [[ "$speed" == "hold" ]]; then
+  hold_speed
   exit 0
 fi
 
-if [[ "$action" == "auto" ]]; then
+if [[ "$speed" == "0" ]]; then
   printf 'auto\n' > "$mode_file"
   stop_holder
   # Set automatic control only after the holder has stopped, otherwise the
-  # holder can switch the fan back to manual full speed as it exits.
+  # holder can switch the fan back to a manual speed as it exits.
   restore_auto
+  clear_note
   if ! fan_is_auto; then
     echo "The fan did not return to auto." >&2
     exit 1
@@ -252,20 +348,28 @@ if [[ "$action" == "auto" ]]; then
   exit 0
 fi
 
-printf 'full\n' > "$mode_file"
-if ! force_full; then
+if speed_too_slow "$speed"; then
+  stop_holder
+  return_to_auto
+  echo "$too_slow_note"
+  exit 0
+fi
+
+clear_note
+printf '%s\n' "$speed" > "$mode_file"
+if ! force_speed "$speed"; then
   printf 'auto\n' > "$mode_file"
   echo "Could not write the fan control." >&2
   exit 1
 fi
 start_holder
 
-if ! fan_is_full; then
+if ! fan_is_speed "$speed"; then
   printf 'auto\n' > "$mode_file"
   stop_holder
   restore_auto || true
-  echo "The fan did not stay at full speed." >&2
+  echo "The fan did not stay at that speed." >&2
   exit 1
 fi
 
-echo "Fan is forced to full speed."
+echo "Fan speed is ${speed}%."

@@ -107,7 +107,15 @@ if ($action === 'reboot' || $action === 'reboot_pi') {
 }
 
 if ($action === 'fan') {
-    json_response($hostResources->setFan((string) ($input['mode'] ?? '')));
+    $speed = $input['speed'] ?? null;
+    if ($speed === null && isset($input['mode'])) {
+        $mode = (string) $input['mode'];
+        $speed = $mode === 'auto' ? 0 : ($mode === 'full' ? 100 : $mode);
+    }
+    if (!is_numeric($speed)) {
+        json_response(['ok' => false, 'error' => 'Fan speed must be from 0 to 100.'], 400);
+    }
+    json_response($hostResources->setFanSpeed((int) $speed));
 }
 
 if ($action === 'https_ensure' || $action === 'https-ensure') {
