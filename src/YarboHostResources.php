@@ -115,6 +115,15 @@ final class YarboHostResources
             return ['ok' => false, 'error' => $error];
         }
         $snapshot = $this->snapshot(120);
+        $actual = (string) ($snapshot['fan']['mode'] ?? '');
+        if ($actual !== $mode) {
+            $snapshot['ok'] = false;
+            $snapshot['error'] = $mode === 'full'
+                ? 'The fan did not stay at full speed.'
+                : 'The fan did not return to auto.';
+
+            return $snapshot;
+        }
         $snapshot['ok'] = true;
         $snapshot['message'] = $mode === 'full' ? 'Fan is forced to full speed.' : 'Fan is back on auto.';
 
@@ -482,15 +491,21 @@ final class YarboHostResources
             }
         }
         $mode = 'auto';
-        $modeFile = $this->fanModeFile();
-        $saved = is_readable($modeFile) ? trim((string) @file_get_contents($modeFile)) : '';
-        if ($saved === 'full') {
-            $mode = 'full';
-        } elseif ($found['enable'] !== '' && is_readable($found['enable'])) {
+        $enable = '';
+        if ($found['enable'] !== '' && is_readable($found['enable'])) {
             $enable = trim((string) @file_get_contents($found['enable']));
-            if ($enable === '1') {
-                $mode = 'full';
+        }
+        $pwm = null;
+        if ($found['pwm'] !== '' && is_readable($found['pwm'])) {
+            $rawPwm = trim((string) @file_get_contents($found['pwm']));
+            if ($rawPwm !== '' && ctype_digit($rawPwm)) {
+                $pwm = (int) $rawPwm;
             }
+        }
+        // The mode file alone is not enough. The Pi temperature control can
+        // pull the fan back while that file still says full.
+        if ($this->fanHolding() || ($enable === '1' && $pwm !== null && $pwm >= 250)) {
+            $mode = 'full';
         }
 
         return ['fitted' => true, 'mode' => $mode, 'rpm' => $rpm];
@@ -504,27 +519,33 @@ final class YarboHostResources
         $pwm = '';
         $enable = '';
         $rpm = '';
-        foreach (glob($this->hostPath('/sys/class/hwmon') . '/hwmon*') ?: [] as $hwmon) {
-            $name = strtolower(trim((string) @file_get_contents($hwmon . '/name')));
-            $hasPwm = is_file($hwmon . '/pwm1');
-            $hasRpm = is_file($hwmon . '/fan1_input');
-            $fanName = str_contains($name, 'fan') || str_contains($name, 'pwmfan');
-            if (!$hasPwm && !$hasRpm) {
-                continue;
+        $hwmons = glob($this->hostPath('/sys/class/hwmon') . '/hwmon*') ?: [];
+        foreach ([true, false] as $preferPwmfan) {
+            foreach ($hwmons as $hwmon) {
+                $name = strtolower(trim((string) @file_get_contents($hwmon . '/name')));
+                $hasPwm = is_file($hwmon . '/pwm1');
+                $hasRpm = is_file($hwmon . '/fan1_input');
+                if (!$hasPwm && !$hasRpm) {
+                    continue;
+                }
+                if ($preferPwmfan && !str_contains($name, 'pwmfan')) {
+                    continue;
+                }
+                $fanName = str_contains($name, 'fan') || str_contains($name, 'pwmfan');
+                if (!$preferPwmfan && !$fanName && !$hasRpm) {
+                    continue;
+                }
+                if ($hasPwm) {
+                    $pwm = $hwmon . '/pwm1';
+                }
+                if (is_file($hwmon . '/pwm1_enable')) {
+                    $enable = $hwmon . '/pwm1_enable';
+                }
+                if ($hasRpm) {
+                    $rpm = $hwmon . '/fan1_input';
+                }
+                break 2;
             }
-            if (!$fanName && !$hasRpm) {
-                continue;
-            }
-            if ($hasPwm) {
-                $pwm = $hwmon . '/pwm1';
-            }
-            if (is_file($hwmon . '/pwm1_enable')) {
-                $enable = $hwmon . '/pwm1_enable';
-            }
-            if ($hasRpm) {
-                $rpm = $hwmon . '/fan1_input';
-            }
-            break;
         }
         $cooling = '';
         $coolingMax = '';
@@ -575,12 +596,15 @@ final class YarboHostResources
             );
         }
         $wrapper = '/usr/local/sbin/yarbo-matter-setup';
-        if (is_readable($wrapper) && !str_contains((string) file_get_contents($wrapper), 'pi-fan')) {
-            $this->execFan('sudo -n ' . escapeshellarg($wrapper) . ' ' . escapeshellarg($this->projectRoot));
+        // Calling the helper with only the project root starts Matter setup.
+        // That can stall the website and return a gateway error. An old helper
+        // also treats an unknown fan command as Matter setup.
+        if (!is_readable($wrapper) || !str_contains((string) file_get_contents($wrapper), 'pi-fan')) {
+            return ['code' => 1, 'output' => 'The panel helper cannot change the fan yet. Update the panel from Settings → Updates, then try again.'];
         }
 
         return $this->execFan(
-            'sudo -n ' . escapeshellarg($wrapper) . ' ' . escapeshellarg($this->projectRoot)
+            'timeout 8 sudo -n ' . escapeshellarg($wrapper) . ' ' . escapeshellarg($this->projectRoot)
             . ' pi-fan ' . escapeshellarg($mode)
         );
     }
@@ -607,9 +631,23 @@ final class YarboHostResources
         return $this->sysRoot === '' ? '/run' : rtrim($this->sysRoot, '/') . '/run';
     }
 
-    private function fanModeFile(): string
+    private function fanHolding(): bool
     {
-        return $this->fanRunDir() . '/yarbo-pi-fan-mode';
+        $pidFile = $this->fanRunDir() . '/yarbo-pi-fan-hold.pid';
+        if (is_readable($pidFile)) {
+            $pid = trim((string) @file_get_contents($pidFile));
+            if ($pid !== '' && ctype_digit($pid) && is_dir('/proc/' . $pid)) {
+                return true;
+            }
+        }
+        if ($this->sysRoot !== '' || !is_executable('/bin/systemctl')) {
+            return false;
+        }
+        $lines = [];
+        $code = 0;
+        exec('systemctl is-active yarbo-pi-fan-hold.service 2>/dev/null', $lines, $code);
+
+        return $code === 0 && trim(implode('', $lines)) === 'active';
     }
 
     private function hostPath(string $path): string

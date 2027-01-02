@@ -3485,7 +3485,15 @@ async function setHostFan(mode, button) {
         applyHostResources(data);
         if (result) result.textContent = data.message || (mode === 'full' ? 'Fan is forced to full speed.' : 'Fan is back on auto.');
     } catch (err) {
-        if (result) result.textContent = err.message || 'Could not change the fan.';
+        await loadHostResources({ silent: true });
+        const status = els.hostResourcesFanStatus?.textContent || '';
+        const stayedFull = mode === 'full' && status.startsWith('Fan is forced to full speed.');
+        const stayedAuto = mode === 'auto' && status.startsWith('Fan is on auto.');
+        if (result) {
+            result.textContent = stayedFull || stayedAuto
+                ? (mode === 'full' ? 'Fan is forced to full speed.' : 'Fan is back on auto.')
+                : (err.message || 'Could not change the fan.');
+        }
     } finally {
         if (button) button.disabled = false;
     }
