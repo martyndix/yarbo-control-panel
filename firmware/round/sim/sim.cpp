@@ -407,5 +407,32 @@ int main(int argc, char **argv)
     tones = 0;
     ui.showAlert(A_YARBO);
     check(ui.awake() && tones == 0, "alert beep stays silent at night");
+    ui.impl->closeAlert();
+    ui.impl->m.night = false;
+
+    m.prefs.accent = "#2244ff";
+    ui.open(S_MENU);
+    pump(ui);
+    save(out + "/accent.ppm");
+    m.prefs.accent = "mint";
+
+    ui.impl->homePick = "l1";
+    ui.open(S_LEVEL);
+    pump(ui);
+    save(out + "/level_colour.ppm");
+    n = sent.size();
+    drag(ui, 150, 170, 310, 170);
+    check(ui.screen() == S_LEVEL, "colour slider stays on the light screen");
+    check(sent.size() == n + 1 && sent.back().second.find("home_colour") != std::string::npos, "colour slider sends a colour");
+    if (sent.size() > n) ui.commandDone(sent.back().first, true, "");
+
+    ui.impl->homePick = "l2";
+    ui.open(S_LEVEL);
+    pump(ui);
+    save(out + "/level_kelvin.ppm");
+    n = sent.size();
+    drag(ui, 160, 212, 300, 212);
+    check(ui.screen() == S_LEVEL, "warmth slider stays on the light screen");
+    check(sent.size() == n + 1 && sent.back().second.find("home_kelvin") != std::string::npos, "warmth slider sends a colour temperature");
     return failures ? 1 : 0;
 }

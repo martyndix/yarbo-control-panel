@@ -202,6 +202,31 @@ final class YarboRoundCompanion
 
                 return ['ok' => true, 'command' => 'round_found'];
             })(),
+            'home_colour' => $this->need($prefs, 'feat_light_level', function () use ($home, $input): array {
+                $id = trim((string) ($input['home_id'] ?? ''));
+                $hex = YarboHome::normalizeHexValue((string) ($input['hex'] ?? ''));
+                if ($id === '' || $hex === null) {
+                    return ['ok' => false, 'error' => 'Pick a light and a colour'];
+                }
+
+                return $home->command([
+                    'id' => $id,
+                    'command' => 'color',
+                    'hex' => $hex,
+                ]);
+            }),
+            'home_kelvin' => $this->need($prefs, 'feat_light_level', function () use ($home, $input): array {
+                $id = trim((string) ($input['home_id'] ?? ''));
+                if ($id === '' || !isset($input['kelvin']) || !is_numeric($input['kelvin'])) {
+                    return ['ok' => false, 'error' => 'Pick a light and a colour temperature'];
+                }
+
+                return $home->command([
+                    'id' => $id,
+                    'command' => 'color_temp',
+                    'kelvin' => max(1500, min(8000, (int) $input['kelvin'])),
+                ]);
+            }),
             'home_level' => $this->need($prefs, 'feat_light_level', function () use ($home, $input): array {
                 $id = trim((string) ($input['home_id'] ?? ''));
                 if ($id === '' || !isset($input['brightness']) || !is_numeric($input['brightness'])) {

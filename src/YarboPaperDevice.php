@@ -23,7 +23,7 @@ final class YarboPaperDevice
     public const FIRMWARE_VERSION = '0.1.98';
     public const MENU_LABEL_MAX = 20;
     public const FIRMWARE_VERSION_COLOR = '0.2.31-colour';
-    public const FIRMWARE_VERSION_ROUND = '1.4.7-round';
+    public const FIRMWARE_VERSION_ROUND = '1.4.8-round';
     public const ROUND_LOGO_EDGE = YarboLogoImage::ROUND_MAX_W;
     public const ROUND_QUICK_REPLIES_MAX = 6;
     public const ROUND_QUICK_REPLY_CHARS = 60;
@@ -1507,6 +1507,19 @@ final class YarboPaperDevice
         return ['mint', 'blue', 'purple', 'amber', 'coral', 'white'];
     }
 
+    private function normalizeRoundAccent(string $accent): string
+    {
+        $accent = strtolower(trim($accent));
+        if (in_array($accent, self::roundAccents(), true)) {
+            return $accent;
+        }
+        if (preg_match('/^#?[0-9a-f]{6}$/', $accent) === 1) {
+            return '#' . ltrim($accent, '#');
+        }
+
+        return 'mint';
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -1580,7 +1593,7 @@ final class YarboPaperDevice
 
             return in_array(strtolower(trim((string) $value)), ['1', 'true', 'yes', 'on'], true);
         };
-        $accent = strtolower(trim((string) $merged['accent']));
+        $accent = $this->normalizeRoundAccent((string) $merged['accent']);
         $rotation = (int) $merged['rotation'];
         $replies = $merged['quick_replies'];
         if (is_string($replies)) {
@@ -1603,7 +1616,7 @@ final class YarboPaperDevice
 
         return $out + [
             'lift_to_wake' => $bool($merged['lift_to_wake']),
-            'accent' => in_array($accent, self::roundAccents(), true) ? $accent : 'mint',
+            'accent' => $accent,
             'rotation' => in_array($rotation, [0, 90, 180, 270], true) ? $rotation : 0,
             'volume' => max(0, min(100, (int) $merged['volume'])),
             'touch_clicks' => $bool($merged['touch_clicks']),

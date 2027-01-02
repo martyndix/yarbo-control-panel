@@ -18,8 +18,13 @@ void Impl::applyTheme()
     th.text = hex(0xF4F4F5);
     th.dim = hex(0x9A9CA3);
     th.faint = hex(0x4A4C52);
-    th.accent = hex(accentHex(m.prefs.accent));
-    th.onAccent = hex(0x0A0A0A);
+    uint32_t accent = accentHex(m.prefs.accent);
+    th.accent = hex(accent);
+    int r = (int) ((accent >> 16) & 255);
+    int g = (int) ((accent >> 8) & 255);
+    int b = (int) (accent & 255);
+    int luma = (r * 299 + g * 587 + b * 114) / 1000;
+    th.onAccent = hex(luma > 140 ? 0x0A0A0A : 0xF4F4F5);
     th.amber = hex(0xFFB020);
     th.red = hex(0xFF4D4D);
     th.cyan = hex(0x35D6E8);
@@ -375,7 +380,7 @@ Robot *Impl::robot()
 static bool inChipRow(lv_obj_t *o)
 {
     for (; o; o = lv_obj_get_parent(o)) {
-        if (lv_obj_has_flag(o, LV_OBJ_FLAG_USER_1)) return true;
+        if (lv_obj_has_flag(o, LV_OBJ_FLAG_USER_1) || lv_obj_has_flag(o, LV_OBJ_FLAG_USER_2)) return true;
     }
     return false;
 }

@@ -92,13 +92,23 @@
    "id": "l1",
    "name": "Kitchen spots",
    "kind": "light",
-   "on": true
+   "on": true,
+   "brightness": 70,
+   "dimmable": true,
+   "colorable": true,
+   "color_hex": "#ff6a3d"
   },
   {
    "id": "l2",
    "name": "Hall lamp",
    "kind": "light",
-   "on": false
+   "on": false,
+   "brightness": 40,
+   "dimmable": true,
+   "color_ct": true,
+   "color_temp": 2700,
+   "color_temp_min": 2000,
+   "color_temp_max": 6500
   },
   {
    "id": "s1",
