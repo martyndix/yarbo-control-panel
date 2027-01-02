@@ -110,6 +110,7 @@ struct Ui::Impl {
     uint32_t timerDoneUntil = 0;
     bool finding = false;
     uint32_t findingUntil = 0;
+    uint32_t findBeepAt = 0;
     bool lowWarned = false;
     bool nightClock = false;
     bool nightClockOff = false;
@@ -138,7 +139,7 @@ struct Ui::Impl {
     void showFind();
     void closeFind();
     void setAwake(bool awake);
-    void tone(Tone t);
+    void tone(Tone t, bool force = false);
     Robot *robot();
     int pages() const;
     void swipe(int dir);

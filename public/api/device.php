@@ -315,7 +315,7 @@ if ($action === 'ota') {
 }
 
 if ($action === 'round_find') {
-    json_response($devices->requestRoundFind(trim((string) ($input['id'] ?? ''))));
+    json_response($devices->requestRoundFind(trim((string) ($input['id'] ?? '')), !empty($input['confirm_night'])));
 }
 
 if ($action === 'ota_cancel') {

@@ -25,11 +25,11 @@ void Impl::applyTheme()
     th.cyan = hex(0x35D6E8);
 }
 
-void Impl::tone(Tone t)
+void Impl::tone(Tone t, bool force)
 {
     if (!host.tone || m.prefs.volume <= 0) return;
     if (t == Tone::Click && !m.prefs.touchClicks) return;
-    if (m.prefs.quietNight && (m.night || m.quiet)) return;
+    if (!force && m.prefs.quietNight && (m.night || m.quiet)) return;
     host.tone(t);
 }
 
@@ -320,7 +320,11 @@ void Impl::showFind()
     lastInput = now;
     locked = false;
     buildFind(*this);
-    if (!nightHours(m)) tone(Tone::Alert);
+    if (nightHours(m)) findBeepAt = now + 1500;
+    else {
+        findBeepAt = 0;
+        tone(Tone::Alert, true);
+    }
     send(cmd::simple("round_found"));
 }
 
@@ -330,6 +334,7 @@ void Impl::closeFind()
     if (overlay) lv_obj_delete(overlay);
     overlay = nullptr;
     finding = false;
+    findBeepAt = 0;
     if (host.brightness) host.brightness(nightClock ? m.prefs.nightClockBrightness : m.prefs.brightness);
 }
 
@@ -443,6 +448,10 @@ void Ui::tick(uint32_t nowMs)
     }
     if (u.alert >= 0 && after(nowMs, u.alertUntil)) u.closeAlert();
     if (u.timerDone && after(nowMs, u.timerDoneUntil)) u.closeTimerDone();
+    if (u.finding && u.findBeepAt && after(nowMs, u.findBeepAt)) {
+        u.findBeepAt = 0;
+        u.tone(Tone::Alert, true);
+    }
     if (u.finding && after(nowMs, u.findingUntil)) u.closeFind();
     bool low = m.dev.battery >= 0 && m.dev.battery <= 20 && !m.dev.charging;
     if (low && !u.lowWarned) {

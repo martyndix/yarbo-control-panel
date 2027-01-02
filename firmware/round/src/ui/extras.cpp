@@ -194,6 +194,7 @@ void buildFind(Ui::Impl &u)
     lv_anim_start(&an);
     lv_obj_set_pos(icon(o, I_HOUSE, 64, u.th.cyan), CX - 32, 140);
     centered(o, "Here I am", 230, 28, u.th.text, 330);
+    if (nightHours(u.m)) centered(o, "Night hours", 280, 18, u.th.amber, 240);
     centered(o, "Tap to dismiss", 340, 16, u.th.cyan, 240);
     onTap(o, [p]() { p->closeFind(); });
 }

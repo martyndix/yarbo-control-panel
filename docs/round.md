@@ -1,6 +1,6 @@
 # Round AMOLED companion
 
-Firmware `1.4.5-round` for the **Waveshare ESP32-S3-Touch-AMOLED-1.75** and the cased **1.75C**. It gives the same features as [PaperMono](papermono.md) in an interface designed for a round screen.
+Firmware `1.4.6-round` for the **Waveshare ESP32-S3-Touch-AMOLED-1.75** and the cased **1.75C**. It gives the same features as [PaperMono](papermono.md) in an interface designed for a round screen.
 
 | | |
 | --- | --- |
@@ -120,7 +120,7 @@ Commands show on screen straight away. If the panel rejects one, the screen goes
 
 The device polls `GET /api/device.php?action=compact` about every 5 seconds while the screen is on and every 30 seconds while it is off. Networking runs on the second CPU core so touch stays smooth. It uses the same token, commands, Mail, remote access and update endpoints as PaperMono. Turn on **Remote access** in Settings → Companions before using Travel Wi-Fi.
 
-**Locate** on a paired Round in Settings → Companions asks that Round to wake, flash, and beep. It stays silent during night hours. The Round clears the request when it answers.
+**Locate** on a paired Round in Settings → Companions asks that Round to wake, flash, and beep. The beep also sounds during night hours. During night hours the panel warns first, and the Round shows **Night hours** on the Locate screen. The Round clears the request when it answers.
 
 This board has Bluetooth LE only. A phone's Bluetooth internet sharing needs classic Bluetooth, which the ESP32-S3 does not have. Away from other Wi-Fi, join the phone hotspot from Travel Wi-Fi.
 

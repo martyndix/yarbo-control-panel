@@ -309,6 +309,16 @@ int main(int argc, char **argv)
     check(ui.impl->finding && !sent.empty() && sent.back().second.find("round_found") != std::string::npos, "locate rings and tells the panel");
     tap(ui, 233, 233);
     check(!ui.impl->finding, "locate tap dismisses");
+    ui.impl->m.night = true;
+    tones = 0;
+    ui.impl->showFind();
+    pump(ui, 20);
+    save(out + "/find_night.ppm");
+    check(ui.impl->finding && tones == 0, "locate warns before the night beep");
+    pump(ui, 1800);
+    check(ui.impl->finding && tones == 1, "locate beeps during night hours");
+    tap(ui, 233, 233);
+    ui.impl->m.night = false;
     ui.open(S_LOCK);
     pump(ui, 2800);
     tap(ui, 233, 377);

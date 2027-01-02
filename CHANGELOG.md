@@ -12,7 +12,7 @@ This project follows a simple Keep a Changelog style with newest entries first.
 ## [5.0.292] - 2027-01-02
 
 ### Added
-- Round firmware `1.4.5-round` says **Panel offline** or **No Wi-Fi** on the lock screen, prompts to recharge at 20% or below, and can open a camera still from Device. Travel Wi-Fi can scan or take a typed network name, including a phone hotspot. **Locate** on a paired Round in Settings → Companions makes that Round ring and flash.
+- Round firmware `1.4.6-round` says **Panel offline** or **No Wi-Fi** on the lock screen, prompts to recharge at 20% or below, and can open a camera still from Device. Travel Wi-Fi can scan or take a typed network name, including a phone hotspot. **Locate** on a paired Round in Settings → Companions makes that Round ring and flash, including during night hours. During night hours the panel warns before Locate beeps.
 
 ## [5.0.291] - 2027-01-01
 

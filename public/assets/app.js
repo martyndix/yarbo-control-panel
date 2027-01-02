@@ -17618,16 +17618,21 @@ function renderPaperMonoDevices(devices) {
     renderPaperOtaPanel(devices);
 }
 
-async function findRoundDevice(id, button) {
+async function findRoundDevice(id, button, confirmNight = false) {
     if (!id) return;
     if (button) button.disabled = true;
     try {
         const res = await fetch('/api/device.php', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'round_find', id }),
+            body: JSON.stringify({ action: 'round_find', id, confirm_night: confirmNight }),
         });
         const data = await parseJsonResponse(res);
+        if (!data.ok && data.night_hours) {
+            if (button) button.disabled = false;
+            if (!window.confirm(`${data.error || 'Night hours. Locate will beep this Round.'} Continue?`)) return;
+            return findRoundDevice(id, button, true);
+        }
         if (!data.ok) throw new Error(data.error || 'Could not locate that Round');
         showToast(data.message || 'Finding the Round', 'success');
         loadPaperMonoDashboard();
