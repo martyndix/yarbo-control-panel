@@ -107,7 +107,10 @@ final class YarboHostResources
         $result = $this->runFanHelper((string) $speed);
         if (($result['code'] ?? 1) !== 0) {
             $output = trim((string) ($result['output'] ?? ''));
-            $error = $output !== '' ? $output : 'Could not change the fan.';
+            $lines = array_values(array_filter(array_map('trim', preg_split('/\R/', $output) ?: []), static function (string $line): bool {
+                return $line !== '' && !str_contains($line, 'No such file or directory') && !str_contains($line, 'pi_fan.sh: line');
+            }));
+            $error = $lines !== [] ? implode(' ', $lines) : 'Could not change the fan.';
             if (str_contains($error, 'password is required')) {
                 $error = 'The panel could not get permission to change the fan. Update the panel from Settings → Updates, then try again.';
             }
@@ -119,8 +122,11 @@ final class YarboHostResources
         $actualMode = (string) ($snapshot['fan']['mode'] ?? '');
         $output = trim((string) ($result['output'] ?? ''));
         if ($speed > 0 && $actualMode === 'auto' && str_contains($output, 'too slow')) {
+            $note = trim((string) ($snapshot['fan']['note'] ?? ''));
             $snapshot['ok'] = true;
-            $snapshot['message'] = $output;
+            $snapshot['message'] = $note !== ''
+                ? $note
+                : 'Fan returned to auto because that speed is too slow to keep the Pi cool.';
 
             return $snapshot;
         }

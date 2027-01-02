@@ -186,7 +186,9 @@ hold_pids() {
   for pid in /proc/[0-9]*; do
     pid="${pid#/proc/}"
     [[ "$pid" == "$$" ]] && continue
-    cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
+    # A process can exit between listing /proc and opening its command line.
+    # Redirecting inside the braces keeps that race off the settings page.
+    cmd="$({ tr '\0' ' ' < "/proc/$pid/cmdline"; } 2>/dev/null || true)"
     if [[ "$cmd" == *"pi_fan.sh hold"* ]]; then
       printf '%s\n' "$pid"
     fi
